@@ -43,6 +43,9 @@ test('a failure already reported elsewhere is not reported again', () => {
   assert.equal(clientFailure(w('send-failed', { error: 'status(404)', also: 'request-failed' })), null);
   // The hub reported its own 5xx when it answered it, as the watch and as Watchset spell it.
   assert.equal(clientFailure(w('request-failed', { level: 'error', path: '/api/door', error: 'status(502)' })), null);
+  // The hub's "TV not connected" answer: its link probe has the Pi report a TV that is on (routes/tv.js).
+  assert.equal(clientFailure(w('remote-failed', { level: 'error', op: 'volume', error: 'the TV is off, or its app is not connected to the hub' })), null);
+  assert.ok(clientFailure(w('remote-failed', { level: 'error', op: 'volume', error: 'no answer' })));
   assert.equal(clientFailure(w('set-report-failed', { level: 'error', error: 'HTTP 503' })), null);
   assert.equal(clientFailure(w('live-broken', { id: 'c1', view: 'chat', error: 'status 502' })), null);
   // A 4xx is the hub refusing the watch, which only the watch sees.

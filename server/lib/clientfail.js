@@ -6,15 +6,19 @@
 // watch's `Hub.fail`, Watchset's `WatchsetHost.fail`, the watch widgets' door reporter and the iPhone
 // app's `ClientLog.fail` all set), when it
 // is the watch's `error` line, or when its name says so (`…-failed`, `…-broken`), so a new failure path
-// on the watch is reported without anything here naming it. Two kinds are dropped because they are
+// on the watch is reported without anything here naming it. Three kinds are dropped because they are
 // already reported elsewhere, never because they look harmless:
 //   - `also`: the watch's transport already sent a `request-failed` line for the same error, and this is
 //     the call site's line saying what the request was for (apps/Watch/Hub.swift `line`).
 //   - a 5xx from the hub: the hub reported its own failure when it answered it (lib/httpfail.js). The
 //     watch spells it `status(502)` (Hub.call), `status 502` (LiveStream's dropped stream) or `HTTP 502`.
+//   - the hub's own answer that the bedroom TV is not connected (routes/tv.js): giving it sends the Pi a
+//     `link` probe, which reports the TV being on with its app dead (data-layer src/tvHome.ts). A TV
+//     that is off is not a failure, and the hub alone cannot tell the two apart.
 
 const FAILURE_NAME = /-(failed|broken)$/;
 const HUB_5XX = /status(\(| )5\d\d\b|HTTP 5\d\d/;
+const TV_NOT_CONNECTED = 'the TV is off, or its app is not connected to the hub';
 
 const clip = (v, n = 160) => String(v == null ? '' : v).slice(0, n);
 
@@ -29,6 +33,7 @@ function clientFailure(l) {
   if (l.also) return null;
   const why = l.error ?? l.why ?? l.msg ?? '';
   if (HUB_5XX.test(String(why))) return null;
+  if (String(why) === TV_NOT_CONNECTED) return null;
   const look = `client_log where src=${who} around that time${who === 'watch' ? ' (docs/WATCH.md)' : ''}`;
   const context = { at: l.t, build: l.build, look };
   let message;

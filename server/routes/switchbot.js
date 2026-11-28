@@ -7,6 +7,7 @@ const express = require('express');
 const ops = require('../lib/report');
 const { stateOf, leftAndCameBack } = require('../lib/door');
 const { createSwitchBot } = require('../lib/switchbot');
+const { createDoorCommands } = require('../lib/doorcmd');
 
 // A backstop behind the event sources, in minutes: a change none of them recorded is written as a
 // 'backstop' row and reported, because it means every event path missed it.
@@ -85,11 +86,50 @@ module.exports = function (ctx) {
     }
   });
 
-  // Lock or unlock, recorded as a command with its reason. door_report() writes a row only if no other
-  // source has recorded the change yet.
+  // Lock or unlock, Bluetooth first (lib/doorcmd.js, docs/DOOR.md § Bluetooth commands): a door listener
+  // near the lock claims the door_commands row and sends it; otherwise the SwitchBot cloud. Recorded as a
+  // command with its reason; door_report() writes a row only if no other source has recorded the change
+  // yet (over Bluetooth the listener's own advert usually gets there first).
+  const rest = (path, init = {}) => fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init,
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', ...(init.headers || {}) } });
+  const cmds = createDoorCommands({
+    insert: async (want, reason) => {
+      const r = await rest('door_commands', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ want, reason }) });
+      if (!r.ok) throw new Error(`door_commands insert ${r.status}`);
+      return (await r.json())[0];
+    },
+    claimAsCloud: async (id) => {
+      const r = await rest(`door_commands?id=eq.${id}&claimed_by=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ claimed_by: 'cloud', claimed_at: new Date().toISOString() }) });
+      if (!r.ok) throw new Error(`door_commands claim ${r.status}`);
+      return (await r.json()).length > 0;
+    },
+    read: async (id) => (await sb(`door_commands?id=eq.${id}&select=*`))[0] || null,
+    finish: async (id, patch) => {
+      const r = await rest(`door_commands?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ ...patch, done_at: new Date().toISOString() }) });
+      if (!r.ok) throw new Error(`door_commands finish ${r.status}`);
+    },
+    cloud: (want) => bot.command(want, (b) => stateOf(b).lock),
+    report,
+  });
+  // app_settings.door_ble_commands = 'on' once a listener holds the lock's Bluetooth key; until then the
+  // cloud directly, so a command no listener can take is not reported as a fallback every time.
+  async function bleOn() {
+    try { const row = (await sb('app_settings?select=value&key=eq.door_ble_commands'))[0]; return !!row && String(row.value).trim() === 'on'; }
+    catch (e) { console.error('[switchbot] reading door_ble_commands failed:', e); return false; }
+  }
   async function doorCommand(want, reason) {
-    const { body } = await bot.command(want, (b) => stateOf(b).lock);
-    const { rows } = await record(stateOf(body), 'command', { ...body, reason }, battery(body));
+    const t0 = Date.now();
+    const r = (await bleOn()) ? await cmds.run(want, reason) : { via: 'cloud', ...(await bot.command(want, (b) => stateOf(b).lock)) };
+    let body = r.body;
+    if (r.via === 'bluetooth') {
+      // The lock confirmed it over Bluetooth; the door and battery are the last ones the listeners heard.
+      const row = (await sb('device_status?select=data&device=eq.front-door'))[0];
+      const d = (row && row.data) || {};
+      body = { lockState: want, doorState: d.door, ...(typeof d.battery === 'number' ? { battery: d.battery } : {}) };
+    }
+    console.log(`[switchbot] ${want} (${reason}) via ${r.via}${r.by ? ` (${r.by}, ${r.ms} ms on the lock)` : ''} in ${Date.now() - t0} ms`);
+    const { rows } = await record(stateOf(body), 'command', { ...body, reason, via: r.via }, battery(body));
     return { body, rows };
   }
 
@@ -168,8 +208,7 @@ module.exports = function (ctx) {
       if (s.lock === 'locked') { relock = null; return; }
       if (s.door === 'opened') { r.open = true; console.log(`[switchbot] lock after ${r.reason} waits: the door is open`); return; }
       relock = null;
-      const { body } = await bot.command('locked', (b) => stateOf(b).lock);
-      await record(stateOf(body), 'command', { ...body, reason: `relock:${r.reason}` }, battery(body));
+      await doorCommand('locked', `relock:${r.reason}`);
       console.log(`[switchbot] locked after ${r.reason}: ${why}`);
     } catch (e) {
       relock = null;
@@ -313,5 +352,5 @@ module.exports = function (ctx) {
 
   if (!TOKEN || !SECRET) console.error('[switchbot] SWITCHBOT_TOKEN / SWITCHBOT_SECRET not set; the front door backstop is off');
   else { setTimeout(backstop, 30e3); setInterval(backstop, BACKSTOP_MS); setTimeout(armAtStart, 20e3); }
-  return { lanJoined, presenceEvent, doorEvent, unlockFront: (reason) => doorCommand('unlocked', reason) };
+  return { lanJoined, presenceEvent, doorEvent, doorCommandChanged: cmds.changed, unlockFront: (reason) => doorCommand('unlocked', reason) };
 };

@@ -124,7 +124,9 @@ since its viewer was cut off.
   occurrences too (`shared.js` `noteWake`). A share the screen agent ended `stopped` for a newer one from the
   same device is the occurrence `… replaced by a newer share from this device`.
 - The hub reports a share whose time to first picture is over three times the median of the last
-  twenty.
+  twenty. The phone times it from the ask or from its pane first showing, whichever is later: a share
+  that reconnects on a return from the background while its pane sits behind the conversation draws
+  nothing until that tab is opened, and that wait is `phone_stats.unshown_ms`, not the share's speed.
 - A screen exists on one machine, so there is no fallback machine. For a handoff, the fallback is the
   screenshot tap screen.
 

@@ -1,0 +1,74 @@
+'use strict';
+// Front-door commands, Bluetooth first (lib/doorcmd.js): a listener's claim decides the path, and every
+// way the Bluetooth path can fail ends in the cloud, reported.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { createDoorCommands } = require('../lib/doorcmd');
+
+function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = true, deaf = false } = {}) {
+  const rows = new Map();
+  const reports = [];
+  let cloudCalls = 0;
+  let dc;
+  const api = {
+    insert: async (want, reason) => {
+      const row = { id: rows.size + 1, want, reason, claimed_by: null, done_at: null };
+      rows.set(row.id, row);
+      if (claimer) setTimeout(() => {
+        row.claimed_by = claimer;
+        if (!deaf) dc.changed({ ...row });
+        setTimeout(() => {
+          if (result) Object.assign(row, { done_at: 'now', ...result });
+          if (result && !deaf) dc.changed({ ...row });
+        }, 20);
+      }, 10);
+      return row;
+    },
+    claimAsCloud: async (id) => { const r = rows.get(id); if (r.claimed_by || !cloudWins) return false; r.claimed_by = 'cloud'; return true; },
+    read: async (id) => ({ ...rows.get(id) }),
+    cloud: async (want) => { cloudCalls++; return { body: { lockState: want } }; },
+    finish: async (id, patch) => Object.assign(rows.get(id), patch),
+    report: (m) => reports.push(m),
+    claimMs: 50, doneMs: 80,
+  };
+  dc = createDoorCommands(api);
+  return { dc, reports, cloud: () => cloudCalls };
+}
+
+test('a listener that claims and succeeds does it over Bluetooth, with no cloud call and no report', async () => {
+  const h = harness({ claimer: 'mac' });
+  const r = await h.dc.run('unlocked', 'test');
+  assert.equal(r.via, 'bluetooth');
+  assert.equal(r.by, 'mac');
+  assert.equal(h.cloud(), 0);
+  assert.equal(h.reports.length, 0);
+});
+
+test('no claim in time: the cloud does it, and it is reported', async () => {
+  const h = harness();
+  const r = await h.dc.run('locked', 'test');
+  assert.equal(r.via, 'cloud');
+  assert.equal(h.cloud(), 1);
+  assert.match(h.reports[0], /no door listener claimed it/);
+});
+
+test('a Bluetooth failure falls back to the cloud, reported with the reason', async () => {
+  const h = harness({ claimer: 'pi', result: { ok: false, ms: 3000, error: 'timeout' } });
+  const r = await h.dc.run('unlocked', 'test');
+  assert.equal(r.via, 'cloud');
+  assert.match(h.reports[0], /pi failed over Bluetooth \(timeout\)/);
+});
+
+test('a claimer that never reports falls back to the cloud', async () => {
+  const h = harness({ claimer: 'mac', result: null });
+  const r = await h.dc.run('locked', 'test');
+  assert.equal(r.via, 'cloud');
+  assert.match(h.reports[0], /reported nothing/);
+});
+
+test('with realtime deaf, the claim and result are read back instead of sending it twice', async () => {
+  const h = harness({ claimer: 'mac', deaf: true });
+  const r = await h.dc.run('unlocked', 'test');
+  assert.equal(r.via, 'bluetooth');
+  assert.equal(h.cloud(), 0);
+});

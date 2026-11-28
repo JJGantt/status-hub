@@ -87,10 +87,15 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   // A video started while its pane was hidden (a handoff tab mounted behind the conversation) keeps decoding
   // frames on iOS but draws them BLACK once shown. So whenever the stage goes from no size to a size, the
   // stream is re-attached and played again.
-  let sized = false;
+  // `shownAt`: when the pane was first on screen for this share. A share that reconnects while its pane is
+  // mounted behind the conversation (back from the background on another tab) draws nothing until he opens
+  // that tab, so the first picture is timed from whichever came later, the ask or the pane showing, and
+  // the wait for the pane is reported apart as `unshown_ms`.
+  let sized = false, shownAt = 0;
   new ResizeObserver(() => {
     const now = stage.clientWidth > 0 && stage.clientHeight > 0;
     if (now && !sized && video.srcObject) { const m = video.srcObject; video.srcObject = null; video.srcObject = m; play('shown'); }
+    if (now && !sized && askedAt && !shownAt) shownAt = Date.now();
     sized = now;
     if (unframed) fit();
   }).observe(stage);
@@ -287,7 +292,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     teardown('reconnect');
     waiting(true);
     setState('');
-    askedAt = Date.now(); firstAt = 0; ended = false;
+    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0;
     try {
       const ice = await (await fetch('/api/screen/ice')).json();
       pc = new RTCPeerConnection({ iceServers: ice.iceServers || [] });
@@ -383,7 +388,8 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   // screenAgent.ts), since this page has already counted the freeze.
   async function report(id, why, froze) {
     if (!pc || !id) return;
-    const out = { why, first_picture_ms: firstAt ? firstAt - askedAt : null, secs: Math.round((Date.now() - askedAt) / 1000),
+    const from = Math.max(askedAt, shownAt || 0);
+    const out = { why, first_picture_ms: firstAt ? Math.max(0, firstAt - from) : null, unshown_ms: shownAt > askedAt ? shownAt - askedAt : (shownAt ? 0 : null), secs: Math.round((Date.now() - askedAt) / 1000),
       frozen_ms: froze > 0 ? froze : null };
     try {
       const st = await pc.getStats();

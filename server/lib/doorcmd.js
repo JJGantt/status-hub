@@ -1,0 +1,71 @@
+'use strict';
+// Front-door commands, Bluetooth first (docs/DOOR.md § Bluetooth commands). A command is a door_commands
+// row (data-layer 00226). A door listener near the lock (the Mac or the Pi) claims it and sends it over
+// Bluetooth; if none claims within CLAIM_MS, the hub claims it as 'cloud' itself and sends it through the
+// SwitchBot cloud. A claimed command that fails over Bluetooth, or reports nothing within DONE_MS, goes
+// through the cloud as well. Either fallback is reported: the work got done, but a path that should
+// have done it did not.
+//
+// Everything outside is passed in, so the timing rules are tested without a database or a lock:
+//   insert(want, reason) -> row            claimAsCloud(id) -> true if the hub won the claim
+//   read(id) -> row                         cloud(want) -> { body } (lib/switchbot.js command)
+//   finish(id, patch)                       report(message)
+// and the realtime UPDATE handler calls changed(row).
+const CLAIM_MS = 1500;
+const DONE_MS = 15e3;
+
+function createDoorCommands({ insert, claimAsCloud, read, cloud, finish, report, claimMs = CLAIM_MS, doneMs = DONE_MS }) {
+  const waiting = new Map();   // id -> { onClaim, onDone }
+
+  function changed(row) {
+    const w = row && waiting.get(row.id);
+    if (!w) return;
+    if (row.claimed_by && w.onClaim) w.onClaim(row);
+    if (row.done_at && w.onDone) w.onDone(row);
+  }
+
+  const until = (ms, setup) => new Promise((resolve) => {
+    const t = setTimeout(() => resolve(null), ms);
+    setup((v) => { clearTimeout(t); resolve(v); });
+  });
+
+  async function viaCloud(id, want, why) {
+    const t0 = Date.now();
+    try {
+      const { body } = await cloud(want);
+      if (id != null) await finish(id, { ok: true, ms: Date.now() - t0 }).catch(() => {});
+      if (why) report(`Front door ${want === 'locked' ? 'lock' : 'unlock'} went through the SwitchBot cloud: ${why}`);
+      return { body, via: 'cloud' };
+    } catch (e) {
+      if (id != null) await finish(id, { ok: false, ms: Date.now() - t0, error: String(e.message || e).slice(0, 300) }).catch(() => {});
+      throw e;
+    }
+  }
+
+  // { via: 'bluetooth', by, ms } or { via: 'cloud', body }. Throws only when the cloud fails too.
+  async function run(want, reason) {
+    let row;
+    try { row = await insert(want, reason); } catch (e) { return viaCloud(null, want, `the command row could not be written (${e.message || e})`); }
+    const w = {};
+    waiting.set(row.id, w);
+    try {
+      let claimed = await until(claimMs, (done) => { w.onClaim = done; });
+      if (!claimed) {
+        if (await claimAsCloud(row.id)) return await viaCloud(row.id, want, `no door listener claimed it within ${claimMs} ms`);
+        claimed = await read(row.id);   // a listener did claim it; realtime did not say so
+      }
+      let done = claimed.done_at ? claimed : await until(doneMs, (d) => { w.onDone = d; });
+      if (!done) done = await read(row.id);
+      if (done && done.done_at && done.ok) return { via: 'bluetooth', by: done.claimed_by, ms: done.ms };
+      const why = done && done.done_at ? `${claimed.claimed_by} failed over Bluetooth (${done.error || 'no reason'})`
+        : `${claimed.claimed_by} claimed it and reported nothing within ${doneMs / 1000} s`;
+      return await viaCloud(null, want, why);
+    } finally {
+      waiting.delete(row.id);
+    }
+  }
+
+  return { run, changed };
+}
+
+module.exports = { createDoorCommands, CLAIM_MS, DONE_MS };

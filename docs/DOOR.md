@@ -100,6 +100,23 @@ and set by `GET` / `POST /api/door/modes` and the debug page's switches, so each
 - Both unlock at most once per device a minute, record the command with `reason` `wifi:<device>` /
   `bluetooth:<device>`, and report a failed unlock.
 
+## Bluetooth commands
+
+Every hub lock and unlock (the watch, the app, a PIN, the elevator, the automatic lock) goes through
+`doorCommand` in routes/switchbot.js. While `app_settings.door_ble_commands` is `on`, it is Bluetooth
+first (`lib/doorcmd.js`): the hub writes a `door_commands` row (data-layer 00226); a door listener near
+the lock (data-layer `door/commander.py`, inside `door/listener.py` on the Mac and the Pi) hears the
+INSERT over realtime, claims the row, sends the command with pySwitchbot and writes ok / ms / error. If
+no listener claims it within 1.5 s, the hub claims it as `cloud` and uses the SwitchBot cloud; a
+Bluetooth failure, or a claimer silent for 15 s, also falls back to the cloud. Every fallback is
+reported. The Mac and the Pi are equals here, both next to the lock: whichever claims first acts.
+
+Bluetooth needs the lock's key: `~/.config/switchbot/lock-key.json` on each machine, written once by
+`door/fetch-lock-key.py`, which asks for the SwitchBot account password in a Terminal (the open-API
+token is refused for this). Without the key a listener takes no commands, and `door_ble_commands`
+stays off so the hub goes straight to the cloud instead of reporting a fallback on every command.
+Turn it on only once a machine holds the key and a lock command has gone through over Bluetooth.
+
 ## Automatic lock
 
 While `door_unlock_modes.relock` is on (the Relock button on the debug page), every unlock, from any
@@ -166,8 +183,7 @@ Where the messages come from:
 | email, gmail-watcher `handlers/doorpin.py` | Mac, Pi | the second path if the push breaks; posts the same mail to the hub, which dedupes |
 | text, data-layer `presence/textpin.py` (`com.jaredgantt.textpin`) | Mac only | the Mac awake: only it has chat.db. With the Mac off a texted PIN is not seen; email is the path for that |
 
-The front door is unlocked through the SwitchBot cloud only: no Bluetooth command path to the lock exists
-yet (the Mac and Pi listeners only read its broadcasts).
+The front door is unlocked by `doorCommand` (§ Bluetooth commands).
 
 ## Near-home trace (phone)
 

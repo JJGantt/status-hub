@@ -23,7 +23,20 @@ module.exports = function (ctx) {
   const TV_WAKE_OPS = new Set(['open', 'launch', 'input']);
   // Done by the Pi over adb (power, its sleep timer, remote keys, which an app cannot inject, and `check`, reading
   // what is really playing, which an app cannot do), never by the app, so the hub leaves the row to it.
-  const TV_PI_OPS = new Set(['power', 'key', 'sleep', 'check']);
+  // `link` is the hub's own probe (below): whether a TV the app is not connected from is on.
+  const TV_PI_OPS = new Set(['power', 'key', 'sleep', 'check', 'link']);
+  // The hub cannot tell a TV that is off from one that is on with its app dead (google-tv docs/VOICE.md),
+  // so each time it answers "not connected" it asks the Pi, at most once a minute: the Pi reads the
+  // power over adb and reports an error when the TV is on and the app has not connected within its
+  // wait. The app connecting answers any open probe, which is what ends a deploy's reconnect gap quietly.
+  const TV_LINK_PROBE_MS = 60 * 1000;
+  let linkProbedAt = 0;
+  function probeLink() {
+    if (Date.now() - linkProbedAt < TV_LINK_PROBE_MS) return;
+    linkProbedAt = Date.now();
+    sbWrite('tv_commands', 'POST', { op: 'link', args: {} })
+      .catch((e) => console.error('[tv] link probe', e.message || e));
+  }
   // The sidebar's look, kept as settings so a size chosen once holds until changed (§ The TV sidebar).
   // All three are the page's business, delivered on the sessions frame it already holds.
   const TV_SIDEBAR_FONT = 17;     // px, the page's base size
@@ -64,6 +77,7 @@ module.exports = function (ctx) {
       settle(row.id, result);
       sbWrite(`tv_commands?id=eq.${row.id}`, 'PATCH',
         { done_at: new Date().toISOString(), result }).catch((e) => console.error('[tv] answer', e.message || e));
+      probeLink();
     }
   }
   /** A tv_commands insert seen on realtime: pushed unless the route that wrote it already did. */
@@ -77,6 +91,9 @@ module.exports = function (ctx) {
     res.flushHeaders();
     tvClients.add(res);
     console.log(`[tv] connected (${tvClients.size})`);
+    sbWrite('tv_commands?op=eq.link&done_at=is.null', 'PATCH',
+      { done_at: new Date().toISOString(), result: { ok: true, connected: true } })
+      .catch((e) => console.error('[tv] link probe answer', e.message || e));
     const ka = setInterval(() => { try { res.write(PING); } catch {} }, 25000);
     req.on('close', () => { clearInterval(ka); tvClients.delete(res); console.log(`[tv] disconnected (${tvClients.size})`); });
     try {

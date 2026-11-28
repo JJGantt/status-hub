@@ -32,6 +32,8 @@ import WebKit
 /// waits `confirmGap` and pauses only if no buffer reached the file meanwhile; otherwise it is logged
 /// (`nativerec-interrupt-ignored`) and the recording carries on. The page is told `paused` and `rec`
 /// here rather than reading the raw notification (`pauses` on the first `rec` says so).
+/// An end that arrives with the app in the background can be refused (`!int`); the resume is then retried
+/// when the app is next active (`nativerec-resume-deferred`, then `nativerec-resumed` with `foreground`).
 /// Every confirmed pause has its end: `nativerec-resumed` when the microphone comes back, and a recording
 /// that finishes still paused is reported (`nativerec-interrupt-unended`).
 ///
@@ -79,6 +81,12 @@ final class NativeRec: NSObject {
             let began = AVAudioSession.InterruptionType(rawValue: raw) == .began
             let reason = note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt ?? 0
             MainActor.assumeIsolated { self.interruption(began: began, reason: reason) }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                guard self.interrupted, let engine = self.engine else { return }
+                self.resume(engine, foreground: true)
+            }
         }
     }
 
@@ -274,16 +282,29 @@ final class NativeRec: NSObject {
             return
         }
         guard interrupted else { return }
+        resume(engine, foreground: false)
+    }
+
+    /// iOS refuses to reactivate the session from the background while the app that interrupted still
+    /// holds audio (`!int`, cannot interrupt others), so an interruption that ends with the app in the
+    /// background is resumed when the app is next active; that deferral is logged, not raised. A resume
+    /// that fails with the app in front is an error.
+    private func resume(_ engine: AVAudioEngine, foreground: Bool) {
         do {
             try AVAudioSession.sharedInstance().setActive(true)
             try startEngine(engine)
             interrupted = false
-            log("nativerec-resumed", ["secs": recorded, "paused": pausedAt.map { Date().timeIntervalSince($0) } ?? 0])
+            log("nativerec-resumed", ["secs": recorded, "paused": pausedAt.map { Date().timeIntervalSince($0) } ?? 0, "foreground": foreground])
             pausedAt = nil
             since = Date()
             emit(["state": "rec"])
         } catch {
-            ClientLog.fail("nativerec-resume-failed", ["error": String(describing: error).prefix(160).description])
+            let err = String(describing: error).prefix(160).description
+            if !foreground && UIApplication.shared.applicationState != .active {
+                log("nativerec-resume-deferred", ["error": err])
+            } else {
+                ClientLog.fail("nativerec-resume-failed", ["error": err, "foreground": foreground])
+            }
         }
     }
 

@@ -117,6 +117,8 @@ token is refused for this). Without the key a listener takes no commands, and `d
 stays off so the hub goes straight to the cloud instead of reporting a fallback on every command.
 Turn it on only once a machine holds the key and a lock command has gone through over Bluetooth.
 
+**Measured 2026-11-28, from the Mac:** unlock 1.1 s on the lock and 2.4 s from the hub call to its answer; lock 1.0 s on the lock. The SwitchBot cloud takes about 5 s. A command for the state the lock is already in is answered by pySwitchbot without sending anything (about 1 ms), so it says nothing about Bluetooth timing.
+
 ## Automatic lock
 
 While `door_unlock_modes.relock` is on (the Relock button on the debug page), every unlock, from any

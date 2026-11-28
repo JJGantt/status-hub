@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createDoorCommands } = require('../lib/doorcmd');
 
-function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = true, deaf = false, together = false } = {}) {
+function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = true, deaf = false, together = false, up = true } = {}) {
   const rows = new Map();
   const reports = [];
   let cloudCalls = 0;
@@ -36,6 +36,7 @@ function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = t
     cloud: async (want) => { cloudCalls++; return { body: { lockState: want } }; },
     finish: async (id, patch) => Object.assign(rows.get(id), patch),
     report: (m) => reports.push(m),
+    listenersUp: async () => up,
     claimMs: 50, doneMs: 80,
   };
   dc = createDoorCommands(api);
@@ -87,4 +88,14 @@ test('a claim and a done that arrive back to back still count as done over Bluet
   assert.equal(r.via, 'bluetooth');
   assert.ok(Date.now() - t0 < 60, 'did not wait for the done timeout');
   assert.equal(h.cloud(), 0);
+});
+
+test('with no listener ready the command goes straight to the cloud, with no wait and no report', async () => {
+  const h = harness({ claimer: 'mac', up: false });
+  const t0 = Date.now();
+  const r = await h.dc.run('unlocked', 'test');
+  assert.equal(r.via, 'cloud');
+  assert.ok(Date.now() - t0 < 40, 'did not wait for a claim');
+  assert.equal(h.cloud(), 1);
+  assert.deepEqual(h.reports, []);
 });

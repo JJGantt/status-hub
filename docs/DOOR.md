@@ -117,6 +117,8 @@ token is refused for this). Without the key a listener takes no commands, and `d
 stays off so the hub goes straight to the cloud instead of reporting a fallback on every command.
 Turn it on only once a machine holds the key and a lock command has gone through over Bluetooth.
 
+**No wait when nothing can take it.** A door listener with the key and a fresh broadcast from the lock writes `worker_presence` `door-<machine>` every 5 s. When no such row is newer than 12 s (the Mac asleep, the Pi down), the hub sends the command through the cloud at once and reports nothing; the 1.5 s claim wait applies only when a listener said it was ready, so it costs time only in the seconds after a machine stops.
+
 **Measured 2026-11-28, from the Mac:** unlock 1.1 s on the lock and 2.4 s from the hub call to its answer; lock 1.0 s on the lock. The SwitchBot cloud takes about 5 s. A command for the state the lock is already in is answered by pySwitchbot without sending anything (about 1 ms), so it says nothing about Bluetooth timing.
 
 ## Automatic lock

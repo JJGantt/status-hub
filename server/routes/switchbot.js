@@ -93,6 +93,11 @@ module.exports = function (ctx) {
   const rest = (path, init = {}) => fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init,
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json', ...(init.headers || {}) } });
   const cmds = createDoorCommands({
+    // A door listener ready to take a command writes worker_presence `door-<machine>` every 5 s.
+    listenersUp: async () => {
+      const since = new Date(Date.now() - 12e3).toISOString();
+      return (await sb(`worker_presence?select=worker&worker=like.door-*&last_seen=gte.${since}`)).length > 0;
+    },
     insert: async (want, reason) => {
       const r = await rest('door_commands', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ want, reason }) });
       if (!r.ok) throw new Error(`door_commands insert ${r.status}`);

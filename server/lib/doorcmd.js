@@ -20,6 +20,7 @@ function createDoorCommands({ insert, claimAsCloud, read, cloud, finish, report,
   function changed(row) {
     const w = row && waiting.get(row.id);
     if (!w) return;
+    w.last = row;   // a done that lands before run() is waiting for it (claim and done back to back) is kept here
     if (row.claimed_by && w.onClaim) w.onClaim(row);
     if (row.done_at && w.onDone) w.onDone(row);
   }
@@ -54,7 +55,8 @@ function createDoorCommands({ insert, claimAsCloud, read, cloud, finish, report,
         if (await claimAsCloud(row.id)) return await viaCloud(row.id, want, `no door listener claimed it within ${claimMs} ms`);
         claimed = await read(row.id);   // a listener did claim it; realtime did not say so
       }
-      let done = claimed.done_at ? claimed : await until(doneMs, (d) => { w.onDone = d; });
+      const seen = w.last && w.last.done_at ? w.last : null;
+      let done = claimed.done_at ? claimed : seen || await until(doneMs, (d) => { w.onDone = d; });
       if (!done) done = await read(row.id);
       if (done && done.done_at && done.ok) return { via: 'bluetooth', by: done.claimed_by, ms: done.ms };
       const why = done && done.done_at ? `${claimed.claimed_by} failed over Bluetooth (${done.error || 'no reason'})`

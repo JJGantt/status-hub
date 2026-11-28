@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createDoorCommands } = require('../lib/doorcmd');
 
-function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = true, deaf = false } = {}) {
+function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = true, deaf = false, together = false } = {}) {
   const rows = new Map();
   const reports = [];
   let cloudCalls = 0;
@@ -14,7 +14,14 @@ function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = t
     insert: async (want, reason) => {
       const row = { id: rows.size + 1, want, reason, claimed_by: null, done_at: null };
       rows.set(row.id, row);
-      if (claimer) setTimeout(() => {
+      if (claimer && together) setTimeout(() => {
+        // Claim and done delivered back to back, before run() is waiting for the done.
+        row.claimed_by = claimer;
+        dc.changed({ ...row });
+        Object.assign(row, { done_at: 'now', ...result });
+        dc.changed({ ...row });
+      }, 10);
+      else if (claimer) setTimeout(() => {
         row.claimed_by = claimer;
         if (!deaf) dc.changed({ ...row });
         setTimeout(() => {
@@ -70,5 +77,14 @@ test('with realtime deaf, the claim and result are read back instead of sending 
   const h = harness({ claimer: 'mac', deaf: true });
   const r = await h.dc.run('unlocked', 'test');
   assert.equal(r.via, 'bluetooth');
+  assert.equal(h.cloud(), 0);
+});
+
+test('a claim and a done that arrive back to back still count as done over Bluetooth, with no wait', async () => {
+  const h = harness({ claimer: 'mac', together: true, result: { ok: true, ms: 1 } });
+  const t0 = Date.now();
+  const r = await h.dc.run('locked', 'test');
+  assert.equal(r.via, 'bluetooth');
+  assert.ok(Date.now() - t0 < 60, 'did not wait for the done timeout');
   assert.equal(h.cloud(), 0);
 });

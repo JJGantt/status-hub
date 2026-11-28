@@ -1,9 +1,10 @@
 'use strict';
 // The hub's scheduled work: dated items coming due, exempt items closing, published reports announced,
-// the badge backstop, the retention sweep and the daily weigh-in reminder. One instance, made in
+// the badge backstop, the retention sweep, the daily weigh-in reminder and the 8 PM creatine check. One instance, made in
 // server.js; `start` arms the timers once the server is listening.
 const ops = require('./report');
 const weightReminder = require('./weightReminder');
+const { createCreatineCheck } = require('./creatine');
 const { taskDeadline } = require('./score');
 
 function createJobs(ctx) {
@@ -256,6 +257,12 @@ function createJobs(ctx) {
     setInterval(() => weightReminder.tick(reminderCtx).catch((e) => console.error('[weight-reminder] error', e.message)), 60000);
     weightReminder.tick(reminderCtx).catch((e) => console.error('[weight-reminder]', e.message || e));  // also evaluate once on boot
     console.log(`[weight-reminder] armed (apns: ${apns.configured() ? 'configured, ' + apns.ENV : 'NOT configured'})`);
+
+    // ---- 8 PM creatine check: a push only if no creatine is in today's log (lib/creatine.js). Costs no
+    // query before 8 PM or once the day is settled.
+    const creatine = createCreatineCheck({ sb, sbInsert, pushAll, nowHM: weightReminder.nowHM });
+    setInterval(() => creatine.tick().catch((e) => console.error('[creatine] error', e)), 60000);
+    creatine.tick().catch((e) => console.error('[creatine]', e));
 
     // The hub's heartbeat comes from this loop: it runs every minute doing real work, so a hub whose event
     // loop is wedged goes quiet to the responder the same way a dead one does.

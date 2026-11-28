@@ -584,6 +584,7 @@ frame) so a surface can pick it up without re-deriving it.
 | `dates.js` | The 4am-origin "day" + display-timezone helpers (`TZ_DISPLAY`, default America/New_York). |
 | `apns.js` | Dependency-free APNs sender (HTTP/2 + ES256 `.p8` JWT), per-token sandbox/production. |
 | `weightReminder.js` | The daily weigh-in push scheduler (§8). |
+| `creatine.js` | The 8 PM creatine check: pushes only when no entry today names creatine (§8). |
 
 ---
 
@@ -602,7 +603,7 @@ The shared state lives in `lib/`, each made once by `server.js` (`streams.js` is
 | `rowcache.js` | the source rows the dashboard reads, cached by group; the focused-session cache; the epoch every invalidation moves |
 | `settings.js` | `app_settings` through one cache, and the typed readers (surplus, produce goals, maintenance phase, routing) |
 | `realtime.js` | the table subscriptions and what each change sets off, the silence watchdog, the freshness probe |
-| `jobs.js` | dated items firing (`dueTick`), exempt items closing, reports announced, retention, the weigh-in reminder |
+| `jobs.js` | dated items firing (`dueTick`), exempt items closing, reports announced, retention, the weigh-in reminder, the creatine check |
 | `streams.js` | the SSE client pools, `PING`, and the pushes into them (`pushVoice`, `pushLists`, `pushDay`) |
 | `auth.js` | every credential, the gate (`createGate`), and the fallback-config publish |
 | `usage.js`, `alarmlog.js`, `badge.js`, `litter.js` | the Claude usage windows, the alarm log and ringers, the icon badge, the litter verdict |
@@ -1819,7 +1820,9 @@ callers; only the HTTP response is filtered.
 - **Server:** `POST /api/register-push` upserts `device_tokens`; `lib/apns.js` sends (HTTP/2 + `.p8`
   JWT, per-token gateway); `pushAll()` fans out to every iOS token and logs to `notifications`.
 - **Firing use cases:** the daily weigh-in reminder (`lib/weightReminder.js`, skips if weight/food
-  already logged) and due reminders (§6). Keys live in Fly secrets on `jared-status-hub`.
+  already logged), the 8 PM creatine check (`lib/creatine.js`: silent when any logged entry today has
+  "creatine" in its name or an ingredient's food, which the pantry's #52 Creatine Monohydrate always
+  carries; deduped per nutrition day by `creatine:<day>`) and due reminders (§6). Keys live in Fly secrets on `jared-status-hub`.
 
 ---
 

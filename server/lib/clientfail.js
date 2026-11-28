@@ -16,6 +16,10 @@
 //     `link` probe, which reports the TV being on with its app dead (data-layer src/tvHome.ts). A TV
 //     that is off is not a failure, and the hub alone cannot tell the two apart.
 
+// A line the device marks `level: 'warn'` is a failure it expects to outlast by itself (the watch's no-route
+// request while the app is in the background, Hub.swift `requestFailed`): it comes back with `occurrence`
+// set, and is counted at the responder rather than raised.
+
 const FAILURE_NAME = /-(failed|broken)$/;
 const HUB_5XX = /status(\(| )5\d\d\b|HTTP 5\d\d/;
 const TV_NOT_CONNECTED = 'the TV is off, or its app is not connected to the hub';
@@ -24,12 +28,14 @@ const clip = (v, n = 160) => String(v == null ? '' : v).slice(0, n);
 
 const SOURCES = new Set(['watch', 'phone']);
 
-/** A watch or phone line that is a failure → `{ service, message, context }` to report; else null. */
+/** A watch or phone line that is a failure → `{ service, message, context }` to report (with `occurrence`
+ * true when it is to be counted instead); else null. */
 function clientFailure(l) {
   if (!l || !SOURCES.has(l.src) || typeof l.ev !== 'string') return null;
   const who = l.src;
   const ev = l.ev;
-  if (!(l.level === 'error' || ev === 'error' || FAILURE_NAME.test(ev))) return null;
+  const occurrence = l.level === 'warn';
+  if (!(occurrence || l.level === 'error' || ev === 'error' || FAILURE_NAME.test(ev))) return null;
   if (l.also) return null;
   const why = l.error ?? l.why ?? l.msg ?? '';
   if (HUB_5XX.test(String(why))) return null;
@@ -54,7 +60,7 @@ function clientFailure(l) {
     message = `${who} ${ev}${page ? ` (${page})` : ''}${why ? `: ${clip(why)}` : ''}`;
     if (Object.keys(rest).length) context.fields = rest;
   }
-  return { service: who, message, context };
+  return occurrence ? { service: who, message, context, occurrence } : { service: who, message, context };
 }
 
 module.exports = { clientFailure };

@@ -809,7 +809,8 @@ module.exports = function (ctx) {
       // Every failure the watch or the phone logged (lib/clientfail.js): it arrives only once the device
       // can reach the hub again, stamped with its own time.
       const clientFail = clientFailure(l);
-      if (clientFail) ops.report(clientFail.message, { machine: 'client', service: clientFail.service, context: clientFail.context });
+      if (clientFail) (clientFail.occurrence ? ops.occurrence : ops.report)(clientFail.message,
+        { machine: 'client', service: clientFail.service, context: clientFail.context });
       // The phone's voice outbox: an upload that failed, or one that went through only on a later attempt
       // (voice-send-late, which carries the first failure — the failure's own beacon is often lost,
       // because a page suspended mid-upload cannot send one).

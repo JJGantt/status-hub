@@ -325,6 +325,7 @@ struct RootView: View {
         .onChange(of: page) { _, _ in follow() }
         .onChange(of: phase) { _, now in
             Hub.log("phase", ["to": "\(now)", "veiled": veiled])
+            Hub.foreground.withLock { $0 = now == .active }
             if now == .background { veiled = true; chat.stale() }
             if now == .active { LocationTrail.shared.fix() }  // one point per use (docs/LOCATION.md)
             if now == .active { alarm.activate() } else { alarm.deactivate() }

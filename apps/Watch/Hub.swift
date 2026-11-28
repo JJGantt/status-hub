@@ -843,9 +843,25 @@ enum Hub {
         if let e = error as? URLError, e.code == .cancelled { return }
         if case HubError.noToken = error { return }
         let text = String(describing: error).prefix(120).description
+        var fields: [String: Any] = ["method": method, "path": String(path.prefix(120)), "error": text]
+        // No route while the app is not in front: watchOS denies a backgrounded app the network (`net`
+        // `Path was denied by NECP policy`), so a request left waiting for connectivity runs out its
+        // resource limit while suspended and fails the next time the watch wakes the app, with nobody
+        // waiting on it; the app reloads on becoming active. It is counted, not raised (`level` `warn`,
+        // lib/clientfail.js), so only a rate above its watch reaches an agent. It does not mark the call
+        // site's own line `also`: a command that failed this way is still reported by that line.
+        if let e = error as? URLError, noRoute(e), !foreground.withLock({ $0 }) {
+            fields["level"] = "warn"
+            fields["background"] = true
+            log("request-failed", fields)
+            return
+        }
         recentRequestFailure.withLock { $0 = (text, Date()) }
-        fail("request-failed", ["method": method, "path": String(path.prefix(120)), "error": text])
+        fail("request-failed", fields)
     }
+
+    /// Whether the app's scene is `active`, kept by the phase handler (StatusHubWatchApp), for `requestFailed`.
+    static let foreground = OSAllocatedUnfairLock<Bool>(initialState: true)
 
     /// The last `request-failed` line, so the call site's own line for the same failure (`send-failed`,
     /// `inbox-failed`, …, which say what the request was FOR) is marked `also` and stored without being

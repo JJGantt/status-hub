@@ -1253,6 +1253,12 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
   a `try?` at a call site is reported too (a cancelled task and a missing token are not). Its decode
   failing is `decode-failed`. The call site's own line for the same error, within three seconds, is
   marked `also` and stored without a second report.
+- **A no-route failure while the app is not `active` is counted, not raised**: watchOS denies a
+  backgrounded app the network (`net` `Path was denied by NECP policy`), so a read left waiting for a route
+  runs out its 120 s resource limit while suspended and fails when the watch next wakes the app, with
+  nobody waiting on it. `requestFailed` sends that line with `level: warn` and `background: true`, which
+  the hub reports as an occurrence (watch 3 per 24 h per route), and does not mark the call site's line
+  `also`, so a command that failed this way is still raised by its own `send-failed`.
 - **A 5xx is not reported from the watch**: the hub reported it when it answered (HUB-INTERNALS § 6f).
 - **A line the hub already stored is dropped when it comes again** (server `lib/clientresend.js`): a batch
   whose 204 was lost in flight stays in `LogOutbox` and is resent with the next one, which would report

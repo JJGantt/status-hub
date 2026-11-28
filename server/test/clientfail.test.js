@@ -71,3 +71,11 @@ test('only the watch and the phone are decided here', () => {
   assert.equal(clientFailure({ src: 'web', ev: 'request-failed', level: 'error' }), null);
   assert.equal(clientFailure(null), null);
 });
+
+test('a line marked warn is counted, not raised; the same failure marked error is raised', () => {
+  const fields = { method: 'GET', path: '/api/workout-now', error: 'Error Domain=NSURLErrorDomain Code=-1001' };
+  const counted = clientFailure(w('request-failed', { ...fields, level: 'warn', background: true }));
+  assert.equal(counted.occurrence, true);
+  assert.equal(counted.message, 'watch request failed: GET /api/workout-now: Error Domain=NSURLErrorDomain Code=-1001');
+  assert.equal(clientFailure(w('request-failed', { ...fields, level: 'error' })).occurrence, undefined);
+});

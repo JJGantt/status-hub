@@ -10,7 +10,7 @@
 //   insert(want, reason) -> row            claimAsCloud(id) -> true if the hub won the claim
 //   read(id) -> row                         cloud(want) -> { body } (lib/switchbot.js command)
 //   finish(id, patch)                       report(message)
-//   listenersUp() -> true when a door listener said it is ready in the last few seconds (worker_presence)
+//   listenersUp() -> true when some machine is live with its door listener beating (the responder's /live)
 // and the realtime UPDATE handler calls changed(row).
 const CLAIM_MS = 1500;
 const DONE_MS = 15e3;
@@ -49,7 +49,7 @@ function createDoorCommands({ insert, claimAsCloud, read, cloud, finish, report,
     // No listener ready (the Mac asleep, the Pi down): straight to the cloud, with no claim wait. Not a
     // fallback to report: a sleeping Mac is a normal state, and a dead listener reports itself.
     let up = true;
-    try { up = await listenersUp(); } catch (e) { up = true; }
+    try { up = await listenersUp(); } catch (e) { console.error('[doorcmd] reading which listeners are up failed:', e); up = true; }
     if (!up) return viaCloud(null, want, null);
     let row;
     try { row = await insert(want, reason); } catch (e) { return viaCloud(null, want, `the command row could not be written (${e.message || e})`); }

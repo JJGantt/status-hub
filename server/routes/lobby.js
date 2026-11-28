@@ -128,6 +128,33 @@ module.exports = function (ctx) {
   pub.get('/api/lobby/opened/:nonce/:path', stageReport('opened', 'arrive'));
   pub.get('/api/lobby/started/:nonce/:path', stageReport('started', 'start'));
 
+  // Where each entrance and his usual parking spot are (public/entrances.html, pins he places):
+  // app_settings.lobby_entrances, JSON { north|main|south|parking: { lat, lng } }.
+  const PLACES = ['north', 'main', 'south', 'parking'];
+  gated.get('/api/lobby/entrances', async (req, res) => {
+    try {
+      const v = await setting('lobby_entrances');
+      res.json(v ? JSON.parse(v) : {});
+    } catch (e) { console.error('[lobby] reading entrances failed:', e); res.status(502).json({ error: 'unreachable' }); }
+  });
+  gated.post('/api/lobby/entrances', express.json(), async (req, res) => {
+    const out = {};
+    for (const k of PLACES) {
+      const p = (req.body || {})[k];
+      if (p == null) continue;
+      if (!(Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180)) {
+        return res.status(400).json({ error: `${k} needs numeric lat and lng` });
+      }
+      out[k] = { lat: p.lat, lng: p.lng };
+    }
+    try {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/app_settings?on_conflict=key`, { method: 'POST',
+        headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key: 'lobby_entrances', value: JSON.stringify(out) }) });
+      if (!r.ok) throw new Error(`app_settings lobby_entrances: ${r.status}`);
+      res.json({ ok: true, saved: Object.keys(out) });
+    } catch (e) { console.error('[lobby] saving entrances failed:', e); res.status(502).json({ error: 'failed' }); }
+  });
+
   gated.get('/api/lobby/races', async (req, res) => {
     try {
       const races = await sb('lobby_races?select=id,created_at,reason,door&order=created_at.desc&limit=10');

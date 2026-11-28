@@ -6,8 +6,10 @@
 // watch moving between the phone's relay and its own Wi-Fi drops the 204 in flight), the device sends
 // the same lines again with its next batch, and every failure among them would be reported a second
 // time as a fresh incident. So a batched line exactly equal to one accepted in an EARLIER request is
-// dropped. Lines alike within one batch are kept: each is its own call on the device, and every line
-// carries the device's own time to the second, so two real events rarely share every field.
+// dropped. Lines alike within one batch are kept: each is its own call on the device. Every line
+// carries the device's own time to the millisecond, so two real events do not share every field. Builds
+// that stamped to the second made a real repeat in the same second, sent in the next batch, look like a
+// resend (a watch-link flap can log the same state twice in one second).
 //
 // A batch counts as accepted only once it is stored (`remember` after the write), because a batch the
 // hub failed to store is sent again on purpose and must not be dropped. The memory is the process's, so

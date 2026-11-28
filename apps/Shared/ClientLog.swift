@@ -24,12 +24,20 @@ enum ClientLog {
         add(event, fields, level: nil)
     }
 
+    /// To the millisecond: the hub drops a line identical to one it already stored as a resend
+    /// (server lib/clientresend.js), so two real events in one second must not share every field.
+    private static let stamp: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
     private static func add(_ event: String, _ fields: [String: Any], level: String?) {
         var line = fields
         line["src"] = "phone"
         line["ev"] = event
         if let level { line["level"] = level }
-        line["t"] = ISO8601DateFormatter().string(from: Date())
+        line["t"] = stamp.string(from: Date())
         line["build"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         guard let data = try? JSONSerialization.data(withJSONObject: line),
               let text = String(data: data, encoding: .utf8) else { return }

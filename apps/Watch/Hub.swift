@@ -744,11 +744,19 @@ enum Hub {
     /// Stamped on every line, so a fault that begins with an update shows which build it began on.
     private static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
 
+    /// To the millisecond: the hub drops a line identical to one it already stored as a resend
+    /// (server lib/clientresend.js), so two real events in one second must not share every field.
+    private static let stamp: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
     private static func line(_ event: String, _ fields: [String: Any]) -> String? {
         var body = fields
         body["src"] = "watch"
         body["ev"] = event
-        body["t"] = ISO8601DateFormatter().string(from: Date())
+        body["t"] = stamp.string(from: Date())
         body["build"] = build
         if event != "request-failed", let recent = recentRequestFailure.withLock({ $0 }),
            Date().timeIntervalSince(recent.at) < 3,

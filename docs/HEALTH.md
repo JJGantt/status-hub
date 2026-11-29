@@ -12,6 +12,10 @@ cloud API: the only reader is an app on the phone. Sleep has its own table and i
   observer and ONE anchored query cover all of them, posted 2000 samples a page; the anchor commits
   only after the hub answers 200. It asks for sleep in the same Health sheet and starts `SleepSync`
   once that is answered, so there is one sheet rather than two.
+- **A delivery while the phone is locked cannot read Health.** Its store is encrypted then, and the
+  query fails with `errorDatabaseInaccessible` (code 6). Both syncs send that as `ClientLog.warn`, an
+  occurrence the responder counts rather than raises, and run again on
+  `protectedDataDidBecomeAvailable`. Any other query error is `ClientLog.fail`.
 - **Adding a type to the lists is not enough on its own.** The single anchor is a position in
   Health's whole history, so a type added later is read only from that position forward. Change
   `anchorKey` in the same commit to re-read everything; the UUID upsert absorbs the resend, except for

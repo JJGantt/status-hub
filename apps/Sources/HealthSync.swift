@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import HealthKit
+import UIKit
 
 // Everything else Apple Health holds, read and sent to the hub the way SleepSync sends sleep
 // (docs/HEALTH.md). One observer and one anchored query over every type at once, so there is a single
@@ -123,6 +124,27 @@ final class HealthSync {
         }
     }
 
+    // Health's store is encrypted while the phone is locked, so a background delivery that lands then
+    // fails with errorDatabaseInaccessible and leaves the anchor where it was. That is counted rather
+    // than raised, and the same run happens again the moment the phone is unlocked.
+    private var retryOnUnlock: NSObjectProtocol?
+    private func locked(_ error: Error, _ event: String) -> Bool {
+        guard (error as? HKError)?.code == .errorDatabaseInaccessible else { return false }
+        ClientLog.warn(event, ["step": "query", "error": ClientLog.describe(error)])
+        DispatchQueue.main.async {
+            guard self.retryOnUnlock == nil else { return }
+            self.retryOnUnlock = NotificationCenter.default.addObserver(
+                forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                if let o = self.retryOnUnlock { NotificationCenter.default.removeObserver(o) }
+                self.retryOnUnlock = nil
+                self.sync {}
+            }
+        }
+        return true
+    }
+
     // One run at a time: the observer fires at launch and again on every delivery, and two runs from
     // the same anchor would post the same pages twice.
     private func sync(then done: @escaping () -> Void) {
@@ -139,7 +161,7 @@ final class HealthSync {
     private func page(from anchor: HKQueryAnchor?, then done: @escaping () -> Void) {
         let descriptors = Self.allTypes.map { HKQueryDescriptor(sampleType: $0, predicate: nil) }
         let q = HKAnchoredObjectQuery(queryDescriptors: descriptors, anchor: anchor, limit: Self.pageSize) { [weak self] _, added, deleted, next, error in
-            if let error { ClientLog.fail("health-sync-failed", ["step": "query", "error": ClientLog.describe(error)]) }
+            if let error, self?.locked(error, "health-sync-failed") != true { ClientLog.fail("health-sync-failed", ["step": "query", "error": ClientLog.describe(error)]) }
             guard let self, error == nil, let next else { return done() }
             self.queue.async {
                 let rows = (added ?? []).compactMap(self.row)

@@ -9,7 +9,8 @@ because Apple Health has no cloud API: the only reader is an app on the phone.
   type (sleep included) has been answered (`docs/HEALTH.md`). It registers an observer
   with background delivery, and posts what an anchored query returns: new samples and deleted
   UUIDs, 500 at a time. The anchor is committed only after the hub answers 200, so a failed post
-  is retried from the same place on the next run.
+  is retried from the same place on the next run. A query while the phone is locked is counted, not
+  raised, and re-run on unlock (`docs/HEALTH.md`).
 - `POST /api/health/sleep` (routes/healthdata.js, behind the auth gate) upserts by HealthKit UUID and deletes
   the UUIDs Health removed.
 - One row per sample: `stage` is `in_bed`, `asleep_unspecified`, `awake`, `core`, `deep` or `rem`.

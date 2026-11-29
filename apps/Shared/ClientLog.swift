@@ -19,6 +19,12 @@ enum ClientLog {
         add(event, fields, level: "error")
     }
 
+    /// A failure the app outlasts by itself (a retry already scheduled): the hub counts it at the responder
+    /// as an occurrence instead of raising it, so a rate past its watch still opens an incident.
+    static func warn(_ event: String, _ fields: [String: Any] = [:]) {
+        add(event, fields, level: "warn")
+    }
+
     /// A plain line, not a failure: kept in `client_log` and never raised. Same outbox as `fail`.
     static func note(_ event: String, _ fields: [String: Any] = [:]) {
         add(event, fields, level: nil)

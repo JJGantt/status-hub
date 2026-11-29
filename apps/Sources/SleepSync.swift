@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import HealthKit
+import UIKit
 
 // Apple Watch sleep, read from Apple Health and sent to the hub (docs/SLEEP.md).
 //
@@ -33,6 +34,27 @@ final class SleepSync {
         }
     }
 
+    // Health's store is encrypted while the phone is locked, so a background delivery that lands then
+    // fails with errorDatabaseInaccessible and leaves the anchor where it was. That is counted rather
+    // than raised, and the same run happens again the moment the phone is unlocked.
+    private var retryOnUnlock: NSObjectProtocol?
+    private func locked(_ error: Error, _ event: String) -> Bool {
+        guard (error as? HKError)?.code == .errorDatabaseInaccessible else { return false }
+        ClientLog.warn(event, ["step": "query", "error": ClientLog.describe(error)])
+        DispatchQueue.main.async {
+            guard self.retryOnUnlock == nil else { return }
+            self.retryOnUnlock = NotificationCenter.default.addObserver(
+                forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                if let o = self.retryOnUnlock { NotificationCenter.default.removeObserver(o) }
+                self.retryOnUnlock = nil
+                self.sync {}
+            }
+        }
+        return true
+    }
+
     // One run at a time: the observer fires at launch and again on every delivery, and two runs from
     // the same anchor would post the same batch twice.
     private func sync(then done: @escaping () -> Void) {
@@ -50,7 +72,7 @@ final class SleepSync {
     // its anchor before the next is asked for.
     private func page(from anchor: HKQueryAnchor?, then done: @escaping () -> Void) {
         let q = HKAnchoredObjectQuery(type: type, predicate: nil, anchor: anchor, limit: 500) { [weak self] _, added, deleted, next, error in
-            if let error { ClientLog.fail("sleep-sync-failed", ["step": "query", "error": ClientLog.describe(error)]) }
+            if let error, self?.locked(error, "sleep-sync-failed") != true { ClientLog.fail("sleep-sync-failed", ["step": "query", "error": ClientLog.describe(error)]) }
             guard let self, error == nil, let next else { return done() }
             let samples = (added ?? []).compactMap { $0 as? HKCategorySample }.compactMap(Self.row)
             let gone = (deleted ?? []).map { $0.uuid.uuidString }

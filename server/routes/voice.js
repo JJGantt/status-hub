@@ -784,84 +784,88 @@ module.exports = function (ctx) {
     // The watch's battery rides its batches (lib/watchbattery.js); a failed store never fails the log.
     if (b.battery && watchBattery) watchBattery.ingest(b.battery);
     const batch = Array.isArray(b.lines) ? b.lines.filter((l) => l && typeof l === 'object') : null;
-    const { kept: lines, dropped } = batch ? resent.fresh(batch) : { kept: [b], dropped: 0 };
-    // The device resent lines because the hub's answer for them never reached it: counted, not raised.
-    if (dropped) {
-      const src = batch[0].src || 'client';
-      ops.occurrence(`${src} log batch came again after it was stored; the repeated lines were dropped`,
-        { machine: 'client', service: src, context: { dropped, of: batch.length } });
-    }
-    const keep = [];
-    for (const l of lines) {
-      if (!admitClientLine(l)) continue;
-      try { console.log('[clientlog]', JSON.stringify(l).slice(0, 900)); } catch (_) {}
-      if (l.ev === 'alarmclock' || l.ev === 'tvring') noteRinger(l, req);
-      // A client's own error, sent by the page's global handler (public/shared.js) or by an app, is
-      // reported as that client's, not the hub's. The watch's and the phone's are decided by lib/clientfail.js.
-      if (l.ev === 'error' && l.src !== 'watch' && l.src !== 'phone') {
-        ops.report(String(l.msg || 'client error'), { machine: 'client', service: `${l.src || 'unknown'}${l.page ? `:${l.page}` : ''}`,
-          stack: l.stack ? String(l.stack) : undefined, context: { ua: req.headers['user-agent'] } });
+    const taken = batch ? await resent.take(batch) : { kept: [b], dropped: 0, settle() {} };
+    let stored = false;
+    try {
+      const { kept: lines, dropped } = taken;
+      // The device resent lines because the hub's answer for them never reached it: counted, not raised.
+      if (dropped) {
+        const src = batch[0].src || 'client';
+        ops.occurrence(`${src} log batch came again after it was stored; the repeated lines were dropped`,
+          { machine: 'client', service: src, context: { dropped, of: batch.length } });
       }
-      // A page's counted failure (public/shared.js reportPageOccurrence): kept and counted, raised only past its watch.
-      if (l.ev === 'occurrence' && l.src === 'web') {
-        ops.occurrence(String(l.msg || 'client occurrence'), { machine: 'client', service: `web${l.page ? `:${l.page}` : ''}` });
+      const keep = [];
+      for (const l of lines) {
+        if (!admitClientLine(l)) continue;
+        try { console.log('[clientlog]', JSON.stringify(l).slice(0, 900)); } catch (_) {}
+        if (l.ev === 'alarmclock' || l.ev === 'tvring') noteRinger(l, req);
+        // A client's own error, sent by the page's global handler (public/shared.js) or by an app, is
+        // reported as that client's, not the hub's. The watch's and the phone's are decided by lib/clientfail.js.
+        if (l.ev === 'error' && l.src !== 'watch' && l.src !== 'phone') {
+          ops.report(String(l.msg || 'client error'), { machine: 'client', service: `${l.src || 'unknown'}${l.page ? `:${l.page}` : ''}`,
+            stack: l.stack ? String(l.stack) : undefined, context: { ua: req.headers['user-agent'] } });
+        }
+        // A page's counted failure (public/shared.js reportPageOccurrence): kept and counted, raised only past its watch.
+        if (l.ev === 'occurrence' && l.src === 'web') {
+          ops.occurrence(String(l.msg || 'client occurrence'), { machine: 'client', service: `web${l.page ? `:${l.page}` : ''}` });
+        }
+        // Every failure the watch or the phone logged (lib/clientfail.js): it arrives only once the device
+        // can reach the hub again, stamped with its own time.
+        const clientFail = clientFailure(l);
+        if (clientFail) (clientFail.occurrence ? ops.occurrence : ops.report)(clientFail.message,
+          { machine: 'client', service: clientFail.service, context: clientFail.context });
+        // The phone's voice outbox: an upload that failed, or one that went through only on a later attempt
+        // (voice-send-late, which carries the first failure — the failure's own beacon is often lost,
+        // because a page suspended mid-upload cannot send one).
+        if (l.src === 'phone' && (l.ev === 'voice-send-fail' || l.ev === 'voice-send-late')) {
+          const what = l.dry ? 'dictation' : 'command';
+          ops.report(l.ev === 'voice-send-late'
+            ? `phone ${what} sent ${l.waited_s}s late after ${l.attempts} failed upload(s): ${String(l.err || '').slice(0, 160)}`
+            : `phone ${what} upload failed${l.kept ? ', kept to resend' : ''}: ${String(l.err || '').slice(0, 160)}`,
+            { machine: 'client', service: 'phone', context: { at: l.t, dur: l.dur, bytes: l.bytes,
+              look: 'client_log where src=phone around that time (docs/HUB-INTERNALS.md § voice outbox)' } });
+        }
+        // A pressed recording whose stream to the hub went unacknowledged (a deploy, a dropped connection).
+        // The recording carries on and loses nothing, so it is counted, not raised (lib/streamstall.js).
+        if (l.ev === 'voice-stream-stall') ops.occurrence(stallMessage(l, BOOT_MS));
+        // A dictation whose recorder was gone before it was delivered (public/voiceagent.js strandedOwner).
+        if (l.src === 'phone' && l.ev === 'voice-dictation-stranded') {
+          ops.report(l.delivered
+            ? `phone dictation for ${l.session} was stranded by a reload and delivered late`
+            : `phone dictation stranded by a reload with no session to deliver it to: ${String(l.words || '').slice(0, 300)}`,
+            { machine: 'client', service: 'phone', context: { recorded: l.recorded, dur: l.dur, session: l.session,
+              look: "client_log where ev='voice-dictation-stranded' has the whole transcript" } });
+        }
+        if (CLIENT_LOG_SOURCES.has(l.src) && l.ev && !CLIENT_LOG_SKIP.has(l.ev)) {
+          const { src, ev, t, ...data } = l;
+          const at = Date.parse(t);
+          // Every row names its time (a batch insert needs the same keys in every row): the device's own
+          // clock when it sent one, which is when it happened rather than when it got here.
+          keep.push({ src, ev: String(ev).slice(0, 40), data, at: new Date(Number.isFinite(at) ? at : Date.now()).toISOString() });
+        }
       }
-      // Every failure the watch or the phone logged (lib/clientfail.js): it arrives only once the device
-      // can reach the hub again, stamped with its own time.
-      const clientFail = clientFailure(l);
-      if (clientFail) (clientFail.occurrence ? ops.occurrence : ops.report)(clientFail.message,
-        { machine: 'client', service: clientFail.service, context: clientFail.context });
-      // The phone's voice outbox: an upload that failed, or one that went through only on a later attempt
-      // (voice-send-late, which carries the first failure — the failure's own beacon is often lost,
-      // because a page suspended mid-upload cannot send one).
-      if (l.src === 'phone' && (l.ev === 'voice-send-fail' || l.ev === 'voice-send-late')) {
-        const what = l.dry ? 'dictation' : 'command';
-        ops.report(l.ev === 'voice-send-late'
-          ? `phone ${what} sent ${l.waited_s}s late after ${l.attempts} failed upload(s): ${String(l.err || '').slice(0, 160)}`
-          : `phone ${what} upload failed${l.kept ? ', kept to resend' : ''}: ${String(l.err || '').slice(0, 160)}`,
-          { machine: 'client', service: 'phone', context: { at: l.t, dur: l.dur, bytes: l.bytes,
-            look: 'client_log where src=phone around that time (docs/HUB-INTERNALS.md § voice outbox)' } });
+      // The watch's own stamps for a command (it has the id, the answer arrived, the answer is on screen)
+      // go onto that request's timing, next to the hub's and the worker's.
+      for (const k of keep) {
+        const key = WATCH_TIMING_EVENTS[k.ev];
+        const rid = k.data && k.data.id;
+        if (k.src !== 'watch' || !key || !/^[0-9a-f-]{36}$/i.test(String(rid || ''))) continue;
+        sbWrite('rpc/voice_timing', 'POST', { p_id: rid, p_timing: { [key]: k.at, ...(k.data.ms != null ? { [`${key}_ms`]: k.data.ms } : {}) } })
+          .catch((e) => console.error(`[clientlog] timing for ${rid} not kept: ${e.message || e}`));
       }
-      // A pressed recording whose stream to the hub went unacknowledged (a deploy, a dropped connection).
-      // The recording carries on and loses nothing, so it is counted, not raised (lib/streamstall.js).
-      if (l.ev === 'voice-stream-stall') ops.occurrence(stallMessage(l, BOOT_MS));
-      // A dictation whose recorder was gone before it was delivered (public/voiceagent.js strandedOwner).
-      if (l.src === 'phone' && l.ev === 'voice-dictation-stranded') {
-        ops.report(l.delivered
-          ? `phone dictation for ${l.session} was stranded by a reload and delivered late`
-          : `phone dictation stranded by a reload with no session to deliver it to: ${String(l.words || '').slice(0, 300)}`,
-          { machine: 'client', service: 'phone', context: { recorded: l.recorded, dur: l.dur, session: l.session,
-            look: "client_log where ev='voice-dictation-stranded' has the whole transcript" } });
+      if (keep.length) {
+        try { await sbWrite('client_log', 'POST', keep); }
+        catch (e) {
+          // A batch stays on the watch and comes again, so its failure is an occurrence; a single line
+          // (the phone, a page's beacon) is sent once and is lost.
+          (Array.isArray(b.lines) ? console.warn : console.error)('[clientlog] not kept:', e.message || e);
+          return logged(res).status(502).end();
+        }
+        checkRecordings(keep).catch((e) => console.error('[clientlog] recording check failed:', e.message || e));
       }
-      if (CLIENT_LOG_SOURCES.has(l.src) && l.ev && !CLIENT_LOG_SKIP.has(l.ev)) {
-        const { src, ev, t, ...data } = l;
-        const at = Date.parse(t);
-        // Every row names its time (a batch insert needs the same keys in every row): the device's own
-        // clock when it sent one, which is when it happened rather than when it got here.
-        keep.push({ src, ev: String(ev).slice(0, 40), data, at: new Date(Number.isFinite(at) ? at : Date.now()).toISOString() });
-      }
-    }
-    // The watch's own stamps for a command (it has the id, the answer arrived, the answer is on screen)
-    // go onto that request's timing, next to the hub's and the worker's.
-    for (const k of keep) {
-      const key = WATCH_TIMING_EVENTS[k.ev];
-      const rid = k.data && k.data.id;
-      if (k.src !== 'watch' || !key || !/^[0-9a-f-]{36}$/i.test(String(rid || ''))) continue;
-      sbWrite('rpc/voice_timing', 'POST', { p_id: rid, p_timing: { [key]: k.at, ...(k.data.ms != null ? { [`${key}_ms`]: k.data.ms } : {}) } })
-        .catch((e) => console.error(`[clientlog] timing for ${rid} not kept: ${e.message || e}`));
-    }
-    if (keep.length) {
-      try { await sbWrite('client_log', 'POST', keep); }
-      catch (e) {
-        // A batch stays on the watch and comes again, so its failure is an occurrence; a single line
-        // (the phone, a page's beacon) is sent once and is lost.
-        (Array.isArray(b.lines) ? console.warn : console.error)('[clientlog] not kept:', e.message || e);
-        return logged(res).status(502).end();
-      }
-      checkRecordings(keep).catch((e) => console.error('[clientlog] recording check failed:', e.message || e));
-    }
-    if (batch) resent.remember(lines);
-    res.status(204).end();
+      stored = true;
+      res.status(204).end();
+    } finally { taken.settle(stored); }
   });
 
   // A watch recording that never ended (lib/outcomes.js) is found at the NEXT record-start, the first

@@ -110,11 +110,16 @@ and set by `GET` / `POST /api/door/modes` and the debug page's switches, so each
 Every hub lock and unlock (the watch, the app, a PIN, the elevator, the automatic lock) goes through
 `doorCommand` in routes/switchbot.js. While `app_settings.door_ble_commands` is `on`, it is Bluetooth
 first (`lib/doorcmd.js`): the hub writes a `door_commands` row (data-layer 00226); a door listener near
-the lock (data-layer `door/commander.py`, inside `door/listener.py` on the Mac and the Pi) hears the
+the lock (data-layer `door/commander.py`, inside `door/listener.py`; installed on the Mac only, the Pi has the code but no key or service yet) hears the
 INSERT over realtime, claims the row, sends the command with pySwitchbot and writes ok / ms / error. If
 no listener claims it within 1.5 s, the hub claims it as `cloud` and uses the SwitchBot cloud; a
 Bluetooth failure, or a claimer silent for 15 s, also falls back to the cloud. Every fallback is
 reported. The Mac and the Pi are equals here, both next to the lock: whichever claims first acts.
+
+Behind realtime, each listener's backstop (every 60 s) reports any row older than 3 s (`GRACE_S`) that
+realtime never delivered to it, whoever claimed it, and acts on unclaimed rows under 10 s old. The grace
+matters: a pass that lands in the fraction of a second between an INSERT and its realtime frame would
+otherwise report a working socket as deaf.
 
 Bluetooth needs the lock's key: `~/.config/switchbot/lock-key.json` on each machine, written once by
 `door/fetch-lock-key.py`, which asks for the SwitchBot account password in a Terminal (the open-API

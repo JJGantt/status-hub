@@ -1086,6 +1086,9 @@ body.tv .hmonths{margin-left:0;font-size:11px}
 .md-img{display:block;margin:.4em 0;cursor:zoom-in}
 .md-img img{display:block;max-width:100%;max-height:60vh;border-radius:8px;background:#11151b}
 .md-imgcap{display:block;font-size:.85em;color:#9aa5b3;margin-top:.25em}
+.md-audio{display:block;margin:.4em 0}
+.md-audio audio{display:block;width:100%;max-width:420px}
+.md-audiocap{display:block;font-size:.85em;color:#9aa5b3;margin-bottom:.25em}
 .md-imgview{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.94);display:flex;align-items:center;justify-content:center;overflow:auto;-webkit-overflow-scrolling:touch}
 .md-imgview img{max-width:100vw;max-height:100vh;object-fit:contain}
 .md-imgview.zoom{display:block}

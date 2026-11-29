@@ -470,6 +470,10 @@ document.addEventListener('click', (e) => {
   });
   document.body.appendChild(ov);
 }, true);
+// A tap on an inline player plays it; the card the reply sits in never also takes the tap as its own.
+document.addEventListener('click', (e) => {
+  if (e.target.closest && e.target.closest('.md-audio')) e.stopPropagation();
+}, true);
 const MD_MARK = '';                                // a private-use character: where a lifted span goes back
 const MD_HELD = new RegExp(MD_MARK + '(\\d+)' + MD_MARK, 'g');
 export function mdInline(text) {
@@ -484,6 +488,12 @@ export function mdInline(text) {
     .replace(/!\[([^\]\n]*)\]\((?:https?:\/\/[^\/\s)]+)?\/img\/([\w-]+\.(?:jpe?g|png|webp|gif))\)/gi,
       (_, alt, name) => lift(`<span class=md-img role=button data-img="/img/${name}"><img src="/img/${name}" alt="${alt}" loading=lazy>`
         + (alt ? `<span class=md-imgcap>${alt}</span>` : '') + '</span>'))
+    // A recording saved on a list item (data-layer get_lists prints its link) is a player in place: the
+    // route is gated, so followed out to Safari it would meet no sign-in and play nothing. As with images,
+    // the src is rebuilt as this origin's route from the object path alone.
+    .replace(/\[([^\]\n]*)\]\((?:https?:\/\/[^\/\s)]+)?\/api\/list-recordings\/([\w-]+\/[0-9a-f-]{36}\.(?:m4a|webm|ogg|mp3|wav))\)/gi,
+      (_, words, p) => lift(`<span class=md-audio>${words ? `<span class=md-audiocap>${words}</span>` : ''}`
+        + `<audio controls preload=metadata src="/api/list-recordings/${p}"></audio></span>`))
     .replace(/!\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g, (_, words, url) => link(url, words || url))
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, words, url) => link(url, words))
     .replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1')

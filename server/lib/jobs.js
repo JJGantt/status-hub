@@ -6,6 +6,8 @@ const ops = require('./report');
 const weightReminder = require('./weightReminder');
 const { createCreatineCheck } = require('./creatine');
 const { taskDeadline } = require('./score');
+const { createListAudio, itemAudioPaths, KEEP_REMOVED_DAYS } = require('./listaudio');
+const { etStringAt } = require('./dates');
 
 function createJobs(ctx) {
   const {
@@ -243,11 +245,22 @@ function createJobs(ctx) {
   // don't pile up forever. Anything cleared longer ago than the window is hard-deleted. Hourly is
   // plenty for a 30-day horizon; exactness doesn't matter here.
   const PURGE_AFTER_DAYS = 30;
+  // Recordings taken off an item are kept KEEP_REMOVED_DAYS before their audio goes (lib/listaudio.js),
+  // and an item purged here takes its audio with it: objects first, rows after, so a failed storage
+  // delete leaves the row to try again rather than an object nothing can name.
+  const listAudio = createListAudio({ SUPABASE_URL, SUPABASE_KEY });
   async function purgeCleared() {
     const cutoff = new Date(Date.now() - PURGE_AFTER_DAYS * 86400000).toISOString();
+    const gone = `deleted=eq.true&updated=lt.${encodeURIComponent(cutoff)}`;
     try {
-      await sbWrite(`list_items?deleted=eq.true&updated=lt.${encodeURIComponent(cutoff)}`, 'DELETE');
+      const rows = await sb(`list_items?${gone}&select=id,recordings,removed_recordings`);
+      const paths = itemAudioPaths(rows);
+      if (paths.length) await listAudio.deleteObjects(paths);
+      await sbWrite(`list_items?${gone}`, 'DELETE');
     } catch (e) { console.error('[purge] list_items:', e.message); }
+    try {
+      await listAudio.purgeRemoved(sb, etStringAt(new Date(Date.now() - KEEP_REMOVED_DAYS * 86400000)));
+    } catch (e) { console.error('[purge] removed recordings:', e.message); }
   }
 
   function start() {

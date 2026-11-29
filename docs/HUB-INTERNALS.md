@@ -838,7 +838,12 @@ copy (`cutFrom`), stores the take in the private `list-audio` bucket and appends
 422 carrying the timed words. `GET /api/list-recordings/<item>/<uuid>.<ext>` redirects to a 6-hour
 signed storage URL rather than proxying, because iOS will not play media from a server that ignores
 range requests. The list card draws a `♪` on the row and an `<audio>` player per recording in
-`bodyFor()`'s expanded body.
+`bodyFor()`'s expanded body. A markdown link to that route in a reply (`[words](…/api/list-recordings/<path>)`,
+which data-layer `get_lists` prints per recording) is drawn by `mdInline` as an inline player rather
+than a link: followed out to Safari it would meet the auth gate and play nothing. A recording removed
+from its item (`removed_recordings`, data-layer 00228) keeps its object for seven days; `purgeCleared`
+in `lib/jobs.js` deletes it after that, through `lib/listaudio.js`, and deletes the audio of every item
+it hard-deletes, objects before rows.
 
 Consequences worth knowing:
 

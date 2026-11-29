@@ -342,6 +342,9 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
       // Held until the Mac answers; asked again only if a request ends with no answer yet.
       while (alive && id === shareId) {
         const v = await (await fetch(`/api/screen/${id}?wait=20`)).json();
+        // A page frozen while this request was out thaws with its connect timer and this reply both due:
+        // the timer runs first and tears the share down, and the answer is for a connection that is gone.
+        if (id !== shareId || mine !== pc) return;
         if (v.answer) { await pc.setRemoteDescription({ type: 'answer', sdp: v.answer }); break; }
         // `stopped`: the screen agent ended it on purpose, for a newer share from this same device.
         if (v.status === 'ended' && v.ended_reason === 'stopped') { frozen = 0; replaced = true; lost('replaced'); return; }

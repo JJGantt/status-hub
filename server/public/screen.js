@@ -377,7 +377,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     const now = performance.now();
     if (!firstAt) {
       firstAt = Date.now(); clearTimeout(timer); waiting(false);
-      fpsAt = now; drops = 0;
+      fpsAt = now; drops = 0; startFails = 0;
     }
     fpsN++;
     if (now - fpsAt >= 1000) { setState(`${path}${path ? ' · ' : ''}${Math.round(fpsN * 1000 / (now - fpsAt))} fps`); fpsN = 0; fpsAt = now; }
@@ -446,10 +446,23 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     if (!firstAt && replaced) reportPageOccurrence('[screen] no picture from the Mac: replaced by a newer share from this device');
     else if (!firstAt && frozen) reportPageOccurrence(`[screen] no picture from the Mac: the page was frozen ${Math.round(frozen / 1000)}s`);
     else if (!firstAt) console.error(`[screen] no picture from the Mac: ${why}`);
-    const froze = frozen;
+    const froze = frozen, wasReplaced = replaced;
     frozen = 0; replaced = false;
     teardown(why, froze);
-    if (onFail && !firstAt) { close(); onFail(); return; }
+    // A handoff stays on the live screen: the screenshots are only the net under it. A share that never
+    // showed because iOS froze the page is asked again at once (the page is running now, and the freeze said
+    // nothing about the Mac); any other failure is asked again twice, a few seconds apart, and only a third
+    // failure with the page running drops to the screenshots. A share replaced by a newer one from this
+    // device goes straight to them, since asking again would replace that newer one in turn.
+    if (onFail && !firstAt) {
+      if (!wasReplaced && (froze || startFails < 2)) {
+        if (!froze) startFails++;
+        waiting(true);
+        setTimeout(() => { if (alive && ended) { ended = false; connect(); } }, froze ? 0 : 1500 * startFails);
+        return;
+      }
+      close(); onFail(); return;
+    }
     // A share that was showing and dropped (the Mac's agent restarted, the network blinked) comes back by
     // itself: a few attempts a few seconds apart, and only then the Retry button.
     if (firstAt && drops < 3) {
@@ -462,7 +475,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     veil.classList.add('on'); retry.hidden = false;
     setState(why);
   }
-  let drops = 0;
+  let drops = 0, startFails = 0;
   retry.onclick = () => connect();
 
   // Into the background: iOS freezes the page without a pagehide, so the Mac would see a dead peer and end

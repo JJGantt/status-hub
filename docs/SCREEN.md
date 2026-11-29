@@ -136,6 +136,11 @@ since its viewer was cut off.
 
 - **A share that was showing and drops** (the Mac's agent restarted, the network blinked) reconnects by
   itself, up to three times a few seconds apart, before the Retry button appears.
+- **A handoff's share that never shows a picture is asked again, not dropped to screenshots.** When iOS
+  froze the page (the connect timer fires more than 2 s late, `phone_stats.frozen_ms`), the Mac saw a
+  dead peer and ended it `failed`; the page asks again the moment it runs, since nothing was wrong with
+  the Mac. Any other failure is asked again twice, 1.5 s and 3 s later. Only a third failure with the page
+  running, or a share replaced by a newer one from the same device, falls back to the tap screen.
 - **A black picture is answered with a fresh share.** Frames can arrive and be drawn black (on iOS, a video
   started while its pane was hidden draws black once shown), which every other check reads as working. So
   a frame is sampled every 2 s, and a picture black for 6 s while visible gets a new share; only a fresh

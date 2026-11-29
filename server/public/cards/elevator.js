@@ -17,8 +17,8 @@ const row = (k, v) => `<div class="el-row"><span class="el-k">${esc(k)}</span><s
 function phase(st) {
   if (!st) return '—';
   switch (st.phase) {
-    case 'riding': return `riding · +${n1(st.rise, 2)} m · ${st.steps_in_ride} steps · ${n1(st.since, 0)} s`;
-    case 'stopped': return `stopped · +${n1(st.rise, 2)} m · steps ${st.steps_after}/${st.steps_needed} · ${n1(st.left_s, 0)} s left`;
+    case 'checking': return `checking steps · +${n1(st.rise, 2)} m · ${n1(st.since, 0)} s`;
+    case 'riding': return `ride · +${n1(st.rise, 2)} m · ${st.steps_before} before · ${st.steps_during} during · out ${st.steps_after}/${st.steps_needed} · ${n1(st.left_s, 0)} s left`;
     case 'falling': return `falling · −${n1(st.drop, 2)} m`;
     default: return 'idle';
   }
@@ -42,7 +42,7 @@ function liveHtml() {
     row('Altitude', typeof live.alt === 'number' ? `${n1(live.alt, 2)} m` : '—') +
     row('Steps', String(live.steps ?? '—')) +
     row('Phase', esc(phase(live.detector))) +
-    (th ? row('Thresholds', esc(`rise ${th.minRise} m / ${th.rideWindow} s · ≤${th.maxRideSteps} steps · still <${th.stillRise} m / ${th.stillFor} s · ${th.exitSteps} steps / ${th.exitWithin} s`)) : '') +
+    (th ? row('Thresholds', esc(`rise ${th.minRise} m / ${th.rideWindow} s · ≥${th.minStepsBefore} steps before / ${th.beforeWindow} s · ≤${th.maxRideSteps} during · flat <${th.flatRise} m / ${th.flatFor} s · ${th.exitSteps} out / ${th.exitWithin} s`)) : '') +
     '<h3>Log</h3>' +
     ((live.events || []).slice().reverse().map((e) =>
       `<div class="el-ev"><span class="el-t">${clock(e.at)}</span><span class="el-w">${esc(e.what)}</span><span class="el-f">${esc(fields(e))}</span></div>`).join('') || row('—', ''));

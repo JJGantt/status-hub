@@ -33,14 +33,16 @@ Riding the elevator up to the apartment and walking out of it unlocks the door.
   even after iOS has terminated it, and a launch inside it starts watching too. Needs the phone's
   **Always** location grant. The cost is battery: `elevator-watch-start` / `-stop` lines in
   `client_log` carry `phone_battery`.
-- **The rules** (`ElevatorDetector.Thresholds`): a rise of 3.5 m or more within 90 s with at most 10
-  steps is a ride; it has ended when the last 5 s rose less than 0.4 m; then 5 steps within 90 s is
-  walking out, and the door is unlocked (`POST /api/door`, reason `elevator`). A ride is measured from the
-  deepest low it can be traced back to with at most 10 steps since leaving it, not from the lowest point
-  in the window: arriving by car, that point is the drive in, and the walk from the car to the elevator
-  made the real ride look like stairs (no unlock, 2026-11-29). A rise that resumes (a
-  stop at another floor) goes back to riding from the same lowest point, so the whole climb counts. A ride
-  down is recorded once it stops (`down`). These are loose first values, to be tuned from traces: `app_settings.elevator_thresholds` (any `Thresholds` key, e.g. `{"minRise":5,"rideWindow":120}`) overrides the app's defaults at runtime, sent with `GET /api/door/modes`, so tuning needs no build.
+- **The rules** (`ElevatorDetector.Thresholds`): the ride looks like WALK, RISE, WALK, and a car never
+  does, because nothing walks up to a car and then rises. A CLIMB is the altitude rising with no flat
+  stretch (a flat stretch is under 0.5 m of rise in 10 s; the wait at the elevator, or the slow drift of a
+  walk across the lot). When a climb reaches 5 m within 120 s, the app asks iOS's step history
+  (`CMPedometer.queryPedometerData`) for the EXACT steps during the climb and in the 120 s before it: the
+  live step feed only arrives in batches, about 8 s late when walking starts, so it cannot say when a
+  step happened. At most 10 during and at least 10 before is a ride; anything else is stored as
+  `not_ride`. Then 5 steps (live feed) within 90 s of the last rise unlocks the door (`POST /api/door`,
+  reason `elevator`). A stop at another floor changes nothing: he is not walking, and the rise carries
+  on. A ride down is recorded once it stops (`down`). These are loose first values, to be tuned from traces: `app_settings.elevator_thresholds` (any `Thresholds` key, e.g. `{"minRise":5,"rideWindow":120}`) overrides the app's defaults at runtime, sent with `GET /api/door/modes`, so tuning needs no build.
 - **Every ride is stored** in `elevator_rides` a minute after it, up or down, unlocked or not
   (`no_exit`), with the thresholds it ran with and its trace: relative altitude and cumulative steps
   from four minutes before it, in seconds from `trace.t0`, when watching started.

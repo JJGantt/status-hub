@@ -177,7 +177,7 @@ module.exports = function (ctx) {
     const b = req.body || {};
     const row = { device: String(b.device || 'phone').slice(0, 20), started_at: b.started_at, ended_at: b.ended_at || null,
       outcome: b.outcome, rise_m: b.rise_m ?? null, ride_s: b.ride_s ?? null, steps_in_ride: b.steps_in_ride ?? null,
-      steps_after: b.steps_after ?? null, unlock_ms: b.unlock_ms ?? null, thresholds: b.thresholds ?? null,
+      steps_after: b.steps_after ?? null, steps_before: b.steps_before ?? null, unlock_ms: b.unlock_ms ?? null, thresholds: b.thresholds ?? null,
       trace: b.trace ?? null, error: b.error ? String(b.error).slice(0, 500) : null };
     try {
       const r = await fetch(`${SUPABASE_URL}/rest/v1/elevator_rides`, { method: 'POST',

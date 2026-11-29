@@ -125,21 +125,42 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         let at = Date().timeIntervalSince(s)
         switch e {
         case .none: return
+        case let .rise(start, crossed):
+            // The exact steps during the climb and before it, from iOS's own step history (the live feed
+            // only says roughly when steps happened). Then the detector decides.
+            let t0 = s.addingTimeInterval(start), t1 = s.addingTimeInterval(crossed)
+            let before0 = t0.addingTimeInterval(-detector.t.beforeWindow)
+            pedometer.queryPedometerData(from: t0, to: t1) { [weak self] during, err1 in
+                self?.pedometer.queryPedometerData(from: before0, to: t0) { before, err2 in
+                    DispatchQueue.main.async {
+                        guard let self, let s = self.started else { return }
+                        if let err = err1 ?? err2 { Self.error("elevator unlock: step history query failed: \(err.localizedDescription)") }
+                        let d = during?.numberOfSteps.intValue ?? Int.max
+                        let b = before?.numberOfSteps.intValue ?? 0
+                        self.handle(self.detector.checked(during: d, before: b, at: Date().timeIntervalSince(s)))
+                        self.traceSteps()
+                    }
+                }
+            }
+        case let .notRide(rise, during, before):
+            event("not a ride", ["rise": rise, "during": during, "before": before])
+            store(["outcome": "not_ride", "rise_m": rise, "steps_in_ride": during, "steps_before": before], at: at)
         case let .down(drop):
             event("down", ["drop": drop])
             store(["outcome": "down", "rise_m": -drop], at: at)
-        case let .noExit(rise, rideSeconds, stepsInRide):
+        case let .noExit(rise, rideSeconds, during, before):
             event("no exit", ["rise": rise])
-            store(["outcome": "no_exit", "rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": stepsInRide], at: at)
-        case let .unlock(rise, rideSeconds, stepsInRide, stepsAfter):
+            store(["outcome": "no_exit", "rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": during, "steps_before": before], at: at)
+        case let .unlock(rise, rideSeconds, during, before, stepsAfter):
             guard elevatorOn else {
                 event("unlock skipped: elevator off", ["rise": rise, "steps": stepsAfter])
-                store(["outcome": "disabled", "rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": stepsInRide,
-                       "steps_after": stepsAfter], at: at)
+                store(["outcome": "disabled", "rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": during,
+                       "steps_before": before, "steps_after": stepsAfter], at: at)
                 return
             }
             event("unlock sent", ["rise": rise, "steps": stepsAfter])
-            var ride: [String: Any] = ["rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": stepsInRide, "steps_after": stepsAfter]
+            var ride: [String: Any] = ["rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": during, "steps_before": before,
+                                       "steps_after": stepsAfter]
             let asked = Date()
             Task {
                 do {
@@ -231,7 +252,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
 
     // MARK: The elevator pane
 
-    /// Logs the detector's own transitions (ride, stopped, resumed) and each step out after a stop,
+    /// Logs the detector's own transitions (a rise, a confirmed ride, a ride down) and each step out,
     /// then publishes. Called after every reading.
     private func traceSteps() {
         guard let s = started else { return }
@@ -239,16 +260,15 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         let phase = st["phase"] as? String ?? "idle"
         if phase != lastPhase {
             switch (lastPhase, phase) {
-            case ("idle", "riding"): event("ride up", ["from": st["base"] ?? 0]); refreshModes()
-            case ("riding", "stopped"): event("stopped", ["rise": st["rise"] ?? 0])
-            case ("stopped", "riding"): event("moving again", ["rise": st["rise"] ?? 0])
+            case ("idle", "checking"): event("rise", ["from": st["base"] ?? 0]); refreshModes()
+            case ("checking", "riding"): event("ride up", ["rise": st["rise"] ?? 0, "during": st["steps_during"] ?? 0, "before": st["steps_before"] ?? 0])
             case ("idle", "falling"): event("ride down", [:])
             default: break
             }
             lastPhase = phase
             lastStepsAfter = 0
         }
-        if phase == "stopped", let n = st["steps_after"] as? Int, n != lastStepsAfter {
+        if phase == "riding", let n = st["steps_after"] as? Int, n != lastStepsAfter {
             lastStepsAfter = n
             event("step", ["n": n, "of": st["steps_needed"] ?? 0])
         }

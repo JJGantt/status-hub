@@ -309,7 +309,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
       pc.onconnectionstatechange = () => {
         if (!pc) return;
         const st = pc.connectionState;
-        if (st === 'failed') lost('failed');
+        if (st === 'failed') failedBeforePicture();
         else if (st === 'connected') describe();
       };
       const mine = pc;
@@ -352,6 +352,19 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
       console.error(`[screen] could not connect: ${e.message || e}`);
       lost(String(e.message || e));
     }
+  }
+
+  // A connection that fails before its first picture may be one the screen agent ended on purpose for a
+  // newer share from this device, after its answer had already arrived: the row says so.
+  async function failedBeforePicture() {
+    const id = shareId;
+    if (!firstAt && id) {
+      try {
+        const v = await (await fetch(`/api/screen/${id}`)).json();
+        if (v.status === 'ended' && v.ended_reason === 'stopped') { frozen = 0; replaced = true; lost('replaced'); return; }
+      } catch (_) {}
+    }
+    lost('failed');
   }
 
   // The first frame on glass, and from then on the frame rate, counted off the frames themselves.

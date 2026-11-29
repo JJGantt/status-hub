@@ -122,7 +122,9 @@ since its viewer was cut off.
   `visible` (no `visibilitychange`, so no `bye`), the viewer could not connect, and the end is an
   occurrence instead, `… the page was frozen Ns`; the page's request failures in the next 3 s are
   occurrences too (`shared.js` `noteWake`). A share the screen agent ended `stopped` for a newer one from the
-  same device is the occurrence `… replaced by a newer share from this device`.
+  same device is the occurrence `… replaced by a newer share from this device`, whether the phone sees the
+  `stopped` while waiting for the answer or reads it from the row when its connection fails before the
+  first picture. The screen agent posts no answer for a share it has already replaced.
 - The hub reports a share whose time to first picture is over three times the median of the last
   twenty. The phone times it from the ask or from its pane first showing, whichever is later: a share
   that reconnects on a return from the background while its pane sits behind the conversation draws

@@ -1286,6 +1286,8 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
 | `mic-route`, `mic-route-change` | the audio session's category and mode, its input and output ports, and whether other audio is playing — at every recording's start, and whenever the route changes under one |
 | `mic-live` | the first buffer from the microphone, with how long after opening it came. A recording with no `mic-live` never heard anything |
 | `mic-engine-restart` | the audio engine was stopped by a configuration change mid-recording and started again (a stopped engine records nothing) |
+| `mic-start-error` | why the microphone did not open: `step` `format` (the input node reported a zero sample rate or channel count, with the route's `inputs`) or `engine` (the engine would not start, with its error). The start is tried once more on a new `AVAudioEngine`: an engine whose route lost its input can stay unable to open after the microphone is back, until the app restarts |
+| `mic-engine-rebuild` | that second try on a new engine opened the microphone. Counted at the responder (`level: warn`); `mic-failed` is the report when it did not |
 | `chirp`, `chirp-done` | the start chirp asked for (whether the engine and player were running) and heard to finish, with how long it took. A `chirp` with no `chirp-done` is a chirp the speaker never played |
 | `record-stop` | a recording stopped: its length, `heard` (seconds actually written to the clip), `peak` (loudest RMS written) and `chirped`. `heard` far short of `seconds` is a deaf microphone; `heard` with `peak` near 0 is a live one hearing silence |
 | `listener-sent`, `listener-failed` | an always-on utterance going up |

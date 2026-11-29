@@ -70,11 +70,13 @@ final class Recorder {
     /// The format `live` is fed: 16 kHz mono float, the file's processing format.
     var liveFormat: AVAudioFormat? { sink?.format }
 
-    private let engine = AVAudioEngine()
+    /// Replaced by `rebuild` when it will not start: an engine whose route lost its input can keep
+    /// reporting a zero input format, or refuse to start, after the microphone is back.
+    private var engine = AVAudioEngine()
     private var sink: Sink?
     /// The start chirp's voice, on the same engine as the microphone: one audio session that both plays
     /// and records, since a session set to record only plays nothing at all.
-    private let player = AVAudioPlayerNode()
+    private var player = AVAudioPlayerNode()
     private var playerWired = false
     /// Counts off the chirp's length of input; the tap keeps none of that audio (`cue`).
     private let gate = CueGate()
@@ -95,6 +97,21 @@ final class Recorder {
         try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothA2DP])
         try session.setActive(true)
         Hub.log("mic-route", Self.describe(session))
+        do {
+            try open(session, keepsFile: keepsFile)
+        } catch Failure.notStarted {
+            // Once on a fresh engine: the old one may be the thing that is stuck.
+            rebuild()
+            try open(session, keepsFile: keepsFile)
+            // The microphone would not open on the old engine and did on a new one: counted at the
+            // responder (`warn`), raised when it keeps happening.
+            Hub.log("mic-engine-rebuild", ["ok": true, "level": "warn"])
+        }
+    }
+
+    /// One attempt at opening the microphone on the current engine. Every way it fails is logged as
+    /// `mic-start-error` with the step, so a `notStarted` says which one it was.
+    private func open(_ session: AVAudioSession, keepsFile: Bool) throws {
         if !playerWired {
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: Self.chirp.format)
@@ -102,7 +119,11 @@ final class Recorder {
         }
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.notStarted }
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            Hub.log("mic-start-error", ["step": "format", "rate": format.sampleRate, "channels": format.channelCount,
+                                        "inputs": Self.describe(session)["inputs"] ?? ""])
+            throw Failure.notStarted
+        }
         let sink = try Sink(input: format, keepsFile: keepsFile)
         sink.tee = tee
         sink.live = live
@@ -112,6 +133,32 @@ final class Recorder {
         if classifies && detector == nil { Hub.log("voice-classifier", ["ok": false]) }
         chirped = nil
         tap(sink, detector, format)
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            sink.discard()
+            Hub.log("mic-start-error", ["step": "engine", "error": String(describing: error).prefix(120).description])
+            throw Failure.notStarted
+        }
+        observe(session)
+        self.sink = sink
+        self.detector = detector
+        startedAt = Date()
+    }
+
+    /// A new engine and chirp player in place of ones that would not start.
+    private func rebuild() {
+        engine.stop()
+        engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
+        playerWired = false
+    }
+
+    /// The interruption, route and configuration observers for a recording that has started; `halt`
+    /// removes them.
+    private func observe(_ session: AVAudioSession) {
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: AVAudioSession.interruptionNotification, object: session,
@@ -158,17 +205,6 @@ final class Recorder {
                 }
             },
         ]
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            input.removeTap(onBus: 0)
-            sink.discard()
-            throw Failure.notStarted
-        }
-        self.sink = sink
-        self.detector = detector
-        startedAt = Date()
     }
 
     /// Feeds the microphone into `sink`: what `start` opens and `resume` reopens.

@@ -72,10 +72,12 @@ function boot() {
   const popSound = new Audio('/pop.m4a');
   popSound.preload = 'auto';
   const inApp = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.alarmAudio);
+  // Held, too, while the app records (`window.__nativeRec`): the element would interrupt the recording.
   const playPop = () => {
     const shown = document.visibilityState === 'visible' && window.__appActive !== false;
-    if (inApp) clientLog({ src: 'phone', ev: 'pop', played: shown });
-    if (!shown) return;
+    const held = !!window.__nativeRec;
+    if (inApp) clientLog({ src: 'phone', ev: 'pop', played: shown && !held, ...(held ? { held: 'recording' } : {}) });
+    if (!shown || held) return;
     try { popSound.currentTime = 0; popSound.play().catch(() => {}); } catch (_) {}
   };
   _card = initCard();                // null if the conversation card isn't on this page
@@ -428,7 +430,30 @@ const VOICE_BPS = 96000;
 // WebKit stops a page's capture the moment the app goes to the background, so a command recorded here
 // loses everything said in another app; the native recorder keeps going behind it, like the watch's.
 // In a browser, or an app build without the handler, the recorder falls back to getUserMedia.
-const nativeRec = (() => { try { return window.webkit.messageHandlers.nativeRec || null; } catch (_) { return null; } })();
+// THE PAGE'S OWN SOUND MUST STAY OFF WHILE THE APP RECORDS. The app's recording holds a non-mixing
+// audio session, and WebKit audio starting under it (the alarm clock's AudioContext resuming, the pop's
+// media element) interrupts it: the recording pauses about a second in and the rest of the command is
+// lost (health #676, #842). So every message to the app passes through here, which keeps
+// `window.__nativeRec` true from a `start` until that recording's `done`, `error` or `cancel`, and
+// announces each change as `hub:nativeactive`; alarmclock.js suspends its context for the span and
+// the pop is held.
+let nativeActiveId = '';
+function nativeActive(id) {
+  if (id === nativeActiveId) return;
+  nativeActiveId = id;
+  window.__nativeRec = !!id;
+  document.dispatchEvent(new CustomEvent('hub:nativeactive', { detail: { on: !!id } }));
+}
+const nativeRec = (() => {
+  let h = null;
+  try { h = window.webkit.messageHandlers.nativeRec || null; } catch (_) {}
+  if (!h) return null;
+  return { postMessage(m) {
+    if (m.op === 'start') nativeActive(m.id);
+    else if (m.op === 'reset' || (m.op === 'cancel' && m.id === nativeActiveId)) nativeActive('');
+    h.postMessage(m);
+  } };
+})();
 // A page loading while the app still records belongs to no recorder here: the app drops it.
 if (nativeRec) { try { nativeRec.postMessage({ op: 'reset' }); } catch (_) {} }
 // THE APP HOLDS ONE RECORDING, and a start from any recorder on the page replaces it with no word to the
@@ -447,6 +472,7 @@ if (nativeRec) document.addEventListener('hub:nativerec', (e) => {
   const d = e.detail || {};
   nativeSeen.push({ id: String(d.id || '').slice(0, 8), state: d.state, at: Math.round(performance.now()) });
   if (nativeSeen.length > 6) nativeSeen.shift();
+  if ((d.state === 'done' || d.state === 'error') && d.id === nativeActiveId) nativeActive('');
   if (d.state !== 'rec' || !nativeAbandoned.has(d.id)) return;
   nativeAbandoned.delete(d.id);
   nativeRec.postMessage({ op: 'cancel', id: d.id });
@@ -611,7 +637,8 @@ export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, q
     } else if (d.state === 'paused') {
       if (!recording) return;
       trace('paused', { native: true });
-      clientLog({ src: 'phone', ev: 'voice-paused', why: 'interrupted', native: true });
+      clientLog({ src: 'phone', ev: 'voice-paused', why: 'interrupted', native: true,
+        page_audio: typeof window.__alarmAudio === 'function' ? window.__alarmAudio() : null });
       onState('armed'); onStatus('Paused', 'err');
     } else if (d.state === 'rec') {
       if (d.pauses) nativeSaysPauses = true;

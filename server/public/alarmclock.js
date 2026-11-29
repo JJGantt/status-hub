@@ -64,7 +64,7 @@ function keepPlaying(why) {
   const p = media.play();
   if (p && p.catch) p.catch((e) => {
     beaconSound({ path: 'media', ev: 'replay-failed', error: String(e.name || e) });
-    unlock(); burst();
+    unlock(true); burst();
     if (!ringT) ringT = setInterval(burst, BEEP_MS);
   });
 }
@@ -91,8 +91,14 @@ const keyOf = (it) => `${it.id}:${it.when}`;
 // silences this. It stays because it needs no file and no network, which is the right property for
 // whatever context refuses the element. iOS will not let it make noise until a gesture has
 // authorised the context, so it is built on the first touch the page receives and kept.
-function unlock() {
+//
+// WHILE THE APP RECORDS (`window.__nativeRec`, voiceagent.js) the context is SUSPENDED, and only a ring
+// brings it back: WebKit audio starting under the recording's non-mixing session interrupts it about a
+// second in, and the rest of the command is lost. A context the page suspended is not resumed by WebKit
+// on its own, which an interrupted one is. `force` is the ring's: an alarm outranks a recording.
+function unlock(force) {
   try {
+    if (window.__nativeRec && !force) return;
     if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
     // iOS can refuse to start audio (a call, another app holding the session) and WebKit rejects the
     // resume with "Failed to start the audio device". The context stays suspended, the next touch
@@ -172,7 +178,7 @@ function makeNoise() {
     watchRing();
   }).catch((e) => {
     beaconSound({ path: 'media', ok: false, error: String(e.name || e) });
-    unlock();
+    unlock(true);
     burst();
     if (!ringT) ringT = setInterval(burst, BEEP_MS);
   });
@@ -312,6 +318,12 @@ function beacon() {
 // context starts without a gesture and the page is armed the moment it loads. In a plain browser it
 // starts suspended and the first touch promotes it — hence both paths, and hence the beacon, which
 // is what distinguishes the two from outside.
+document.addEventListener('hub:nativeactive', (e) => {
+  if (!e.detail.on) { unlock(); return; }
+  if (actx && actx.state !== 'closed' && !ringing) actx.suspend().catch(() => {});
+});
+// What the page's own audio is doing, for the app recorder's pause report (voiceagent.js `voice-paused`).
+window.__alarmAudio = () => (actx ? actx.state : 'none');
 ['pointerdown', 'touchstart', 'keydown'].forEach((ev) =>
   document.addEventListener(ev, () => { unlock(); keepAwake(); }, { passive: true }));
 // Coming back into view re-reads rather than re-scheduling what it held: an alarm stopped elsewhere

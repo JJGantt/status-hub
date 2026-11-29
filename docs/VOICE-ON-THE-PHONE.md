@@ -75,6 +75,16 @@ failure-only status lines (the chat sheet, the session composer). The resume log
 and a recording that finishes still paused is reported as `nativerec-interrupt-unended`. App builds older than that (no `pauses` on their first
 `rec`) are still read from the raw `hub:audiointerrupt`. A tap while paused sends what was recorded before the interruption.
 
+**The page's own sound is one of the interrupters, so it is kept off while the app records.** WebKit
+audio that starts under the recording's non-mixing session (the alarm clock's AudioContext resuming,
+which WebKit does by itself when the app comes to the front, or the pop's media element) pauses the
+recording about a second in. Every message to the app goes through one wrapper in `voiceagent.js`, which
+holds `window.__nativeRec` from a `start` to that recording's `done`, `error` or `cancel` and announces
+it as `hub:nativeactive`. For that span `alarmclock.js` suspends its context (a context the page
+suspended stays suspended; an interrupted one does not) and resumes it after, an alarm ring still
+forcing it back, and the pop is logged `played: false, held: 'recording'`. `voice-paused` carries
+`page_audio`, the context's state at the pause, so an interruption the page did not cause shows as one.
+
 ## Every pressed recording streams to the hub
 
 While a pressed recording runs, its audio goes to the hub about once a second (`/api/voice-chunk`,

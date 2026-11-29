@@ -57,6 +57,16 @@ check(viaHall.count == 1 && { if case .unlock = viaHall[0] { return true }; retu
 let downHall = run(80, alt: { t in t < 20 ? 0 : t < 40 ? -(t - 20) * 0.5 : -10 }, steps: hallway)
 check(downHall.count == 1 && { if case .down = downHall[0] { return true }; return false }(), "a walk to the elevator before a ride down does not hide it")
 
+// Arriving by car (2026-11-29): the drive in drops 8.7 m, he walks 40 steps from the car to the lobby while
+// the height drifts up 2.5 m, waits, rides up 11.8 m with no steps, and walks out. The drive's bottom is
+// not where the ride starts.
+let arrive = { (t: Double) -> Double in
+    t < 20 ? 0 : t < 40 ? -(t - 20) * 0.435 : t < 130 ? -8.7 + (t - 40) * 0.028 : t < 150 ? -6.2 : t < 163 ? -6.2 + (t - 150) * 0.9 : 5.5 }
+let arriveSteps = { (t: Double) -> Int in t < 45 ? 0 : t < 125 ? Int((t - 45) / 2) : t < 170 ? 40 : 40 + Int(t - 170) }
+let byCar = run(220, alt: arrive, steps: arriveSteps)
+check(byCar.contains { if case .unlock = $0 { return true }; return false }, "a ride after driving in and walking to the elevator unlocks")
+check(byCar.filter { if case .unlock = $0 { return true }; return false }.count == 1, "and unlocks once")
+
 // The near-home trace's location accuracy (Sources/TracePolicy.swift).
 typealias TP = TracePolicy
 check(TP.mode(current: .low, activity: .walking, stationarySince: nil, now: 0) == .best, "walking switches to best accuracy at once")

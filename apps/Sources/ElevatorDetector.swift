@@ -103,10 +103,12 @@ struct ElevatorDetector {
                 if steps(at: time) - steps(at: left) <= t.maxRideSteps { state = .falling(top: high.m) }
                 return .none
             }
-            guard let low = recent.min(by: { $0.m < $1.m }), m - low.m >= t.minRise else { return .none }
-            let left = recent.last(where: { $0.m <= low.m + Self.leftBy })?.t ?? low.t
-            guard steps(at: time) - steps(at: left) <= t.maxRideSteps else { return .none }
-            state = .riding(start: left, base: low.m)
+            // The ride's starting level is the lowest point the climb can be traced back to with at most
+            // `maxRideSteps` steps since it left that level: NOT the window's lowest point. Arriving by car
+            // the window's bottom is the drive in, and the walk from it to the elevator (dozens of steps,
+            // a slow rise) would make the real ride look like stairs.
+            guard let start = rideStart(recent, now: time, m: m) else { return .none }
+            state = .riding(start: start.left, base: start.low)
         case let .riding(start, base):
             // Walking all through the climb is stairs, not the elevator.
             if steps(at: time) - steps(at: start) > t.maxRideSteps { state = .idle; since = time; return .none }
@@ -129,6 +131,25 @@ struct ElevatorDetector {
             }
         }
         return .none
+    }
+
+    /// The deepest low in `recent` that is `minRise` below `m` and left at most `maxRideSteps` steps ago.
+    private func rideStart(_ recent: [(t: TimeInterval, m: Double)], now: TimeInterval, m: Double) -> (low: Double, left: TimeInterval)? {
+        let stepsNow = steps(at: now)
+        var best: (low: Double, left: TimeInterval)?
+        var low = Double.infinity
+        var lowAt = recent.count
+        for i in stride(from: recent.count - 1, through: 0, by: -1) {
+            if recent[i].m < low { low = recent[i].m; lowAt = i }
+            guard m - low >= t.minRise else { continue }
+            // When the altitude left this low: the last sample after it still within `leftBy` of it.
+            var left = recent[lowAt].t
+            for j in lowAt..<recent.count where recent[j].m <= low + Self.leftBy { left = recent[j].t }
+            if stepsNow - steps(at: left) <= t.maxRideSteps {
+                if best == nil || low < best!.low { best = (low, left) }
+            } else if best != nil { break }   // further back only adds steps
+        }
+        return best
     }
 
     mutating func stepCount(_ n: Int, at time: TimeInterval) -> Event {

@@ -1757,7 +1757,9 @@ depending on Supabase.
 `console.error`, and every same-origin `fetch` that fails or answers 4xx (`public/shared.js`; not while the
 page is hidden, when iOS kills its requests) are `ev: 'error'` lines. The iPhone app's native failures go
 through `ClientLog.fail` (`apps/Shared/ClientLog.swift`, app and widgets, held in an outbox until the hub
-has them) and the watch's through `Hub.fail`; `lib/clientfail.js` decides which phone and watch lines are
+has them), and the app's own crashes, hangs and CPU or disk kills, which iOS hands to MetricKit on the next
+launch, as `app-crash` / `app-hang` / `app-cpu-exception` / `app-disk-exception` (`apps/Sources/Diagnostics.swift`;
+a memory kill leaves no diagnostic). The watch's go through `Hub.fail`; `lib/clientfail.js` decides which phone and watch lines are
 failures — marked `level: error` or named `…-failed` / `…-broken`, never by a list of events.
 A device logging in a loop raises nothing that way, since its lines are plain, so `lib/clientflood.js`
 counts every line per device, event and minute of the device's clock: past 300 of one kind (the busiest

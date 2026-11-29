@@ -129,6 +129,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().setNotificationCategories([Self.reminderCategory, Self.alarmCategory, Self.answerCategory,
                                                                        Self.promptCategory])
+        Diagnostics.shared.start()  // the app's own crashes and hangs -> /api/clientlog (Diagnostics.swift)
         WatchLink.shared.start()   // hands the hub token to the watch app
         HealthSync.shared.start()  // Apple Health -> the hub, and SleepSync after it (docs/HEALTH.md, docs/SLEEP.md)
         LocationTrail.shared.start()  // every position -> the hub's location history (docs/LOCATION.md)

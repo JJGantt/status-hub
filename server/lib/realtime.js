@@ -12,6 +12,7 @@ function createRealtime(ctx) {
     dirtyNutDay, dirtyRows, dirtySettings, dirtySurfHist, dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand, pushDay,
     pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute, reportTick, handoffChanged, tabChanged, screenChanged, requestView, sb, settleReply,
     surfAlarms, syncBadge, takeUsage, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
+    musicChanged, musicRequestDone,
   } = ctx;
 
   // Supabase client used only for the Realtime subscription (push). Data reads use sb() REST.
@@ -104,6 +105,14 @@ function createRealtime(ctx) {
       // A feed the hub asked for, done or failed (routes/logging.js /api/feed, lib/feedcheck.js).
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'feeder_commands' },
         (p) => { seen(); feedChanged(p.new); })
+      // The HomePod queue and the song playing, for the phone's music pane (routes/music.js), and the answer
+      // to a queue edit the pane asked the machine at home for.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'music_plays' },
+        () => { seen(); musicChanged(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'music_listens' },
+        () => { seen(); musicChanged(); })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'home_requests' },
+        (p) => { seen(); musicRequestDone(p.new); })
       // The rep watcher, so setting it appears at once rather than on the next periodic
       // frame. Its whole value is confirming BEFORE a set that sets are being logged as
       // the right thing, and a delay there defeats the purpose. workset_reports is NOT

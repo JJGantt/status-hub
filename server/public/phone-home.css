@@ -671,3 +671,27 @@ body.tv.phonewall.phonehome .pane-elevator .card{background:#000!important;borde
 .el-modes{display:flex;gap:8px}
 .el-mode{flex:1;padding:10px 0;border-radius:10px;border:1px solid #2a323c;background:none;color:#8b96a3;font:inherit}
 .el-mode.on{border-color:#3fb950;color:#3fb950}
+
+/* The music pane (cards/music.js): the HomePod queue, one row a song — ▶ (or ♪ on the song playing),
+   the name over the artist, then ♥ and ✕. Each button is a full 44px target, since this is used with a
+   thumb while the music plays. */
+body.tv.phonewall.phonehome .pane-music{padding:0 0 70px}
+body.tv.phonewall.phonehome .pane-music .card{background:#000!important;border:none;border-radius:0;height:100%}
+.musiccard #musicpane{height:100%;overflow-y:auto}
+.mq-row{display:flex;align-items:center;gap:2px;padding:0 4px;min-height:52px;border-bottom:1px solid #15191e;
+  transition:opacity .2s}
+.mq-text{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.mq-name,.mq-artist{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mq-name{font-size:15px;color:#e8edf2}
+.mq-artist{font-size:12px;color:#7d8896}
+.mq-btn{flex:0 0 44px;height:44px;display:flex;align-items:center;justify-content:center;background:none;border:none;
+  color:#7d8896;font-size:18px;padding:0;-webkit-tap-highlight-color:transparent}
+.mq-btn:active{color:#fff}
+.mq-fav.on{color:#ff5a7a}
+.mq-playing{background:#0d1b22}
+.mq-playing .mq-name{color:#5fd4e8}
+.mq-now{color:#5fd4e8}
+.mq-held .mq-now{opacity:.45}
+.mq-busy{opacity:.45;pointer-events:none}
+.mq-gone{display:none}
+.mq-failed{background:#3a1018}

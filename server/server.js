@@ -193,6 +193,7 @@ const { handlePin } = require('./routes/doorpin')({ SUPABASE_KEY, SUPABASE_URL, 
 require('./routes/gmailpush')({ SUPABASE_KEY, SUPABASE_URL, handlePin, pub, sb });
 require('./routes/icloudmail')({ SUPABASE_KEY, SUPABASE_URL, handlePin, sb });
 require('./routes/elevator')({ gated, sb, sbWrite });
+const { musicChanged, musicRequestDone } = require('./routes/music')({ gated, sb, sbWrite, sessionClients });
 
 const prompts = require('./routes/prompts')({ auth, gated, pushAll, pushSessions, sb });
 const handoffs = require('./routes/handoffs')({ gated, pushAll, pushSessions, sb, sbInsert });
@@ -211,6 +212,7 @@ const realtime = createRealtime({
   dirtyDue: jobs.dirtyDue, dirtyHeatHistory, dirtyNutDay, dirtyRows: cache.dirtyRows, dirtySettings, dirtySurfHist,
   dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand: desk.onCommand, pushDay, pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute,
   reportTick: jobs.reportTick, handoffChanged: (row) => handoffs.changed(row), tabChanged: (row) => tabs.changed(row), screenChanged: (row) => screenshare.changed(row), requestView, sb, settleReply, surfAlarms, syncBadge, takeUsage: usage.take, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
+  musicChanged, musicRequestDone,
 });
 
 // A client that hangs up before its request body finishes arriving (a phone locking or losing signal

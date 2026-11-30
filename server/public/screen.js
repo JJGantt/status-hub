@@ -99,8 +99,15 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     sized = now;
     if (unframed) fit();
   }).observe(stage);
+  // An AbortError is a play() a newer load interrupted (the stream re-attached on 'shown', a reconnect's
+  // new track), and that newer load plays in its place. It is counted, not raised: a picture that never
+  // comes is still caught by the no-picture and black-picture checks.
   function play(why) {
-    video.play().catch((e) => console.error(`[screen] the live picture would not play (${why}): ${e.message || e}`));
+    video.play().catch((e) => {
+      const text = `[screen] the live picture would not play (${why}): ${e.message || e}`;
+      if (e && e.name === 'AbortError') reportPageOccurrence(text);
+      else console.error(text);
+    });
   }
 
   // A BLACK PICTURE IS NEVER ALL HE SEES. Frames can arrive and be drawn black (above, or anything else that

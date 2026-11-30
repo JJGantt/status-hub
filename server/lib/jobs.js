@@ -8,6 +8,7 @@ const { createCreatineCheck } = require('./creatine');
 const { taskDeadline } = require('./score');
 const { createListAudio, itemAudioPaths, KEEP_REMOVED_DAYS } = require('./listaudio');
 const { etStringAt } = require('./dates');
+const { pushRetried } = require('./pushretry');
 
 function createJobs(ctx) {
   const {
@@ -223,10 +224,10 @@ function createJobs(ctx) {
       const body = String(r.summary || '').trim() || 'Tap to read the write-up.';
       // report_id rides in the APNs payload so tapping the notification opens that page rather than
       // dumping you on the dashboard to go find it.
-      await pushAll('report', r.title || 'Report', body, `report:${r.id}`,
-        { payload: { report_id: r.id, url: `/report/${r.id}` } });
-      // Flip the flag even when the push failed. pushAll has already logged the failure to
-      // `notifications`, and leaving it false would re-buzz the phone every tick once APNs recovers.
+      // Not awaited: a push that reaches no device is retried for a few minutes (lib/pushretry.js), and
+      // the flag below is flipped at once so the next tick does not send it a second time meanwhile.
+      pushRetried(pushAll, `[reports] push for ${r.id}:`, ['report', r.title || 'Report', body, `report:${r.id}`,
+        { payload: { report_id: r.id, url: `/report/${r.id}` } }]);
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/reports?id=eq.${encodeURIComponent(r.id)}`, {
           method: 'PATCH',

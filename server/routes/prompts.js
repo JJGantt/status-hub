@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const { fail, logged } = require('../lib/httpfail');
+const { pushRetried } = require('../lib/pushretry');
 
 // PERMISSION PROMPTS: a session blocked on a dialog is answered from the phone or the watch.
 //
@@ -95,8 +96,10 @@ module.exports = function (ctx) {
       pushSessions();
       watchForHook(id);
       // Not deduped against `notifications`: each dialog is its own prompt with its own id.
-      pushAll('prompt', title, line, null,
-              { category: 'SESSION_PROMPT', payload: { prompt_id: id, session_id: row.id } })
+      // Retried while the dialog is still unanswered (lib/pushretry.js): the session is stalled until then.
+      pushRetried(pushAll, '[prompts] push:', ['prompt', title, line, null,
+              { category: 'SESSION_PROMPT', payload: { prompt_id: id, session_id: row.id } }],
+              { still: async () => { const p = prompts.get(id); return !!p && p.decision == null; } })
         .catch((e) => console.error('[prompts] push:', e.message));
       res.json({ id, session: row.id });
     } catch (e) {

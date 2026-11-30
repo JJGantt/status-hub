@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const { fail, logged } = require('../lib/httpfail');
+const { pushRetried } = require('../lib/pushretry');
 
 // HANDOFFS: a session stuck on something only Jared can do hands him the screen (docs/HANDOFFS.md).
 //
@@ -82,8 +83,10 @@ module.exports = function ({ gated, pushAll, pushSessions, sb, sbInsert }) {
     // That push is a second delivery of the same handoff, so it carries its own dedupe key.
     const handedOver = before && before.driver === 'session' && !row.driver;
     if (row.status === 'open' && (!before || before.status !== 'open' || handedOver)) {
-      sessionName(row.session).then((name) => pushAll('handoff', name || 'Handoff', row.note || row.target,
-        handedOver ? `handoff-${row.id}-handover-${row.updated_at}` : `handoff-${row.id}`, { payload: { handoff_id: row.id, ...(row.session ? { session_id: row.session } : {}) } }))
+      // Retried while the handoff is still open (lib/pushretry.js): the session is stalled until he acts.
+      sessionName(row.session).then((name) => pushRetried(pushAll, `[handoff] push for ${row.id}:`, ['handoff', name || 'Handoff', row.note || row.target,
+        handedOver ? `handoff-${row.id}-handover-${row.updated_at}` : `handoff-${row.id}`, { payload: { handoff_id: row.id, ...(row.session ? { session_id: row.session } : {}) } }],
+        { still: async () => (open.get(row.id) || {}).status === 'open' }))
         .catch((e) => console.error(`[handoff] push for ${row.id} failed: ${e.message || e}`));
     }
     if (row.session && (row.status !== before?.status || row.seq !== before?.seq)) pushSessions();

@@ -5,6 +5,7 @@ const express = require('express');
 // characters, so this is a guard against a runaway frame, never a length anyone reaches by talking.
 const TEXT_MAX = 200000;
 const { echoesLaunch } = require('../lib/outcomes');
+const { retrying, delivered } = require('../lib/pushretry');
 
 module.exports = function (ctx) {
   const {
@@ -343,26 +344,15 @@ module.exports = function (ctx) {
         // The sentence if there is one, the reply's opening if not. Tapping it opens that session either
         // way — the payload is what the app reads and it is unchanged.
         const body = (typeof summary === 'string' && summary.trim()) ? summary.trim() : text;
-        await pushAll('session', title, body, key, { category: 'SESSION_REPLY', payload: { session_id: sessionId } });
+        delivered('[session-push]', await pushAll('session', title, body, key,
+          { category: 'SESSION_REPLY', payload: { session_id: sessionId } }, { quiet: true }));
       });
     } catch (e) { console.error('[session-push]', e.message); }
   }
 
-  // A reply push whose Supabase call fails (a 522 while Supabase is briefly unreachable) is tried
-  // again rather than dropped: nothing else ever sends it. Safe to repeat because every attempt
-  // checks the notification's dedupe key first. A retry is an occurrence; only the last failure is
-  // an error.
-  const PUSH_RETRY_MS = [30_000, 120_000];
-  async function retrying(tag, fn) {
-    for (let i = 0; ; i++) {
-      try { return await fn(); }
-      catch (e) {
-        if (i >= PUSH_RETRY_MS.length) throw e;
-        console.warn(tag, `${e.message} (will retry)`);
-        await new Promise((r) => setTimeout(r, PUSH_RETRY_MS[i]));
-      }
-    }
-  }
+  // A reply push whose Supabase call fails (a 522 while Supabase is briefly unreachable), or that reaches
+  // no device, is tried again rather than dropped: nothing else ever sends it (lib/pushretry.js). Safe to
+  // repeat because every attempt checks the notification's dedupe key first.
 
   // The Settings → Push switch, which every reply push obeys.
   function pushOff(s) {
@@ -389,8 +379,8 @@ module.exports = function (ctx) {
           : [];
         const words = String((ask && ask.text) || '').trim();
         const title = words.length > 80 ? words.slice(0, 79) + '…' : words || 'Hub';
-        await pushAll('answer', title, String(row.text || '').slice(0, 1500), key,
-          { category: 'VOICE_ANSWER', payload: { voice_message_id: row.id } });
+        delivered('[answer-push]', await pushAll('answer', title, String(row.text || '').slice(0, 1500), key,
+          { category: 'VOICE_ANSWER', payload: { voice_message_id: row.id } }, { quiet: true }));
       });
     } catch (e) { console.error('[answer-push]', e.message); }
   }

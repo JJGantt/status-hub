@@ -1770,7 +1770,17 @@ are dropped rather than stored.
 
 **A push that reached no device is an error and is tried again.** `pushAll` logs it with `console.error`
 and writes its `notifications` row WITHOUT the dedupe key, since the key is what marks an occurrence
-delivered; `dueTick` stays dirty on a failed reminder, so the minute tick sends it again.
+delivered; `dueTick` stays dirty on a failed reminder, so the minute tick sends it again. A session
+reply, a flagged answer, a permission prompt, a handoff and a report announcement are retried at 30 s
+and 2 min instead (`lib/pushretry.js`, which says why each one is and the door-pin answer is not): a
+prompt or handoff only while still unanswered, and a permanent answer (no APNs, no device) not at all.
+Retries are warnings; only the last failure is an error. The retry is in-process, so a restart ends it.
+
+**A feed from the hub is checked to the end.** `/api/feed` answers 202 at once, then
+`lib/feedcheck.js` watches its `feeder_commands` row's realtime UPDATE: `failed`, or neither `done` nor
+`failed` after 75 s (the data MCP's own wait, data-layer `src/feeder.ts`), is an error. The row is read
+once at that deadline before anything is reported, and a feed found done there is reported as
+realtime's miss.
 
 **Every 5xx the hub answers is an error.** `reportFailures()` (lib/httpfail.js), mounted first in
 server.js, logs `[http] <METHOD> <path> answered <status>: <body>` with `console.error` whenever a

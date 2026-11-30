@@ -5,6 +5,7 @@ const express = require('express');
 const { DAY_START_HOUR, localDate } = require('../lib/dates');
 const { hearing } = require('../lib/streams');
 const { fail } = require('../lib/httpfail');
+const { olderRows } = require('../lib/olderrows');
 
 module.exports = function (ctx) {
   const { VOICE_RESET_SENTINEL, gated, sb, sbWrite, settingsAll, settingsCached } = ctx;
@@ -94,8 +95,7 @@ module.exports = function (ctx) {
       const words = asks.length
         ? (await sb(`voice_messages?role=eq.user&request_id=in.(${asks.map(encodeURIComponent).join(',')})&select=*`) || [])
         : [];
-      const older = [...unread, ...words.filter((r) => !have.has(r.id))]
-        .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+      const older = olderRows(unread, words.filter((r) => !have.has(r.id)));
       res.json([...older, ...shown]);   // oldest→newest
     } catch (e) { fail(res, e); }
   });

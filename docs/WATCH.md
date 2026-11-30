@@ -285,7 +285,8 @@ read, so every such reply goes into an inbox: kept for good, newest first, read 
   it is there, or opens it in the inbox when it is too old to be in the thread. Only seeing it, with no
   touch, does not count: nothing reports that.
 - **None is lost to age.** `/api/voice-messages` returns every unread answer however old, with the
-  words that asked for it, ahead of the current context; the watch draws them above the last ten
+  words that asked for it directly above each (`server/lib/olderrows.js`: a command and its reply are written in
+  the same millisecond, so a sort by parsed time cannot order the pair), ahead of the current context; the watch draws them above the last ten
   exchanges (`Chat.held`) and keeps them there, read or not, until home leaves the screen, so an
   answer never vanishes from under the reader the moment it counts as read. The wall and the phone get the
   same rows from that endpoint.

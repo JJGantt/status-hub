@@ -92,14 +92,29 @@ async function load() {
   keep(d.sessions);
   last = d;
   if (cur) return;   // a session was opened while this was in flight; the list must not replace it
-  el.innerHTML = html(d);
-  wire(el);
+  paintList();
+}
+
+// THE LIST IS NEVER REPLACED UNDER A FINGER. iOS fires no click when the element a touch started on is
+// gone by the time it ends, so a list repainted mid-tap (the fetch that runs as the pane swipes into
+// view lands about a second later) swallows the tap. A paint that arrives while a finger is down waits
+// for it to lift, and a paint that would draw the same markup draws nothing.
+let touching = false, owed = false, drawn = null;   // drawn: the list markup on screen, null once anything else replaced it
+function paintList() {
+  const el = document.getElementById('repospane');
+  if (!el || !last || cur) return;
+  if (touching) { owed = true; return; }
+  owed = false;
+  const next = html(last);
+  if (drawn === next) return;
+  el.innerHTML = next;
+  drawn = next;
 }
 
 async function sessionAction(li, act) {
   const id = li.dataset.id;
   // Gone at once: the hide is a single write and the pushed `sessions` frame confirms it.
-  if (act === 'hide') li.remove();
+  if (act === 'hide') { li.remove(); drawn = null; }
   try {
     await fetch('/api/sessions/' + act, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
@@ -108,22 +123,32 @@ async function sessionAction(li, act) {
   setTimeout(load, 200);
 }
 
-function wire(el) {
-  el.querySelectorAll('li.sess .sess-x').forEach((b) =>
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sessionAction(b.closest('li.sess'), b.dataset.act);
-    }));
-  // The row itself opens the session; its buttons act on it without opening it.
-  el.querySelectorAll('li.sess[data-id]').forEach((li) =>
-    li.addEventListener('click', () => openSession(li.dataset.id)));
-  // A tab redraws from the payload already in hand; the next load brings it current anyway.
-  el.querySelectorAll('.sess-tab').forEach((b) =>
-    b.addEventListener('click', () => {
-      if (tab === b.dataset.tab) return;
-      tab = b.dataset.tab;
-      if (last) { el.innerHTML = html(last); wire(el); }
-    }));
+// One listener on the pane, installed at mount, so a row drawn a moment ago is as tappable as one that
+// has been there all along. A row opens on the first tap and marks itself at once; a second tap on a
+// session already opening is ignored rather than starting its fetch over.
+function bindList(el) {
+  const lift = () => { touching = false; if (owed) setTimeout(paintList, 0); };
+  el.addEventListener('pointerdown', () => { if (!cur) touching = true; }, { passive: true });
+  el.addEventListener('pointerup', lift, { passive: true });
+  el.addEventListener('pointercancel', lift, { passive: true });
+  el.addEventListener('click', (e) => {
+    if (cur) return;
+    const x = e.target.closest('.sess-x');
+    if (x) { e.stopPropagation(); sessionAction(x.closest('li.sess'), x.dataset.act); return; }
+    const t = e.target.closest('.sess-tab');
+    if (t) {
+      if (tab !== t.dataset.tab) { tab = t.dataset.tab; paintList(); }
+      return;
+    }
+    const li = e.target.closest('li.sess[data-id]');
+    if (!li || li.classList.contains('opening')) return;
+    li.classList.add('opening');
+    openSession(li.dataset.id).then((ok) => {
+      if (ok) return;
+      li.classList.remove('opening');
+      console.error('sessions pane: a tapped session did not open', li.dataset.id);
+    });
+  });
 }
 
 // ---- one session, opened in place of the list -------------------------------------------------
@@ -849,7 +874,8 @@ async function showList() {
   if (pane) pane.classList.remove('sv-open');
   // The list as it was last drawn goes up in the same frame, and the fetch then brings it current:
   // waiting on /api/sessions left the pane black for most of a second.
-  if (el && last) { el.innerHTML = html(last); wire(el); }
+  drawn = null;   // the session view replaced the list's markup
+  paintList();
   await load();
 }
 
@@ -868,7 +894,7 @@ window.addEventListener('hubreset', () => {
   const back = tab !== 'main';
   tab = 'main';
   if (cur) showList();
-  else if (back && last) { const el = document.getElementById('repospane'); if (el) { el.innerHTML = html(last); wire(el); } }
+  else if (back) paintList();
 });
 
 // Called by the native app when a repo widget row is tapped (statushub://repo/<path>). Sessions are no
@@ -916,6 +942,7 @@ function mount() {
   if (mounted) return;
   if (!document.getElementById('repospane')) return;  // absent on kiosk/mac/page → no-op
   mounted = true;
+  bindList(document.getElementById('repospane'));
   const back = remembered();
   if (back) openSession(back).then((ok) => { if (!ok) { remember(null); load(); } }); else load();
   // Coming back to the app re-reads the list. An open session is re-read on its own (above);

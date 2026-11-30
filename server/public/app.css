@@ -606,6 +606,8 @@ body.tv.phonewall .pane-reports .reportscard>div{flex:1 1 auto;min-height:0;disp
 /* A row opens its session (openSession in cards/repos.js); its buttons act without opening it. */
 .sessions li.sess[data-id]{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .sessions li.sess[data-id]:active{background:#0e1318}
+/* Tapped and loading: marked at once, so the tap reads as taken while the conversation is fetched. */
+.sessions li.sess.opening{background:#1c2530}
 /* Hides the row from every list (`hide` in routes/sessions.js); the session itself is untouched. */
 .sessions .sess-x{flex:0 0 auto;align-self:stretch;width:34px;margin-right:4px;background:none;border:0;padding:0;
   color:#4a535e;font-size:20px;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}

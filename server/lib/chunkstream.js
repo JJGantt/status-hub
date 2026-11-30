@@ -101,11 +101,13 @@ function heldSeconds(type, parts) {
 
 // A capture that keeps under half of the time it recorded is DAMAGED — the same line the finished clip is
 // judged by (/api/voice-command), measured here while it is still recording. Judged only once there is
-// enough of it that the device's own timing and the encoder's buffering are small against it.
+// enough of it that the device's own timing and the encoder's buffering are small against it. A stream
+// past the hub's size cap is not judged: from there on the hub drops chunks it acknowledged, so what it
+// holds says nothing about the capture (the finished clip, which has no cap, is still judged whole).
 const DAMAGED_KEPT = 0.5;
 const DAMAGED_MIN_S = 4;
-function isDamaged(held, secs) {
-  return held != null && secs >= DAMAGED_MIN_S && held < secs * DAMAGED_KEPT;
+function isDamaged(held, secs, capped = false) {
+  return !capped && held != null && secs >= DAMAGED_MIN_S && held < secs * DAMAGED_KEPT;
 }
 
 // How long a stream may go without a chunk before it is treated as lost and its audio is used. A

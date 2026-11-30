@@ -926,7 +926,7 @@ module.exports = function (ctx) {
       const srcRaw = String(req.query.source || '').toLowerCase();
       e = { id, type, source: /^[a-z0-9][a-z0-9-]{0,23}$/.test(srcRaw) ? srcRaw : 'web',
         dry: String(req.query.dry || '') === '1', parts: [], bytes: 0, next: 0, secs: 0, held: 0,
-        state: 'rec', timer: null, consumed: false, recovered: null, recovering: null, damaged: false, startedAt: Date.now() };
+        state: 'rec', timer: null, consumed: false, recovered: null, recovering: null, damaged: false, capped: false, startedAt: Date.now() };
       chunkStreams.set(id, e);
     }
     if (e.type !== type) return res.status(400).json({ error: 'type changed' });
@@ -935,6 +935,11 @@ module.exports = function (ctx) {
     if (step === 'take') {
       const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       if (body.length && e.bytes + body.length <= LIVE_MAX_BYTES) { e.parts.push(body); e.bytes += body.length; }
+      else if (body.length && !e.capped) {
+        e.capped = true;
+        console.log(`[voice-chunk] ${id} passed the ${LIVE_MAX_BYTES >> 20} MiB stream cap at ${e.held.toFixed(1)}s held; `
+          + 'later chunks are acknowledged but not kept, and the clip upload carries the whole recording');
+      }
       e.next = seq + 1;
       const secs = parseFloat(req.query.secs);
       if (Number.isFinite(secs) && secs > e.secs) e.secs = secs;
@@ -942,7 +947,7 @@ module.exports = function (ctx) {
       // went up); cancelled is final.
       if (e.state === 'rec' || e.state === 'paused' || (e.state === 'end' && state === 'cancel')) e.state = state;
       e.held = chunked.heldSeconds(e.type, e.parts) ?? e.held;
-      if (!e.damaged && chunked.isDamaged(e.held, e.secs)) {
+      if (!e.damaged && chunked.isDamaged(e.held, e.secs, e.capped)) {
         e.damaged = true;
         console.error(`[voice-chunk] ${id} DAMAGED while recording on ${e.source}: holds ${e.held.toFixed(2)}s of `
           + `${e.secs.toFixed(1)}s recorded (${e.type}); the recorder is told to stop`);
@@ -987,7 +992,8 @@ module.exports = function (ctx) {
   // A stream that went silent before its clip was uploaded: the audio that did arrive is the command.
   async function recoverStream(e) {
     const audio = Buffer.concat(e.parts);
-    const tag = `${e.held.toFixed(1)}s of a ${e.secs.toFixed(1)}s ${e.dry ? 'dictation' : 'command'} from ${e.source}`;
+    const tag = `${e.held.toFixed(1)}s of a ${e.secs.toFixed(1)}s ${e.dry ? 'dictation' : 'command'} from ${e.source}`
+      + (e.capped ? `, only the first ${LIVE_MAX_BYTES >> 20} MiB kept` : '');
     if (!audio.length) {
       console.error(`[voice-chunk] ${e.id} went silent mid-recording (${tag}, state ${e.state}) with no audio to recover`);
       return;

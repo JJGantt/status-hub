@@ -99,7 +99,10 @@ source `mac-cmd`). The finished clip still goes up whole through the outbox and 
 measured from the stream's own timestamps as it arrives). That stops the recording on the spot, sends
 everything recorded so far through the outbox exactly as a stop tap would, shows `Mic dropping audio`
 on the button's status line, and reports it: the page as a client `error`, the hub as
-`[voice-chunk] … DAMAGED`. The app also buzzes.
+`[voice-chunk] … DAMAGED`. The app also buzzes. The hub keeps at most 16 MiB of a stream (about 8.7
+minutes of the Mac's 16 kHz WAV); chunks past that are acknowledged but not kept, so a stream past the cap
+is never judged damaged, and only its first 16 MiB can be recovered if the device dies. The finished clip
+has no cap and is still judged whole.
 
 **A hub that stops acknowledging does NOT stop the recording.** A chunk unacknowledged for six seconds
 means the hub is not receiving, which is what every deploy does for several seconds while it restarts.

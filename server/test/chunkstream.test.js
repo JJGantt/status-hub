@@ -40,6 +40,7 @@ test('damaged is under half of what was recorded, judged only once there is enou
   assert.equal(isDamaged(9.8, 10), false);
   assert.equal(isDamaged(0.5, 3), false);
   assert.equal(isDamaged(null, 30), false);
+  assert.equal(isDamaged(524.29, 1049.1, true), false);   // past the hub's cap: the hub dropped it, not the device
 });
 
 test('a chunk is taken once, in order', () => {

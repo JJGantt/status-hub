@@ -30,7 +30,8 @@ git -C .. archive HEAD server | tar -x -C "$BUILD" || { echo "could not export $
 # A bounded wait at deploy time, not a standing poll: 5s steps, ten minutes at most, then ship anyway.
 # Unreadable (no supabase CLI, no link, hub down) means ship. macOS has no `timeout`, so it is not used:
 # a check that cannot run reads as "not recording" and the wait silently does nothing.
-(cd "$BUILD/server" && fly deploy --remote-only --build-only --push --image-label "$SHA") \
+(cd "$BUILD/server" && fly deploy --remote-only --build-only --push --image-label "$SHA" \
+  --build-arg CLAUDE_CODE_VERSION="$(npm view @anthropic-ai/claude-code version)") \
   || { echo "build FAILED"; exit 1; }
 IMAGE="registry.fly.io/jared-status-hub:$SHA"
 DL=$( [ -d "$HOME/repos/data-layer/supabase" ] && echo "$HOME/repos/data-layer" || echo "$HOME/data-layer" )

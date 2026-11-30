@@ -736,7 +736,7 @@ start, and kept for the next, since a start does not wait on the hub. They are a
 starts recording before any read answers; without them that recording runs on the built-in defaults. So a change made in Settings
 reaches the first recording after the wrist comes up; one made while the app stays in front lands a
 recording late, because the read at a start applies to the one after it;
-`watch_silence_s` is Trailing silence in Settings (currently 5; 3 when unset). **In `fixed` mode in a quiet room `watch_speech_min` is the whole line**, since
+`watch_silence_s` is Trailing silence in Settings (3 when unset). **In `fixed` mode in a quiet room `watch_speech_min` is the whole line**, since
 2.5x a floor of 0.0003-0.0015 is under it, and ordinary speech dips below 0.02 mid-sentence: a kept
 20s command measured 8s over 0.02 and 16s over 0.005, with dips of 0.010-0.018 inside speech. The
 `mic-end` log (`speech` against `len`) and the kept clips in `voice-clips` are what to tune it from.
@@ -770,9 +770,44 @@ follow-up is locked, and so is the recording the `Hub Locked` complication opens
 that slot or on a session page holds the microphone (and the room mics' mute) until a press or a
 press-and-hold ends it.
 
-Every end logs `mic-end` with the numbers it decided on: `reason` (`silence` or `unspoken`), floor,
+Every end logs `mic-end` with the numbers it decided on: `reason` (`silence`, `unspoken`, or `hub` when the hub ended it, below), floor,
 threshold, peak, seconds spoken and seconds of audio. Tune the multiplier, the minimum or the minimum
 speech from those, not by feel.
+
+### The hub ends a command the TV holds open
+
+The classifier above counts a TV's voices as speech, so with the TV on a one-sentence command can run on
+for minutes after the user stops. The hub watches every unlocked command as it streams (`/api/voice-live`,
+server `lib/liveend.js`): at `watch_end_first_s` of audio (10 unset), then every `watch_end_every_s` (5
+unset; every 10s past a minute and every 30s past two), it transcribes the audio so far with word times and
+ends the recording when either
+
+- **`quiet`**: no word for `watch_end_quiet_s` (4 unset). The watch still hears speech and the transcriber
+  finds none, which is a TV playing under the user's voice. A lone trailing "Thank you." after a pause is
+  Whisper's invention over quiet audio and does not count as a word.
+- **`model`**: Sonnet, shown the transcript as timed lines with each line's loudness against the opening,
+  answers `done`: the user has finished and what follows is the TV or another person. Haiku is too timid
+  for this: shown a 15s transcript of a command followed by plain poker commentary it answered `done` once
+  in three tries, Sonnet three in three, in about 1.8s each. It runs on the subscription (`claude -p`,
+  `lib/fastmodel.js`).
+
+Ending only stops the recording. The whole clip goes up as an ordinary command and the model answering it
+ignores whatever came after the command, as it always has, so a wrong call costs a recording that stopped
+early and never words thrown away.
+
+The watch hears the decision on `GET /api/voice-live-end?id=<stream>`, opened beside the stream for every
+recording its silence can end (`watchForHubEnd` in `Capture.swift`), and an `end` frame ends the recording
+exactly as the silence would: `mic-end` with reason `hub`, then `onSilence`. Locking a recording mid-way
+sends an `L` frame and closes the listener, and the hub stops checking it; a locked recording is never
+checked. The command carries the decision as `timing.hub_end` (`why`, `at_s`, `quiet_s`, `checks`, `told`).
+A watch told to send whose recording is still open 20s later is reported; an end with no watch listening
+(a build from before this) is only logged. Every check's duration feeds the latency tracker as
+`live-end:check`, and a failed check (the transcriber, the model) is reported and the next checkpoint runs.
+`watch_end_check` = `0` turns it off.
+
+The quiet rule ends a recording at a wordless pause of `watch_end_quiet_s`, which is what the watch's own
+silence does in a quiet room at `watch_silence_s`. With the TV on that is a change: the TV's sound used to
+carry a recording across a long thinking pause, and now the pause ends it.
 
 ### A press starts, the next sends; a session is always locked
 

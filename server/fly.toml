@@ -16,8 +16,9 @@ primary_region = "iad"
 
 [[vm]]
   size = "shared-cpu-1x"
-  # 512 MB, not 256: node holds ~100 MB, and at 256 MB ffmpeg's shared libraries no longer fit in the
+  # Not 256 MB: node holds ~100 MB, and at 256 MB ffmpeg's shared libraries no longer fit in the
   # page cache beside it, so every ffmpeg launch (the watch's live remux, the speaker check, a
   # re-encode) re-reads them off disk and takes 7-20 s instead of a fraction of one. Every voice
-  # command waits on at least one of those.
-  memory = "512mb"
+  # command waits on at least one of those. 1 GB since the end check on a streamed watch command
+  # (lib/liveend.js) runs `claude -p`, about 250 MB while it answers.
+  memory = "1gb"

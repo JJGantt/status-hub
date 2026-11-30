@@ -180,6 +180,46 @@ final class Capture: ObservableObject {
         recorder.live = live
         let id = live?.id
         live?.onDropped = { [weak self] why in Task { @MainActor in self?.streamDropped(id, view, why) } }
+        if let id, endsOnSilence, !locked { watchForHubEnd(id) }
+    }
+
+    /// THE HUB'S WORD THAT THE TV IS HOLDING THIS COMMAND OPEN (server lib/liveend.js): it checks the
+    /// stream as it arrives and says `end` when no words have come for a few seconds or the model judges
+    /// the user finished. The recording then ends exactly as the user's silence would end it.
+    private var endWatch: Task<Void, Never>?
+
+    private func watchForHubEnd(_ id: String) {
+        endWatch?.cancel()
+        endWatch = Task { [weak self] in
+            do {
+                let bytes = try await Hub.stream("/api/voice-live-end?id=\(id)")
+                var event = ""
+                for try await line in bytes.lines {
+                    if line.hasPrefix("event: ") {
+                        event = String(line.dropFirst(7))
+                    } else if line.hasPrefix("data: ") {
+                        if event == "end" { self?.hubEnded(id, String(line.dropFirst(6))); return }
+                        event = ""
+                    }
+                }
+            } catch {
+                // Cancelled is the recording ending on its own. Anything else leaves this recording with
+                // only the watch's own silence to end it.
+                if !Task.isCancelled && (error as? URLError)?.code != .cancelled {
+                    Hub.fail("live-end-failed", ["id": id, "error": String(describing: error).prefix(120).description])
+                }
+            }
+        }
+    }
+
+    private func hubEnded(_ id: String, _ data: String) {
+        guard live?.id == id, owner != nil, endsOnSilence, !locked else {
+            Hub.log("live-end-ignored", ["id": id, "locked": locked, "owner": owner.map { String(describing: $0) } ?? ""])
+            return
+        }
+        Hub.log("live-end", ["id": id, "hub": data, "seconds": segment])
+        logEnd("hub")
+        onSilence?()
     }
 
     /// THE HUB STOPPED RECEIVING WHILE THE USER IS STILL TALKING: the recording stops now rather than
@@ -195,6 +235,8 @@ final class Capture: ObservableObject {
 
     /// Every way out of a recording tells the stream which one it was before it closes.
     private func closeLive(cancelled: Bool) -> String? {
+        endWatch?.cancel()
+        endWatch = nil
         guard let live else { return nil }
         recorder.live = nil
         self.live = nil
@@ -296,6 +338,10 @@ final class Capture: ObservableObject {
         let from = flow
         flow = .locked
         locked = endsOnSilence
+        // Only a press ends it now, so the hub stops checking whether it is over.
+        endWatch?.cancel()
+        endWatch = nil
+        live?.markLocked()
         quiet = []
         quietSince = nil
         Hub.log("mic-locked", ["from": from.rawValue, "seconds": segment])

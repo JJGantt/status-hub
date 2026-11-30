@@ -12,7 +12,8 @@ import Foundation
 ///
 /// So every intended way out says so before closing: `finish` sends `E` (being sent) or `C` (cancelled),
 /// and a pause or resume of the microphone sends `P` / `R`, since a paused recording sends no audio and
-/// the hub must not read that silence as a dead connection.
+/// the hub must not read that silence as a dead connection. Locking the recording sends `L`, so the hub
+/// stops checking whether the TV is holding it open (server lib/liveend.js).
 ///
 /// Audio is AAC, 16 kHz mono, each packet wrapped in an ADTS header so the concatenated payloads are a
 /// playable stream however early it is cut. `write` is called on the audio thread; the encoder, the
@@ -96,6 +97,10 @@ final class LiveStream: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
     /// The microphone was taken (`P`) or given back (`R`).
     func mark(paused: Bool) { q.async { self.send(paused ? "P" : "R", Data()) } }
+
+    /// The recording was locked open (`L`): only a press ends it now, so the hub stops checking whether
+    /// the TV is holding it open (server lib/liveend.js).
+    func markLocked() { q.async { self.send("L", Data()) } }
 
     /// The recording ended on purpose: `E` when it is being sent, `C` when it was thrown away. Then the
     /// body is closed, once everything queued has been taken.

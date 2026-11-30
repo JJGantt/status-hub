@@ -44,4 +44,20 @@ function summarize(race, events) {
   return { id: race.id, at: race.created_at, door: race.door || 'main', reason: race.reason || null, winner: arrived[0] || null, paths };
 }
 
-module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, message, judgeArrival, summarize };
+// The approach unlock's lead time when no race has reported yet: one measured race took 22.6 s.
+const DEFAULT_LEAD_S = 25;
+
+/**
+ * How many seconds before he reaches a door the approach unlock starts a race (docs/DOOR.md § Lobby
+ * approach): the median time from a race's start to its first "opened" report, over the races given
+ * (summaries, newest first). Races nobody reported are left out; none reported gives DEFAULT_LEAD_S.
+ */
+function leadSeconds(summaries) {
+  const t = summaries.map((s) => Math.min(...Object.values(s.paths).map((p) => (p.arrived_s == null ? Infinity : p.arrived_s))))
+    .filter(Number.isFinite).sort((a, b) => a - b);
+  if (!t.length) return DEFAULT_LEAD_S;
+  const m = t.length >> 1;
+  return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2;
+}
+
+module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, DEFAULT_LEAD_S, message, judgeArrival, summarize, leadSeconds };

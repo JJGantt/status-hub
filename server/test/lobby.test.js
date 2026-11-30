@@ -3,7 +3,7 @@
 // the code is fresh; the winner is the first arrival.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { judgeArrival, summarize, message, VALID_MS } = require('../lib/lobby');
+const { judgeArrival, summarize, message, leadSeconds, VALID_MS, DEFAULT_LEAD_S } = require('../lib/lobby');
 
 const t0 = Date.parse('2026-11-28T03:00:00Z');
 const race = { id: 'r1', created_at: new Date(t0).toISOString(), reason: 'test' };
@@ -38,4 +38,10 @@ test('the winner is the first arrival, with each path latency and send result', 
 test('the message carries the codeword, the code and the path', () => {
   assert.equal(message('north', 'abc123XYZ', 'imessage'), 'open-lobby-7731 north abc123XYZ imessage');
   assert.equal(message(undefined, 'abc123XYZ', 'email'), 'open-lobby-7731 main abc123XYZ email');
+});
+test('the approach lead time is the median first report, ignoring races nobody reported', () => {
+  const s = (...arrived) => ({ paths: Object.fromEntries(arrived.map((a, i) => [`p${i}`, { arrived_s: a }])) });
+  assert.equal(leadSeconds([s(22.6, 30), s(null), s(18), s(40)]), 22.6);
+  assert.equal(leadSeconds([s(20), s(30)]), 25);
+  assert.equal(leadSeconds([s(null), s()]), DEFAULT_LEAD_S);
 });

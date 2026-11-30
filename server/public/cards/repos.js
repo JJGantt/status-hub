@@ -47,16 +47,19 @@ function sessionsHtml(s) {
   // The machine is the bar on the row's right edge (`--mc`), so the name carries only the repo.
   // The × HIDES the row from every surface's list (`/api/sessions/hide`); the session itself is
   // untouched and the orchestrator still sees it, and anything new in it brings the row back.
+  const at = (x) => (x.at ? `<span class="sess-at">${esc(ago(x.at))}</span>` : '');
+  // An incident row is only the summary of what broke (the hub's `say` for it): it sits under the
+  // Incidents tab, so a name or a colour saying "incident" would repeat the tab on every row.
+  const main = (x) => x.incident
+    ? `<span class="sess-sum">${(x.pinned ? PIN_SVG : '') + at(x)}${esc(x.prompt ? x.prompt.line : (x.say || ''))}</span>`
+    : `<span class="sess-repo">` +
+        (x.pinned ? PIN_SVG : '') + `${esc(x.label || x.repo)}` +
+        (x.label && x.repo && x.label !== x.repo ? `<span class="sess-in">${esc(x.repo)}</span>` : '') +
+      `</span>` +
+      `<span class="sess-say">${at(x)}${esc((x.prompt ? x.prompt.line : (x.say || '')).slice(0, 90))}</span>`;
   const line = (x, live) =>
-    `<li class="sess${live ? ' live' : ''}${x.unread ? ' unread' : ''}${x.working ? ' working' : ''}${!x.working && x.background ? ' bg' : ''}${x.incident ? ' incident' : ''}${x.codex ? ' codex' : ''}${x.prompt ? ' asking' : ''}" data-id="${esc(x.id)}"${x.machine_color ? ` style="--mc:${esc(x.machine_color)}"` : ''}>` +
-      `<div class="sess-main">` +
-        `<span class="sess-repo">` +
-        (x.pinned ? PIN_SVG : '') + (x.incident ? 'Incident' : `${esc(x.label || x.repo)}` +
-        (x.label && x.repo && x.label !== x.repo ? `<span class="sess-in">${esc(x.repo)}</span>` : '')) +
-        `</span>` +
-        // An incident's line is the summary of what broke (the hub's `say` for it), given two lines.
-        `<span class="sess-say">${x.at ? `<span class="sess-at">${esc(ago(x.at))}</span>` : ''}${esc(x.prompt ? x.prompt.line.slice(0, 90) : x.incident ? (x.say || '') : (x.say || '').slice(0, 90))}</span>` +
-      `</div>` +
+    `<li class="sess${live ? ' live' : ''}${x.unread ? ' unread' : ''}${x.working ? ' working' : ''}${!x.working && x.background ? ' bg' : ''}${x.codex ? ' codex' : ''}${x.prompt ? ' asking' : ''}" data-id="${esc(x.id)}"${x.machine_color ? ` style="--mc:${esc(x.machine_color)}"` : ''}>` +
+      `<div class="sess-main">${main(x)}</div>` +
       `<button class="sess-x" data-act="hide" aria-label="Hide">\u00d7</button>` +
     '</li>';
 

@@ -25,8 +25,8 @@
   <div id="status"></div>
 </div>
 <script>
-const KINDS = [['north', 'North'], ['main', 'Main'], ['south', 'South'], ['parking', 'Parking']];
-const COLORS = { north: '#e33', main: '#39f', south: '#fb2', parking: '#c6f' };
+const KINDS = [['north', 'North'], ['main', 'Main'], ['south', 'South'], ['block', 'Block']];
+const COLORS = { north: '#e33', main: '#39f', south: '#fb2' };
 const home = [30.326257, -81.576023];
 const map = L.map('map', { zoomControl: false, maxZoom: 21 }).setView(home, 19);
 const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -48,7 +48,8 @@ function paintKinds() {
     const b = document.createElement('button');
     b.textContent = label + (pins[k] ? ' ✓' : '');
     b.className = k === kind ? 'on' : '';
-    b.onclick = () => { kind = k; paintKinds(); };
+    // Block: each tap adds a corner to a new block; choosing Block again starts another.
+    b.onclick = () => { kind = k; if (k === 'block') drawing = null; paintKinds(); };
     kindsEl.appendChild(b);
   }
 }
@@ -62,16 +63,44 @@ function place(k, ll) {
   paintKinds();
   status('Not saved');
 }
-map.on('click', (e) => place(kind, e.latlng));
+// Blocks: areas he never walks through, which the approach unlock routes around. Each is a polygon
+// with draggable corners; tapping a block's outline deletes it.
+const blocks = [];   // { pts: [LatLng], poly, handles }
+let drawing = null;
+function drawBlock(b) {
+  if (b.poly) map.removeLayer(b.poly);
+  (b.handles || []).forEach((h) => map.removeLayer(h));
+  b.poly = L.polygon(b.pts, { color: '#f44', weight: 2, fillOpacity: 0.25 }).addTo(map);
+  b.poly.on('click', (e) => {
+    L.DomEvent.stop(e);
+    map.removeLayer(b.poly); b.handles.forEach((h) => map.removeLayer(h));
+    blocks.splice(blocks.indexOf(b), 1); if (drawing === b) drawing = null;
+    status('Not saved');
+  });
+  b.handles = b.pts.map((p, i) => L.marker(p, { draggable: true, icon: L.divIcon({ className: '', html:
+    '<div style="width:14px;height:14px;margin:-7px;border-radius:7px;background:#fff;border:2px solid #f44"></div>' }) })
+    .addTo(map).on('drag', (e) => { b.pts[i] = e.target.getLatLng(); b.poly.setLatLngs(b.pts); status('Not saved'); }));
+}
+map.on('click', (e) => {
+  if (kind !== 'block') return place(kind, e.latlng);
+  if (!drawing) { drawing = { pts: [] }; blocks.push(drawing); }
+  drawing.pts.push(e.latlng);
+  drawBlock(drawing);
+  status('Not saved');
+});
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 document.getElementById('save').onclick = async () => {
   try {
-    const r = await fetch('/api/lobby/entrances', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pins) });
-    status(r.ok ? 'Saved' : 'Save failed: ' + r.status);
+    const keep = blocks.filter((b) => b.pts.length >= 3)
+      .map((b) => b.pts.map((p) => ({ lat: +p.lat.toFixed(7), lng: +p.lng.toFixed(7) })));
+    const [a, b] = await Promise.all([post('/api/lobby/entrances', pins), post('/api/lobby/blocks', keep)]);
+    status(a.ok && b.ok ? 'Saved' : 'Save failed: ' + (a.ok ? b.status : a.status));
   } catch (e) { status('Save failed'); }
 };
-fetch('/api/lobby/entrances').then((r) => r.json()).then((saved) => {
-  for (const [k, p] of Object.entries(saved || {})) if (p && p.lat) place(k, L.latLng(p.lat, p.lng));
-  status(Object.keys(saved || {}).length ? 'Saved' : '');
+Promise.all([fetch('/api/lobby/entrances').then((r) => r.json()), fetch('/api/lobby/blocks').then((r) => r.json())]).then(([saved, bl]) => {
+  for (const [k, p] of Object.entries(saved || {})) if (p && p.lat && COLORS[k]) place(k, L.latLng(p.lat, p.lng));
+  for (const poly of bl || []) { const b = { pts: poly.map((p) => L.latLng(p.lat, p.lng)) }; blocks.push(b); drawBlock(b); }
+  status('Saved');
 }).catch(() => status('Could not load saved pins'));
 paintKinds();
 </script>

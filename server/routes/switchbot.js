@@ -254,7 +254,7 @@ module.exports = function (ctx) {
   // ── Arrival approaches (docs/DOOR.md § Arrival) ──
   // Which approaches may unlock: app_settings.door_unlock_modes (data-layer 00215), so each can be tested
   // alone. Read per decision; it is one small row and the decisions are rare.
-  const MODES = ['elevator', 'wifi', 'bluetooth', 'relock'];
+  const MODES = ['elevator', 'wifi', 'bluetooth', 'relock', 'lobby'];
   async function modes() {
     const row = (await sb('app_settings?select=value&key=eq.door_unlock_modes'))[0];
     let m = {};

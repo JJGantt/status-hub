@@ -8,7 +8,7 @@
 // race shows which path won and how long each took.
 const express = require('express');
 const ops = require('../lib/report');
-const { DOORS, message, judgeArrival, summarize } = require('../lib/lobby');
+const { DOORS, message, judgeArrival, summarize, leadSeconds } = require('../lib/lobby');
 const gmail = require('../lib/gmail');
 
 // A race nobody's phone reported within this long, with at least one path sent, is a failure: the
@@ -128,9 +128,9 @@ module.exports = function (ctx) {
   pub.get('/api/lobby/opened/:nonce/:path', stageReport('opened', 'arrive'));
   pub.get('/api/lobby/started/:nonce/:path', stageReport('started', 'start'));
 
-  // Where each entrance and his usual parking spot are (public/entrances.html, pins he places):
-  // app_settings.lobby_entrances, JSON { north|main|south|parking: { lat, lng } }.
-  const PLACES = ['north', 'main', 'south', 'parking'];
+  // Where each entrance is (public/entrances.html, pins he places):
+  // app_settings.lobby_entrances, JSON { north|main|south: { lat, lng } }.
+  const PLACES = DOORS;
   gated.get('/api/lobby/entrances', async (req, res) => {
     try {
       const v = await setting('lobby_entrances');
@@ -155,12 +155,85 @@ module.exports = function (ctx) {
     } catch (e) { console.error('[lobby] saving entrances failed:', e); res.status(502).json({ error: 'failed' }); }
   });
 
+  // ── The approach unlock (docs/DOOR.md § Lobby approach) ──
+  // Areas he never walks through (the building, planters), as polygons the phone routes around:
+  // app_settings.lobby_blocks, JSON [[{lat, lng}, ...], ...], drawn on public/entrances.html.
+  async function blocks() {
+    const v = await setting('lobby_blocks');
+    return v ? JSON.parse(v) : [];
+  }
+  async function lobbyLive() {
+    const v = await setting('door_unlock_modes');
+    return !!(v && JSON.parse(v).lobby === true);
+  }
+  async function recentSummaries() {
+    const races = await sb('lobby_races?select=id,created_at,reason,door&order=created_at.desc&limit=10');
+    const ids = races.map((r) => r.id);
+    const events = ids.length ? await sb(`lobby_events?select=race_id,kind,path,ok,skipped,error,at&race_id=in.(${ids.join(',')})`) : [];
+    return races.map((r) => summarize(r, events.filter((e) => e.race_id === r.id)));
+  }
+
+  // What the phone needs to watch an approach: the doors, the blocks, the lead time, and whether it is live.
+  gated.get('/api/lobby/approach', async (req, res) => {
+    try {
+      const [ent, bl, live, sums] = await Promise.all([setting('lobby_entrances'), blocks(), lobbyLive(), recentSummaries()]);
+      const doors = Object.fromEntries(Object.entries(ent ? JSON.parse(ent) : {}).filter(([k]) => DOORS.includes(k)));
+      res.json({ live, lead_s: leadSeconds(sums), doors, blocks: bl });
+    } catch (e) { console.error('[lobby] reading the approach setup failed:', e); res.status(502).json({ error: 'unreachable' }); }
+  });
+
+  gated.get('/api/lobby/blocks', async (req, res) => {
+    try { res.json(await blocks()); }
+    catch (e) { console.error('[lobby] reading blocks failed:', e); res.status(502).json({ error: 'unreachable' }); }
+  });
+  gated.post('/api/lobby/blocks', express.json(), async (req, res) => {
+    const b = req.body;
+    const ok = Array.isArray(b) && b.every((poly) => Array.isArray(poly) && poly.length >= 3 && poly.every((p) =>
+      p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180));
+    if (!ok) return res.status(400).json({ error: 'blocks are polygons of at least 3 {lat, lng} points' });
+    try {
+      const out = b.map((poly) => poly.map((p) => ({ lat: p.lat, lng: p.lng })));
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/app_settings?on_conflict=key`, { method: 'POST',
+        headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key: 'lobby_blocks', value: JSON.stringify(out) }) });
+      if (!r.ok) throw new Error(`app_settings lobby_blocks: ${r.status}`);
+      res.json({ ok: true, blocks: out.length });
+    } catch (e) { console.error('[lobby] saving blocks failed:', e); res.status(502).json({ error: 'failed' }); }
+  });
+
+  // The phone decided he reaches `door` within the lead time. With door_unlock_modes.lobby on, a race
+  // starts for that door; off, it is only recorded (the dry run). Each is a lobby_approaches row.
+  gated.post('/api/lobby/approaches', express.json(), async (req, res) => {
+    const b = req.body || {};
+    const num = (k) => (Number.isFinite(b[k]) ? b[k] : null);
+    if (!DOORS.includes(b.door) || ['distance_m', 'speed_mps', 'eta_s', 'lead_s'].some((k) => num(k) == null)) {
+      return res.status(400).json({ error: 'door, distance_m, speed_mps, eta_s and lead_s are required' });
+    }
+    const row = { at: typeof b.at === 'string' ? b.at : new Date().toISOString(), door: b.door, live: false,
+      distance_m: b.distance_m, speed_mps: b.speed_mps, eta_s: b.eta_s, lead_s: b.lead_s,
+      accuracy_m: num('accuracy_m'), lat: num('lat'), lng: num('lng') };
+    try {
+      row.live = await lobbyLive();
+      if (row.live) {
+        try { row.race_id = (await startRace('approach', b.door)).id; }
+        catch (e) { row.error = String(e.message || e).slice(0, 300); console.error('[lobby] approach race failed:', e); report(`Lobby approach race for ${b.door} failed: ${e.message || e}`); }
+      }
+      await insert('lobby_approaches', row);
+      console.log(`[lobby] approach ${b.door} ${row.live ? 'live' : 'dry run'} eta ${b.eta_s}s at ${b.distance_m}m`);
+      res.json({ live: row.live, race_id: row.race_id || null });
+    } catch (e) {
+      console.error('[lobby] recording an approach failed:', e);
+      report(`Recording a lobby approach failed: ${e.message || e}`);
+      res.status(502).json({ error: 'failed' });
+    }
+  });
+  gated.get('/api/lobby/approaches', async (req, res) => {
+    try { res.json(await sb('lobby_approaches?select=*&order=at.desc&limit=30')); }
+    catch (e) { console.error('[lobby] reading approaches failed:', e); res.status(502).json({ error: 'unreachable' }); }
+  });
+
   gated.get('/api/lobby/races', async (req, res) => {
     try {
-      const races = await sb('lobby_races?select=id,created_at,reason,door&order=created_at.desc&limit=10');
-      const ids = races.map((r) => r.id);
-      const events = ids.length ? await sb(`lobby_events?select=race_id,kind,path,ok,skipped,error,at&race_id=in.(${ids.join(',')})`) : [];
-      res.json(races.map((r) => summarize(r, events.filter((e) => e.race_id === r.id))));
+      res.json(await recentSummaries());
     } catch (e) { console.error('[lobby] reading races failed:', e); res.status(502).json({ error: 'unreachable' }); }
   });
 

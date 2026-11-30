@@ -650,10 +650,12 @@ body.tv.phonewall .pane-repos.sv-open #repospane{flex:1 1 auto;min-height:0;disp
 /* An ops-responder incident run (`incident`, routes/sessions.js isIncident): framed red while open. Inset, so the frame never changes the view's size. */
 .sv.incident{box-shadow:inset 0 0 0 2px #d9443a}
 .sv.incident .sv-bar{background:#1f0d0c}
-/* Its row takes a red GROUND and no outline: rows sit flush, so an outline on alternating rows draws a
-   red rule at every boundary and the whole run reads as incidents. */
-.sessions li.sess.incident{background:#381614}
-.sessions li.sess.incident .sess-say{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+/* In the sessions pane an incident row needs no mark of its own: the Incidents tab already says what it
+   is. Its text is the summary of what broke, as the row's main line, given two lines. */
+.sessions .sess-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  font-size:14px;line-height:1.3;color:#e6ebf2}
+.sessions li.sess.unread .sess-sum{color:#fff}
+.sessions li.sess.asking .sess-sum{color:#ff5fa8}
 .sv-bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #222a33}
 .sv-back{flex:0 0 auto;background:none;border:0;padding:0;color:#5b8def;font-size:15px;cursor:pointer}
 .sv-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;color:#e6ebf2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

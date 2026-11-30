@@ -39,4 +39,10 @@ check(ThreadOrder.misordered([words, reply, words]).isEmpty, "a row drawn twice 
 check(ThreadOrder.misordered([Message(id: "x", role: "assistant"), Message(id: "y", role: "user")]).isEmpty,
       "rows with no request are never paired")
 
+// Held rows trimmed out of the thread keep their place: words still above their reply.
+check(ThreadOrder.sorted([reply, before, later, words]).map(\.id) == ["old", "u", "a", "n"], "held rows sort by their own times and pairing")
+let tieWords = Message(id: "tu", role: "user", request_id: "r4", created_at: at("30.000000"))
+let tieReply = Message(id: "ta", role: "assistant", request_id: "r4", created_at: at("30.000000"))
+check(ThreadOrder.sorted([tieReply, tieWords]).map(\.id) == ["tu", "ta"], "words and reply written at the same instant: words first")
+
 if failures > 0 { print("\(failures) failed"); exit(1) }

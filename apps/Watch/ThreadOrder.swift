@@ -16,6 +16,16 @@ enum ThreadOrder {
         return at
     }
 
+    /// **Rows put in order by their own times and pairing, never by where they sit in another list.**
+    /// Home's held rows outlive the thread they came from (`threadCap` trims its oldest rows, a reload
+    /// replaces it), so ordering them by position there sent every trimmed row to the end: a trim that
+    /// fell between a command's words and its reply drew the reply above them.
+    static func sorted(_ rows: [Message]) -> [Message] {
+        var out: [Message] = []
+        for r in rows { out.insert(r, at: place(r, in: out)) }
+        return out
+    }
+
     /// Every command whose reply is drawn above its words: the request id, and where each one is.
     /// A row id seen twice counts at its first place only.
     static func misordered(_ rows: [Message]) -> [(id: String, replyAt: Int, wordsAt: Int)] {

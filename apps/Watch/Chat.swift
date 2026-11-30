@@ -475,9 +475,8 @@ final class Chat: ObservableObject {
             held.append(m)
         }
         held.removeAll { tail.contains($0.id) }
-        // In the thread's order, since they were added in the order they came to be held.
-        let at = Dictionary(thread.enumerated().map { ($1.id, $0) }) { a, _ in a }
-        let sorted = held.sorted { (at[$0.id] ?? .max) < (at[$1.id] ?? .max) }
+        // By their own times, each command's words above its reply: a held row may no longer be in the thread.
+        let sorted = ThreadOrder.sorted(held)
         if sorted != held { held = sorted }
         checkOrder()
     }

@@ -288,7 +288,10 @@ read, so every such reply goes into an inbox: kept for good, newest first, read 
   words that asked for it directly above each (`server/lib/olderrows.js`: a command and its reply are written in
   the same millisecond, so a sort by parsed time cannot order the pair), ahead of the current context; the watch draws them above the last ten
   exchanges (`Chat.held`) and keeps them there, read or not, until home leaves the screen, so an
-  answer never vanishes from under the reader the moment it counts as read. The wall and the phone get the
+  answer never vanishes from under the reader the moment it counts as read. Held rows are ordered by their
+  own times and pairing (`ThreadOrder.sorted`), never by their place in `thread`: `threadCap` trims the
+  thread's oldest rows, which are the held ones, and a trim between a command's words and its reply would
+  otherwise draw the reply above them. The wall and the phone get the
   same rows from that endpoint.
 
 ### Replies are markdown

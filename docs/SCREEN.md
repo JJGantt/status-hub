@@ -44,7 +44,7 @@ ending the handoff.
   receiver's level the one that bounds the sender.
 - **Degradation**: `maintainResolution`, so a tight link costs frame rate, not legibility.
 - **Grants**: the helper runs as a descendant of `hands-launch`, which holds Screen Recording and
-  Accessibility (data-layer README § Handoffs); nothing new is granted. Without Accessibility the
+  Accessibility (data-layer `docs/HANDOFFS.md`); nothing new is granted. Without Accessibility the
   picture still comes and every touch is dropped, logged once.
 - **WebRTC framework**: Google's libwebrtc, the macOS slice of stasel/WebRTC, pinned in
   `hands/build.sh`, fetched into `hands/vendor` (gitignored) and copied beside the binary.

@@ -3,8 +3,8 @@
 One of the capabilities in the shared `~/CLAUDE.md` § What each machine can do (claude-config `shared/CLAUDE.md`), which lists the rest.
 
 A session can also drive a screen itself with `drive_screen` (`handoffs.driver = 'session'`): the same
-rows and agents, pushed to his phone so he can watch, but nothing is asked of him (data-layer `README.md`
-§ Driving a screen). When that session then hands him the same screen, the row is handed over in place
+rows and agents, pushed to his phone so he can watch, but nothing is asked of him (data-layer
+`docs/HANDOFFS.md`, which is the home for the rules). When that session then hands him the same screen, the row is handed over in place
 (`driver` cleared) and pushed again, so one screen is one handoff on his phone.
 
 A session blocked on something only Jared can do (a sign-in, a 2FA code, a captcha, a choice that is
@@ -13,7 +13,7 @@ watch; where he taps is clicked on the real screen, what he types is typed there
 screenshot follows each action until he presses Done or Cancel. The tool call returns as soon as the
 screenshot is up; when he finishes, the session is sent a follow-up saying how it ended, which starts its
 next turn. Nothing waits on him in between. The data side (tables, targets, the agents, the Mac's grants) is
-data-layer README § Handoffs.
+data-layer `docs/HANDOFFS.md`.
 
 ## The path
 
@@ -35,12 +35,12 @@ data-layer README § Handoffs.
    40 s only bounds one request, and the client asks again.
 6. Done or Cancel ends the row, and the agent sends the session a follow-up (`[Handoff <id>] …`) saying
    how it ended; that message wakes the session. A tap or typing is acted on only while the screen still
-   matches the screenshot it was made on (data-layer README § Handoffs); otherwise he is sent the screen as
+   matches the screenshot it was made on (data-layer `docs/HANDOFFS.md`); otherwise he is sent the screen as
    it is now.
 
 **One at a time on a screen.** A second session's ask on the Mac's screen waits as `queued` until the
 open one ends; the hub shows and pushes it only when it turns `open`, titled with its session's name like
-any other (data-layer README § Handoffs).
+any other (data-layer `docs/HANDOFFS.md`).
 
 ## Where he sees it
 
@@ -66,7 +66,7 @@ size the picture is drawn at: the phone's carry `full` (fractions of `full_image
 (fractions of `image`).
 
 **Where his typing will go.** With every Mac screenshot the agent reads the focused field (`typing_into`,
-data-layer README § Handoffs); the tap screen outlines it on the picture (blue for a password field, green
+data-layer `docs/HANDOFFS.md`); the tap screen outlines it on the picture (blue for a password field, green
 otherwise) and the Type button names it (`Type → Password`). A tap that lands a field away from where he
 aimed moves the focus, and this is how he sees that before typing.
 

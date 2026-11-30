@@ -295,8 +295,8 @@ struct SessionView: View {
             .overlay {
                 Color.clear
                     .overlay(alignment: .bottom) {
-                        if !atEnd && ask == nil && handoff == nil && newest != nil {
-                            JumpChevron { jumpToNewest(proxy) }
+                        if !atEnd && ask == nil && handoff == nil && !pastNewestTop {
+                            JumpChevron { Hub.log("session-jump", ["row": key]); refollow("chevron"); toNewest(proxy) }
                         }
                     }
                     .ignoresSafeArea(.container, edges: .bottom)
@@ -542,18 +542,10 @@ struct SessionView: View {
         toSpot(proxy)
     }
 
-    /// The jump chevron: following again, onto the newest item, or to the end when already past its top.
-    private func jumpToNewest(_ proxy: ScrollViewProxy) {
-        let past = newest.map { rowSeen.contains($0) && !topSeen.contains($0) } ?? false
-        Hub.log("session-jump", ["row": key, "past": past])
-        refollow("chevron")
-        if past {
-            atBottom = true
-            jumping = true
-            proxy.scrollTo(PagedScroll<EmptyView>.endId, anchor: .bottom)
-        } else {
-            toNewest(proxy)
-        }
+    /// The newest item is on screen with its top above the screen: the jump chevron has nothing to do.
+    private var pastNewestTop: Bool {
+        guard let n = newest else { return true }
+        return rowSeen.contains(n) && !topSeen.contains(n)
     }
 
     /// Back onto the item the page is on, as the content re-lays out under it.

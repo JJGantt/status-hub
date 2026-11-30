@@ -121,7 +121,7 @@ struct HomeView: View {
             .overlay {
                 Color.clear
                     .overlay(alignment: .bottom) {
-                        if !atEnd && !chat.recent.isEmpty { JumpChevron { jumpToNewest(proxy) } }
+                        if !atEnd && !pastNewestTop { JumpChevron { land(proxy, "chevron") } }
                     }
                     .ignoresSafeArea(.container, edges: .bottom)
             }
@@ -236,17 +236,10 @@ struct HomeView: View {
         chat.following = true
     }
 
-    /// The jump chevron: onto the newest message, or to the end when already past its top.
-    private func jumpToNewest(_ proxy: ScrollViewProxy) {
-        if let t = target, rowSeen.contains(t), !topSeen.contains(t) {
-            follow(atBottom: true)
-            keepAtTop = nil
-            scrollLog("chevron-end", nil)
-            ownMoveUntil = Date() + 0.4
-            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.endId, anchor: .bottom) }
-        } else {
-            land(proxy, "chevron")
-        }
+    /// The newest message is on screen with its top above the screen: the jump chevron has nothing to do.
+    private var pastNewestTop: Bool {
+        guard let t = target else { return true }
+        return rowSeen.contains(t) && !topSeen.contains(t)
     }
 
     private func land(_ proxy: ScrollViewProxy, _ why: String) {

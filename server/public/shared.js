@@ -132,9 +132,9 @@ export const heatPick = (s, key) =>
 // which of them are messages (a rule or a "working" line is an item but never lands). Rows are updated in
 // place by key (`syncKeyed`), never rebuilt wholesale, so a stable key is what makes an update an update.
 //
-// THE JUMP CHEVRON sits over the bottom of the box whenever it is not at the very end, and a tap lands on
-// the newest message (rule 1's landing, so the view is following again). Already at or past that
-// message's top, there is nothing above the end to land on, so the tap goes to the end instead. It is a
+// THE JUMP CHEVRON sits over the bottom of the box while the newest message's top is still below the top
+// of the box, and a tap lands on that message (rule 1's landing, so the view is following again). At or
+// past that top it is gone: there is nothing for it to do, and it never goes to the very end. It is a
 // sibling of the box, not a child, because `syncKeyed` removes every child without a key. None on the
 // kiosk, which nobody touches.
 export function threadScroll(el, { lands = () => true } = {}) {
@@ -143,7 +143,8 @@ export function threadScroll(el, { lands = () => true } = {}) {
   const jump = KIOSK || !el.parentElement ? null : document.createElement('button');
   const showJump = () => {
     if (!jump) return;
-    const want = !end && el.scrollHeight > el.clientHeight + 8;
+    const n = end ? null : newest();
+    const want = !!n && n.getBoundingClientRect().top - el.getBoundingClientRect().top > 2;
     if (want) {
       jump.style.top = (el.offsetTop + el.offsetHeight - 38) + 'px';
       jump.style.left = (el.offsetLeft + el.offsetWidth / 2) + 'px';
@@ -174,9 +175,7 @@ export function threadScroll(el, { lands = () => true } = {}) {
     // The box under it may open something on a tap (the home page's conversation opens the chat sheet).
     jump.addEventListener('click', (e) => {
       e.stopPropagation();
-      const n = newest();
-      if (n && n.getBoundingClientRect().top - el.getBoundingClientRect().top > 2) land(n);
-      else { following = true; set(el.scrollHeight); }
+      land();
     });
     jump.addEventListener('pointerdown', (e) => e.stopPropagation());
     el.after(jump);

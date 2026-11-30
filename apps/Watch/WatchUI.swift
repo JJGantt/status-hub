@@ -387,9 +387,9 @@ enum Landing {
 /// How far a page's content stops short of the bottom of the glass, so its last line clears the curved
 /// bottom corners when scrolled to the end. The bar that used to live there is gone; this is only the
 /// curve.
-/// **The jump chevron** at the bottom of a thread (home, a session), shown while the very end is not on
-/// screen. A tap lands on the newest item as opening the page does, or, already past that item's top, goes
-/// to the end. The phone's threads draw the same (`threadScroll` in public/shared.js).
+/// **The jump chevron** at the bottom of a thread (home, a session), shown while the newest item's top is
+/// still below the screen's top. A tap lands on that item as opening the page does; at or past its top the
+/// chevron is gone. The phone's threads draw the same (`threadScroll` in public/shared.js).
 struct JumpChevron: View {
     let action: () -> Void
 

@@ -6,6 +6,7 @@ const express = require('express');
 const { macroTargets } = require('../lib/maintenance');
 const pace = require('../lib/pace');
 const { fail } = require('../lib/httpfail');
+const { createFeedCheck } = require('../lib/feedcheck');
 
 module.exports = function (ctx) {
   const {
@@ -307,15 +308,23 @@ module.exports = function (ctx) {
 
   // Feed the cat feeder. The feeder is LAN-only and this server runs on Fly, so we can't dispense
   // directly — enqueue a command the Pi collector (on the LAN) claims and executes within seconds.
+  // Answered 202 at once; whether the feed then happened is checked off the row (lib/feedcheck.js) and
+  // a failed or unconfirmed one is reported.
+  const feeds = createFeedCheck({
+    read: async (id) => (await sb(`feeder_commands?id=eq.${id}&select=id,status,result`))[0] || null,
+    report: (m) => console.error(m),
+  });
   gated.post('/api/feed', express.json(), async (req, res) => {
     try {
       let portions = parseInt(req.body && req.body.portions, 10);
       if (!Number.isFinite(portions) || portions < 1) portions = 1;
       portions = Math.min(12, portions);
-      await sbWrite('feeder_commands', 'POST', { action: 'feed', portions, source: 'hub-web', status: 'pending' });
+      const id = crypto.randomUUID();
+      await sbWrite('feeder_commands', 'POST', { id, action: 'feed', portions, source: 'hub-web', status: 'pending' });
+      feeds.watch(id);
       res.status(202).json({ ok: true, portions });
     } catch (e) { fail(res, e); }
   });
 
-  return { CLIENT_NOW_RE, dirtyNutDay };
+  return { CLIENT_NOW_RE, dirtyNutDay, feedChanged: feeds.changed };
 };

@@ -142,7 +142,7 @@ const { MUTE_HOLD, recomputeMute } = require('./routes/settings')({
   GROQ_API_KEY, SUPABASE_KEY, SUPABASE_URL, dirtySettings, gated, nutritionCore, putSetting, settingsAll,
 });
 
-const { CLIENT_NOW_RE, dirtyNutDay } = require('./routes/logging')({
+const { CLIENT_NOW_RE, dirtyNutDay, feedChanged } = require('./routes/logging')({
   dirtyWorkoutDay, gated, produceTargets: settings.produceTargets, pushDay, sb, sbRange, sbWrite,
   surplusCal: settings.surplusCal, timed,
 });
@@ -210,7 +210,7 @@ const realtime = createRealtime({
   MUTE_HOLD, SUPABASE_KEY, SUPABASE_URL, auth, broadcast, dirtyDesk: cache.dirtyDesk,
   dirtyDue: jobs.dirtyDue, dirtyHeatHistory, dirtyNutDay, dirtyRows: cache.dirtyRows, dirtySettings, dirtySurfHist,
   dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand: desk.onCommand, pushDay, pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute,
-  reportTick: jobs.reportTick, handoffChanged: (row) => handoffs.changed(row), tabChanged: (row) => tabs.changed(row), screenChanged: (row) => screenshare.changed(row), requestView, sb, settleReply, surfAlarms, syncBadge, takeUsage: usage.take, tvInserted, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
+  reportTick: jobs.reportTick, handoffChanged: (row) => handoffs.changed(row), tabChanged: (row) => tabs.changed(row), screenChanged: (row) => screenshare.changed(row), requestView, sb, settleReply, surfAlarms, syncBadge, takeUsage: usage.take, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
 });
 
 // A client that hangs up before its request body finishes arriving (a phone locking or losing signal

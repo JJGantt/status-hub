@@ -11,7 +11,7 @@ function createRealtime(ctx) {
     MUTE_HOLD, SUPABASE_KEY, SUPABASE_URL, auth, broadcast, dirtyDesk, dirtyDue, dirtyHeatHistory,
     dirtyNutDay, dirtyRows, dirtySettings, dirtySurfHist, dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand, pushDay,
     pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute, reportTick, handoffChanged, tabChanged, screenChanged, requestView, sb, settleReply,
-    surfAlarms, syncBadge, takeUsage, tvInserted, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
+    surfAlarms, syncBadge, takeUsage, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
   } = ctx;
 
   // Supabase client used only for the Realtime subscription (push). Data reads use sb() REST.
@@ -101,6 +101,9 @@ function createRealtime(ctx) {
       // A TV command, pushed to the TV's app the moment it is written (tvInserted in routes/tv.js).
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'tv_commands' },
         (p) => { seen(); tvInserted(p.new).catch((e) => console.error('[tv] push', e.message || e)); })
+      // A feed the hub asked for, done or failed (routes/logging.js /api/feed, lib/feedcheck.js).
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'feeder_commands' },
+        (p) => { seen(); feedChanged(p.new); })
       // The rep watcher, so setting it appears at once rather than on the next periodic
       // frame. Its whole value is confirming BEFORE a set that sets are being logged as
       // the right thing, and a delay there defeats the purpose. workset_reports is NOT

@@ -23,7 +23,10 @@ ${onSubscription}
   return bin;
 }
 
-const LIMITED = `echo '{"is_error":true,"result":"You\\'ve hit your 5-hour limit · resets 6:20pm (UTC)"}'; exit 1`;
+const LIMITED = `cat <<'J'
+{"is_error":true,"result":"You've hit your 5-hour limit · resets 6:20pm (UTC)"}
+J
+exit 1`;
 
 test('answers on the subscription when it works, never touching the key', async () => {
   const bin = fakeClaude(`echo '{"is_error":false,"result":"subscription"}'`);

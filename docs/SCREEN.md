@@ -116,7 +116,10 @@ since its viewer was cut off.
   exits without saying why. A `failed` end waits 3 min for the phone's `phone_stats` first: a page iOS
   froze stops answering, so the Mac sees a dead peer, and when the phone's stats carry `frozen_ms` the
   end is the occurrence `… share ended: failed: the phone's page was frozen Ns` (the phone has counted
-  the freeze itself, below). No stats by then, or stats with no freeze, and it is the error.
+  the freeze itself, below). A viewer closed or sent to the background before the connection is up
+  cannot send `bye` (the data channel is not open yet), so that also ends `failed`; stats with `why`
+  `closed` or `hidden` make it the occurrence `… share ended: failed: the phone left before it connected
+  (<why>)`. No stats by then, or stats with any other `why` and no freeze, and it is the error.
 - The phone reports a share that never showed a picture (`console.error`, reported through
   `/api/clientlog`). When its 25 s timer fires more than 2 s late, iOS froze the page while it stayed
   `visible` (no `visibilitychange`, so no `bye`), the viewer could not connect, and the end is an

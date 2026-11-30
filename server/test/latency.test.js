@@ -12,6 +12,9 @@ test('stagesOf: hub time keyed by how the audio came, pickup, and time to first 
     worker_start: '2026-11-22T13:57:38.000Z', first_output: '2026-11-22T13:57:42.000Z',
   }), { 'hub:live': 1400, pickup: 600, first_output: 6000 });
   assert.deepStrictEqual(stagesOf({ hub_ms: 900 }), { 'hub:upload': 900 });
+  // A clip over a minute is judged apart from short commands.
+  assert.deepStrictEqual(stagesOf({ hub_ms: 7917, audio_via: 'upload', clip_s: 1049.8 }), { 'hub:upload:long': 7917 });
+  assert.deepStrictEqual(stagesOf({ hub_ms: 900, clip_s: 20 }), { 'hub:upload': 900 });
   assert.deepStrictEqual(stagesOf(null), {});
   // A stamp missing or out of order is no sample, never a negative one.
   assert.deepStrictEqual(stagesOf({ hub_enqueued: '2026-11-22T13:57:37Z', worker_start: '2026-11-22T13:57:30Z' }), {});

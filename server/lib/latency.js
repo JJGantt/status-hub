@@ -27,11 +27,13 @@ const ms = (a, b) => {
 };
 
 // The stages of one command, as { stage: ms }. A stage is keyed by how the audio arrived, because a
-// streamed command and an uploaded one take different paths through the hub.
+// streamed command and an uploaded one take different paths through the hub. A clip over a minute
+// (`clip_s`) is its own `:long` stage, as a dictation's is: transcribing seventeen minutes takes
+// seconds, which against short commands reads as a regression.
 function stagesOf(timing) {
   const t = timing || {};
   const out = {};
-  if (Number.isFinite(t.hub_ms)) out[`hub:${t.audio_via || 'upload'}`] = t.hub_ms;
+  if (Number.isFinite(t.hub_ms)) out[`hub:${t.audio_via || 'upload'}${t.clip_s > 60 ? ':long' : ''}`] = t.hub_ms;
   const pickup = ms(t.hub_enqueued, t.worker_start);
   if (pickup != null) out.pickup = pickup;
   const first = ms(t.hub_received, t.first_output);

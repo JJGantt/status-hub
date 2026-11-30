@@ -2114,7 +2114,7 @@ Fly keeps minutes of them. Writers merge keys with `rpc/voice_timing` (or, for t
 | `probe_ms` | hub | measuring how much audio the file holds (the damaged-capture check): counted from the frames for streamed audio, read from the MP4's boxes for an upload (ffmpeg for any other format) |
 | `stt_ms`, `stt_alt_ms`, `stt_both_ms` | hub | the primary Whisper, the second opinion, and both (the enqueue waits for both) |
 | `verify_ms` | hub | the voiceprint check, listeners only |
-| `hub_enqueued`, `hub_ms`, `bytes` | hub | the row was written; total hub time; audio size |
+| `hub_enqueued`, `hub_ms`, `bytes`, `clip_s` | hub | the row was written; total hub time; audio size; clip length in seconds, when the recorder sent it |
 | `watch_sent`, `watch_sent_ms` | watch, via `/api/clientlog` | the watch had the request id; `ms` from the end of recording |
 | `worker`, `worker_start`, `prompt_built` | worker | which worker claimed it, and when it started and had built the prompt |
 | `run_sent`, `first_output`, `model_done` | worker | the turn was sent to the model, its first output of any kind, its result |
@@ -2130,8 +2130,8 @@ Fly keeps minutes of them. Writers merge keys with `rpc/voice_timing` (or, for t
 `lib/latency.js` judges every command against the ones before it, so a stage that quietly goes from
 3s to 14s opens an incident at the ops responder instead of waiting to be noticed. Three stages:
 `hub:<audio_via>` (`hub_ms`; a dictation, which writes no row, is fed its hub time straight from
-`/api/voice-command`, under `hub:<audio_via>:long` when it is over a minute, since its transcription alone
-takes seconds), `pickup` (`hub_enqueued` to `worker_start`) and `first_output` (`hub_received` to
+`/api/voice-command`; any clip over a minute, a dictation or a command whose row carries `clip_s`, is
+judged under `hub:<audio_via>:long`, since its transcription alone takes seconds), `pickup` (`hub_enqueued` to `worker_start`) and `first_output` (`hub_received` to
 the model's first output, what the user waits through). A command counts when realtime delivers its row
 with `first_output` stamped; the last fortnight is read once when realtime starts. A stage is reported,
 as a `console.error`, when the median of its last 5 commands is at least twice its median over the

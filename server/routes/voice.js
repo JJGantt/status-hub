@@ -623,7 +623,7 @@ module.exports = function (ctx) {
         ...(alt ? { alt_transcript: alt } : {}),
         ...(untranscribed ? { status: 'untranscribed' } : {}),
         always_on: GATED_SOURCES.has(source),
-        timing: { ...timing, hub_enqueued: new Date().toISOString(), hub_ms: since(t0), bytes: size },
+        timing: { ...timing, hub_enqueued: new Date().toISOString(), hub_ms: since(t0), bytes: size, ...(dur > 0 ? { clip_s: Math.round(dur * 10) / 10 } : {}) },
         ...(capture_start ? { capture_start } : {}), ...(capture_end ? { capture_end } : {}),
         ...(client_now ? { client_now } : {}), ...(location ? { location } : {}) });
       markSeen(msgId, id);

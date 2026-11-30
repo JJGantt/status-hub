@@ -91,6 +91,11 @@ follows `/api/voice-stream`: a `message` frame carries its row, which goes strai
 (`Chat.take`), and only a row that opens a new context reads the thread again. A command's own reply is
 shown from its answer (`/api/voice-reply/:id` carries the turn's rows as `messages`), so neither path waits
 on re-reading the thread, which on a poor link took twenty seconds with the reply already on the watch.
+**A row arriving live goes in by its `created_at`, never at the end** (`ThreadOrder.place`): a command's
+words and its reply are written together but reach the watch by separate paths in no promised order, so
+appending on arrival draws a reply above the command that asked for it. A reply drawn above its own
+words is a failure: `Chat.checkOrder` tests what home draws after every change and logs
+`thread-misordered` (once per command) to the responder. `apps/tests/run-thread-order.sh` runs both rules.
 The worker's `activity` frames
 draw the running command's tool calls under it (`ActivityLines`), which the hub does not store, so they
 show only while the page is watching. They clear on `done`, on the command's own answer, on a

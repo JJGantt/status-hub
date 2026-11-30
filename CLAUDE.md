@@ -674,7 +674,8 @@ the body) or from the navbar (utilities, settings). A widget's launch into the o
 `phone-home.js` rather than `wall.js`, since there is no canvas to scale and only the paging is left.
 The guide pane is the bedroom TV's TV Guide (`cards/guide.js`, google-tv docs/GUIDE.md): the shelves from
 `/api/tv/guide`, redrawn on the `guide` event the session stream carries (passed on as `hub:guide`), and a
-tap plays the item on the TV through `POST /api/tv/guide/open`, an ordinary `open` command.
+tap plays the item on the TV through `POST /api/tv/guide/open`, an ordinary `open` command, answered with the
+TV app's own answer (it waits through a wake; no answer is reported at the hub, `routes/tv.js` `command`).
 
 **SESSIONS sits immediately left of home**, where the walls put their chat pane. It is the one pane
 reached by swiping rather than by tapping something, and it is the answer to the home page's session

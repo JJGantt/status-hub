@@ -167,22 +167,59 @@ module.exports = function (ctx) {
     }
   });
 
+  /** Writes a command, pushes it to the TV at once rather than waiting for realtime to bring the insert
+   * back, and waits in-process for the app's answer on /api/tv/result. `{ result }` is the app's answer,
+   * null when none came within `timeoutMs` (which is logged as an error); `{ error }` when the row could
+   * not be written. */
+  async function command(op, args, timeoutMs, tag) {
+    const row = { id: crypto.randomUUID(), op, args };
+    const answered = new Promise((resolve) => waiters.set(row.id, resolve));
+    try {
+      pushedDirect.add(row.id);
+      await sbWrite('tv_commands', 'POST', row);
+    } catch (e) {
+      pushedDirect.delete(row.id);
+      waiters.delete(row.id);
+      console.error(`[tv] ${tag} insert`, e.message || e);
+      return { error: e };
+    }
+    setTimeout(() => pushedDirect.delete(row.id), 60000).unref?.();
+    await tvPush(row);
+    let timer;
+    const result = await Promise.race([answered,
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); })]);
+    clearTimeout(timer);
+    if (!result) {
+      waiters.delete(row.id);
+      console.error(`[tv] ${tag} ${op}: no answer from the TV app in ${timeoutMs / 1000}s`);
+    }
+    return { result };
+  }
+
   // Play a TV Guide item on the bedroom TV, from the phone's guide pane. An ordinary `open` command, so
-  // it wakes the TV and gets past Prime's profile picker exactly as a voice `open` does.
+  // it wakes the TV and gets past Prime's profile picker exactly as a voice `open` does, answered with the
+  // app's own answer. A TV that is off is held for its wake and replayed when the app connects
+  // (TV_REPLAY_MS), so the wait covers that window.
+  const GUIDE_OPEN_TIMEOUT_MS = TV_REPLAY_MS + 15000;
   gated.post('/api/tv/guide/open', express.json(), async (req, res) => {
     const id = String((req.body || {}).id || '');
     if (!/^pk_[0-9a-f]+$/.test(id)) return res.status(400).json({ error: 'id required' });
+    let it;
     try {
-      const [it] = await sb(`tv_shelf_items?id=eq.${id}&select=url,package`);
-      if (!it) return res.status(404).json({ error: 'no such item' });
-      const args = { url: it.url };
-      if (it.package && !it.url.startsWith('intent:')) args.package = it.package;
-      await sbWrite('tv_commands', 'POST', { op: 'open', args });
-      res.json({ ok: true });
+      [it] = await sb(`tv_shelf_items?id=eq.${id}&select=url,package`);
     } catch (e) {
       console.error('[tv] guide open', e.message || e);
-      fail(logged(res), e, 502);
+      return fail(logged(res), e, 502);
     }
+    if (!it) return res.status(404).json({ error: 'no such item' });
+    const args = { url: it.url };
+    if (it.package && !it.url.startsWith('intent:')) args.package = it.package;
+    const { result, error } = await command('open', args, GUIDE_OPEN_TIMEOUT_MS, 'guide open');
+    if (error) return fail(logged(res), error, 502);
+    // Both failures are reported here, so they answer 200 rather than a 5xx the hub would report again.
+    if (!result) return res.json({ ok: false, error: 'no answer from the TV' });
+    if (result.ok === false) console.error(`[tv] guide open of ${id} failed on the TV: ${result.error || 'no reason given'}`);
+    res.json(result);
   });
 
   // The watch's remote (docs/WATCH.md § The remote page): volume and play/pause, answered with what the
@@ -203,28 +240,9 @@ module.exports = function (ctx) {
     } else if (b.op === 'media' && ['play', 'pause'].includes(b.action)) { op = 'media'; args = { action: b.action }; }
     else if (b.op === 'now') { op = 'now'; args = {}; }
     else return res.status(400).json({ error: 'op must be volume, media (play|pause) or now' });
-    const row = { id: crypto.randomUUID(), op, args };
-    const answered = new Promise((resolve) => waiters.set(row.id, resolve));
-    try {
-      pushedDirect.add(row.id);
-      await sbWrite('tv_commands', 'POST', row);
-    } catch (e) {
-      pushedDirect.delete(row.id);
-      waiters.delete(row.id);
-      console.error('[tv] remote insert', e.message || e);
-      return fail(logged(res), e, 502);
-    }
-    setTimeout(() => pushedDirect.delete(row.id), 60000).unref?.();
-    await tvPush(row);
-    let timer;
-    const result = await Promise.race([answered,
-      new Promise((resolve) => { timer = setTimeout(() => resolve(null), REMOTE_TIMEOUT_MS); })]);
-    clearTimeout(timer);
-    if (!result) {
-      waiters.delete(row.id);
-      console.error(`[tv] remote ${op}: no answer from the TV app in ${REMOTE_TIMEOUT_MS / 1000}s`);
-      return res.json({ ok: false, error: 'no answer from the TV' });
-    }
+    const { result, error } = await command(op, args, REMOTE_TIMEOUT_MS, 'remote');
+    if (error) return fail(logged(res), error, 502);
+    if (!result) return res.json({ ok: false, error: 'no answer from the TV' });
     res.json(result);
   });
 

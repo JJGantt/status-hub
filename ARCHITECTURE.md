@@ -509,8 +509,8 @@ images back.
    cable and no interaction on the phone at all:
 
        gh run download <run-id> -R JJGantt/status-hub -n statushub-adhoc-<run> -D ipa
-       scp ipa/export/StatusHub.ipa jaredgantt@Jareds-MacBook-Air.local:/tmp/
-       ssh jaredgantt@Jareds-MacBook-Air.local \
+       scp ipa/export/StatusHub.ipa mac:/tmp/
+       ssh mac \
          'xcrun devicectl device install app --device "Jared’s iPhone" /tmp/StatusHub.ipa'
 
    `xcrun devicectl list devices` shows whether the phone is reachable — `available (paired)` means

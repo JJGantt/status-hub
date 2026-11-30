@@ -2,7 +2,9 @@
 // panes — no nav buttons needed). /page (desktop): adds chat + back-to-wall buttons. Right side is
 // the single voice button — tap-to-talk, driving the shared activity popup.
 // Mounted once per page by core.js.
-import { makeRecorder, makeListener, activityBar, bindTap, bindMic, landChat } from './voiceagent.js';
+import { makeRecorder, activityBar, bindMic, landChat, onThread } from './voiceagent.js';
+import { primeAudio } from './speak.js';
+import { considerRow, resync } from './speakback.js';
 import { open as openSettings } from './settings.js';
 
 const CHAT = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -26,13 +28,10 @@ const CAL = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke=
 // each one holds where it was left, deliberately. This is the way back to now without a reload.
 // Broadcast rather than called: whoever owns a scroll position listens, and nothing here has to know
 // what those are or import them.
-// Bars rising and falling — a mic that is listening rather than one you hold down.
-// Five separate lines rather than one path: each bar has to move on its own for the level-meter
-// animation, and a single path can only be animated as a whole.
-const EAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
-  '<line x1="4" y1="9" x2="4" y2="15"></line><line x1="8" y1="5" x2="8" y2="19"></line>' +
-  '<line x1="12" y1="3" x2="12" y2="21"></line><line x1="16" y1="5" x2="16" y2="19"></line>' +
-  '<line x1="20" y1="9" x2="20" y2="15"></line></svg>';
+// A speaker with sound coming off it: the command button whose replies are read aloud.
+const SPEAKER = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>' +
+  '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
 const RESET = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M3 12a9 9 0 1 0 3-6.7"></path><polyline points="3 4 3 10 9 10"></polyline></svg>';
 
@@ -48,16 +47,19 @@ export function mountNavbar() {
     else if (kind === 'clear') activity.clear();
     else activity.busy(t);
   };
-  const mkVoice = (cls, svg, label) => {
+  const mkVoice = (cls, svg, label, speak = false) => {
     const b = document.createElement('button');
     b.className = 'wfab ' + cls; b.type = 'button'; b.setAttribute('aria-label', label);
     b.innerHTML = svg;
     // NO SILENCE DETECTION HERE. This button records exactly what the user chose to record: one tap opens
     // the mic, the next sends it. Nothing ends a recording on the user's behalf, because a pause mid-sentence
     // is not the end of a sentence — the always-on button beside it is where a machine gets to decide.
-    const rec = makeRecorder({ onStatus, quick: true,
+    const rec = makeRecorder({ onStatus, quick: true, speak,
       onState: (s) => { b.classList.toggle('rec', s === 'rec'); b.classList.toggle('armed', s === 'armed'); } });
     bindMic(b, rec);
+    // The reply lands long after the press, and iOS lets a page make sound only from an AudioContext a
+    // gesture started — so the press builds it.
+    if (speak) for (const ev of ['pointerdown', 'pointerup', 'touchend']) b.addEventListener(ev, primeAudio);
     // The native app (opened via statushub://record from a home-screen shortcut) calls this to start the
     // exact same recorder without an on-screen tap — so it lands straight in "listening", like pressing it.
     if (cls === 'wfab-fast') window.__startVoiceCommand = () => rec.start();
@@ -152,27 +154,13 @@ export function mountNavbar() {
     // Back to now closes it, like every other sheet on the page.
     window.addEventListener('hubreset', close);
   }
-  // ALWAYS-ON, in the slot the keyboard had. Engaged, the phone behaves like the Mac and the ESP: it
-  // listens, cuts each utterance at the silence after it, sends it, and keeps listening until this is
-  // pressed again. The microphone beside it stays the deliberate one.
+  // SPOKEN COMMANDS, in the slot the keyboard had: the same press-to-start, press-to-send recorder as the
+  // microphone beside it, and every reply to what it sends is read aloud on this phone — the
+  // orchestrator's, and the answer of any session that command started (speakback.js;
+  // docs/HUB-INTERNALS.md § Spoken commands).
   if (document.getElementById('ph-conv')) {
-    const ear = document.createElement('button');
-    ear.className = 'wfab wfab-listen'; ear.type = 'button'; ear.setAttribute('aria-label', 'Always-on listening');
-    ear.innerHTML = EAR;
-    // Three states in one button, because nothing else on screen says any of it: engaged and waiting,
-    // hearing the user right now, and sending what it heard. `on` stays set through all of them — it is
-    // what says the microphone is still open at all.
-    const lis = makeListener({ onStatus,
-      onState: (st) => {
-        ear.classList.toggle('on', st !== 'idle');
-        ear.classList.toggle('hearing', st === 'hearing');
-        ear.classList.toggle('sending', st === 'sending');
-      } });
-    bindTap(ear, () => lis.toggle());
-    // Leaving the page cannot leave a microphone open behind it.
-    window.addEventListener('pagehide', () => lis.disengage());
-    document.addEventListener('visibilitychange', () => { if (document.hidden) lis.disengage(); });
-    right.appendChild(ear);
+    right.appendChild(mkVoice('wfab-speak', SPEAKER, 'Voice command, reply read aloud', true));
+    onThread((row) => (row ? considerRow(row) : resync()));
   }
   right.appendChild(mkVoice('wfab-fast', SPARKLE, 'Voice command'));
 

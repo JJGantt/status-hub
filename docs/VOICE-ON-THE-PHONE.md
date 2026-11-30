@@ -1,22 +1,17 @@
 # Voice on the phone
 
-Two microphones, deliberately different. Neither is a fallback for the other.
-
-| | **Every microphone button** | **The always-on button** |
-|---|---|---|
-| Shape | press to start, press to send, hold to throw away | tap to engage, tap to disengage |
-| Ends a clip | the user, and only the user | the silence after each utterance |
-| Sends | once, whatever it recorded | every utterance, until disengaged |
-| Mirrors | nothing — it is the deliberate one | what the Mac and the ESP already do |
+Every microphone on the phone is a button: press to start, press to send, hold to throw away. The
+phone has no always-on listening; the Mac and the ESP are the listeners (`LISTENERS.md`).
 
 ## A microphone button does not decide anything
 
-There are five, and they are one recorder (`makeRecorder` in `voiceagent.js`) with different
+There are six, and they are one recorder (`makeRecorder` in `voiceagent.js`) with different
 destinations:
 
 | button | where | its words go |
 |---|---|---|
 | navbar | every page's bottom bar | a voice command |
+| navbar speaker | the phone home page's bottom bar, left of the navbar mic | a voice command whose replies are read aloud on this phone (below) |
 | chat sheet | `cardRec`, `voiceagent.js` | a voice command, or the text box while pictures are pending |
 | session view | `at.rec`, `cards/repos.js` | that session, as a follow-up |
 | new session | `beginDictation`, `cards/repos.js` — starts from the machine button, sends on a tap of the row | the new session's first message |
@@ -56,8 +51,7 @@ arrives while it is still opening the microphone and records on regardless, so a
 in that window is cancelled again when it reports `rec` (`nativeAbandoned`). Each native recording logs
 its end beside the app's `nativerec-start`: `nativerec-end` in `client_log` (src `phone`) with `how` —
 `sent`, `held` (press and hold), `tapped-while-opening`, `replaced`, `error` — and `mic` (`quick` for the
-navbar, `card` for every other button). A `tapped-while-opening` end also carries `own` (its recording's id, first eight characters) and `seen`, the last few events the app sent with their ids and page times, so a recording that never left "opening" shows whether the app's `rec` reached the page and under which id. The always-on button (`makeListener`) stays on
-WebKit, because it needs the live level to cut utterances.
+navbar, `card` for every other button). A `tapped-while-opening` end also carries `own` (its recording's id, first eight characters) and `seen`, the last few events the app sent with their ids and page times, so a recording that never left "opening" shows whether the app's `rec` reached the page and under which id.
 
 In a browser, or an app build without the handler, the recorder uses `getUserMedia`, and leaving the page
 pauses it BEFORE the page closes the microphone: `watchMic`'s drop dispatches `hub:micdrop` first, and a
@@ -127,55 +121,23 @@ A native recording whose stream went silent in state `rec`, with no `nativerec-e
 app process ending mid-recording. If it crashed or hung, its `app-crash` / `app-hang` line arrives when the
 app next launches (`apps/Sources/Diagnostics.swift`); with none, it was swiped away or killed for memory.
 
-## The always-on button
+## The speaker button
 
-`makeListener()` in `voiceagent.js`. Engaged, it holds the mic, watches level against a noise floor
-(the quietest frame so far), and cuts a clip at `phone_silence_s` of trailing silence.
-Each one goes up on its own through `sendVoice` — the same outbox the button uses — and it keeps
-listening until pressed again.
+Left of the navbar's microphone on the phone home page (`wfab-speak`, `navbar.js`). The same recorder
+and the same press flow as the microphone (`quick` included), with `speak: true`: the clip goes up with
+`speak=1`, and every reply to that command is read aloud on this phone in the hub's voice (`speak.js`,
+`/api/tts`) — the orchestrator's own answer, and, when the command started a session, that session's
+answer relayed back into the thread. Nothing else is spoken. `speakback.js` is the whole client side;
+`docs/HUB-INTERNALS.md` § Spoken commands is the path end to end.
 
-**The recorder runs the whole time; utterances are cut out of it.** Starting a `MediaRecorder` when
-the VAD first hears something loses the onset of the word that triggered it, which is the failure the
-Mac spent a long time on. So a segment is always already running, ends at the silence, and the next
-starts in the same tick. Silence carried at the front of a clip costs nothing; a missing first
-syllable costs the command.
-
-**Silence is never uploaded.** A segment that never crossed the threshold is discarded, because
-Whisper does not return an empty string for silence — it invents a sentence, usually "Thank you.", and
-the worker would then act on it.
-
-**It mutes nothing.** The Mac and the ESP already listen at the same time and the worker collapses
-whichever of them heard the same utterance by capture window (`LISTENERS.md`), so the phone joins as
-a peer. Only the microphone buttons mute the others, because a hard-routed command is not a listener.
-
-**Each segment's recorder fills its own array.** With no timeslice, a `MediaRecorder` delivers
-essentially the whole segment in its final `dataavailable`, which fires after `stop()` — by which
-time the next segment is running. Pushed into a shared array, that audio lands in the NEXT clip: one
-upload holds half its segment and the next holds two recordings glued together.
-
-## The button is the only indicator
-
-Nothing else on screen says whether the microphone is open, so all three states live in the button
-and `on` holds through every one of them — the distinction that matters most is open vs off.
-
-| state | the button |
-|---|---|
-| engaged, waiting | red outline, bars sat low, ring pulsing slowly |
-| hearing speech | filled red, bars moving as a level meter |
-| sending | amber, bars still, ring turning |
-
-Waiting and hearing differ in SHAPE, not just speed, so a glance is enough. The sending state follows
-the clip's own progress through `sendVoice` rather than a timer, so it clears when the transcription
-actually settles — a button that guessed would be claiming a state it does not know.
-
-**It disengages itself** on `pagehide` and when the page is hidden. A microphone left open behind a
-backgrounded page is the one outcome worth defending against automatically.
+The press itself builds the page's `AudioContext` (`primeAudio`), because iOS lets a page make sound
+only from a context a gesture started, and the reply lands long after the press.
 
 ## Opening the chat
 
 Tapping the one-line prompt/reply strip on the home page (`#ph-conv`) opens the full thread sheet —
 it is the conversation in miniature, so it is the obvious way into the whole of it, and it frees the
-navbar slot the keyboard button held for the always-on button.
+navbar slot the keyboard button held for the speaker button.
 
 ## A dead microphone is detected by the EMPTY TRANSCRIPT
 
@@ -214,8 +176,7 @@ instead (`adtsSeconds`, `lib/livestream.js`), which is instant. Measured over ev
 ones hold 95-101% and damaged ones 11-12%.
 
 The page's recovery escalates (`captureDamaged` in `voiceagent.js`). First a fresh capture: every
-track stopped and the device asked for again, and the always-on mode re-engages onto it
-(`hub:micreset`). If a clip recorded AFTER that reset is damaged too, the fault is below the stream and
+track stopped and the device asked for again. If a clip recorded AFTER that reset is damaged too, the fault is below the stream and
 the page reloads, which discards every AudioContext, media element and capture the page owns at once.
 The reload waits for the outbox to drop the clip, so it is never resent.
 

@@ -315,8 +315,7 @@ no way to detect this from the track itself.
 audible.** A capture needs `.playAndRecord`, so an open one takes the session out from under
 whatever plays — the alarm's `.playback` claim included — and the ring is reduced to its first
 moment. So the mic opens when a recording starts and closes when it ends (`claimMic` in
-`voiceagent.js`). The always-on listener is a recording for as long as it is engaged, so with it on
-the mic is open and the same thing applies.
+`voiceagent.js`).
 
 Underneath that, an EMPTY TRANSCRIPT from a clip with real bytes marks the mic dirty too
 (`deliverVoice`). That is the microphone having handed over zeros, whatever the cause, so it costs one

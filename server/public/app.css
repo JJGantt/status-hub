@@ -863,7 +863,7 @@ body.tv.mac.chatcollapsed .macdrag{display:none}
   align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto;-webkit-tap-highlight-color:transparent;
   touch-action:none;user-select:none}
 .navbar .wfab-fast{width:52px;height:52px}
-.navbar .wfab-power,.navbar .wfab-cam{width:46px;height:46px}
+.navbar .wfab-power,.navbar .wfab-cam,.navbar .wfab-speak{width:46px;height:46px}
 .navbar .wfab.rec,.navbar .wfab.busy{background:#e5484d;color:#fff;border-color:#e5484d;animation:wallpttPulse 1s ease-in-out infinite}
 /* Tapped, but not capturing: the mic is still opening, or the clip is on its way to the transcriber.
    A ring rather than the fill, painted from an inset shadow so it costs no layout and no transition —
@@ -1367,45 +1367,7 @@ body.tv.phonewall .pane-todo .daycardwrap{padding:12px 14px 14px;flex:0 0 auto}
 @keyframes alarmflash { 50% { opacity: .55; } }
 
 
-/* ---- always-on listening + the tappable conversation strip ---- */
-/* Sized like the camera beside it, and POSITIONED so the ring below anchors to the button rather
-   than to the navbar — .wfab carries no position of its own. */
-.navbar .wfab-listen { width: 46px; height: 46px; position: relative; }
-/* THREE STATES, ALL IN THE BUTTON. Nothing else on screen says any of this, and the difference that
-   matters most is "still open" vs "off" — so `on` holds through all three and only the manner
-   changes. Bars at rest, bars moving while the user talks, a turning ring while the clip goes up. */
-.navbar .wfab-listen.on { color: #ff453a; border-color: #ff453a; }
-.navbar .wfab-listen.on::after {
-  content: ''; position: absolute; inset: -3px;
-  border: 2px solid #ff453a; border-radius: 50%;
-  animation: listenpulse 1.6s ease-in-out infinite;
-}
-@keyframes listenpulse { 0%, 100% { opacity: .9; transform: scale(1); } 50% { opacity: .25; transform: scale(1.12); } }
-
-/* Engaged but quiet: the bars sit low, so "waiting" and "hearing you" are different shapes and not
-   just different speeds — legible at a glance rather than needing a second look. */
-.navbar .wfab-listen svg line { transform-origin: center; transition: transform .15s ease; }
-.navbar .wfab-listen.on svg line { transform: scaleY(.4); }
-
-/* Hearing the user: a level meter. Staggered so it reads as sound rather than a blink. */
-.navbar .wfab-listen.hearing { background: #ff453a; color: #fff; border-color: #ff453a; }
-.navbar .wfab-listen.hearing svg line { animation: eqbar .55s ease-in-out infinite; }
-.navbar .wfab-listen.hearing svg line:nth-of-type(1) { animation-delay: -.40s; }
-.navbar .wfab-listen.hearing svg line:nth-of-type(2) { animation-delay: -.20s; }
-.navbar .wfab-listen.hearing svg line:nth-of-type(3) { animation-delay: 0s; }
-.navbar .wfab-listen.hearing svg line:nth-of-type(4) { animation-delay: -.25s; }
-.navbar .wfab-listen.hearing svg line:nth-of-type(5) { animation-delay: -.45s; }
-@keyframes eqbar { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
-
-/* Sending: amber and a turning arc, so "gone up" cannot be mistaken for "heard". It follows the
-   clip's own progress, so it clears when the transcription actually settles. */
-.navbar .wfab-listen.sending { color: #f5a524; border-color: #f5a524; background: transparent; }
-.navbar .wfab-listen.sending svg line { animation: none; transform: scaleY(.4); }
-.navbar .wfab-listen.sending::after {
-  border-color: #f5a524 transparent #f5a524 transparent;
-  animation: listenspin .8s linear infinite;
-}
-@keyframes listenspin { to { transform: rotate(360deg); } }
+/* ---- the tappable conversation strip ---- */
 .ph-conv.tappable { cursor: pointer; }
 .ph-conv.tappable:active { opacity: .6; }
 

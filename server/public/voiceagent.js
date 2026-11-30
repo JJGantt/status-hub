@@ -8,8 +8,8 @@
 // thread. All skipped on the TV wall (no mic; it renders the conversation itself via tv.js).
 import { esc, md, localNowNaive, liveStream, KIOSK, holdReload, threadScroll, reportPageError } from './shared.js';
 import { placeAt, checkOrder } from './threadorder.js';
+import { rememberSpoken } from './speakback.js';
 
-let phoneHangMs = 3000;   // the always-on listener's trailing silence (ms); overridden by the phone_silence_s setting
 // How long a FINISHED row — the reply, or an error — holds on the kiosk's activity bar before it hides.
 // There the running states (Listening / Thinking / each tool call) are sticky and ignore this entirely;
 // only the terminal row is on a timer. A new command still clears it immediately, because show() resets the
@@ -107,7 +107,6 @@ function boot() {
   window.addEventListener('online', resume);
   window.addEventListener('pageshow', resume);
   fetch('/api/settings').then((r) => r.json()).then((s) => {
-    const n = parseFloat(s.phone_silence_s); if (Number.isFinite(n) && n > 0) phoneHangMs = n * 1000;
     applyActivitySettings(s);
   }).catch(() => {});
 
@@ -213,7 +212,7 @@ function pushActivity(a) { for (const f of activitySubs) { try { f(a); } catch (
 
 // ONE microphone, OPEN ONLY WHILE SOMETHING IS RECORDING.
 //
-// A recorder claims it when a recording starts (a tap, or the always-on listener being engaged) and
+// A recorder claims it when a recording starts (a tap) and
 // lets go when it ends; the device closes when nothing holds it. An open capture keeps the phone's
 // audio session in `.playAndRecord`, which takes it out from under anything playing — the alarm's
 // `.playback` claim included, which reduced a ring to its first moment. So the page does not hold the
@@ -413,11 +412,6 @@ export function bindMic(el, rec) {
 // Global mute: a phone microphone that is capturing is an explicit, hard-coded-route input — while it
 // is open, every always-on auto-routing listener (Mac wake-word, wake-free, ESP) must go deaf. Same
 // shared voice_muted flag the push-to-talk dictation uses; the listeners react to it via realtime.
-//
-// MODULE SCOPE, because both microphones need it. It lived inside makeRecorder, so makeListener's
-// call to it threw a ReferenceError — which left the always-on button stuck on, since the throw
-// happened before the state reset. A bare identifier is assumed global, so nothing catches this at
-// build time.
 function muteOthers(on) {
   // The phone HOLDS the mute rather than setting the flag: every mic is deaf while ANY source holds
   // one, so a phone finishing cannot wake the room while the Mac is still dictating (/api/voice-mute).
@@ -590,9 +584,10 @@ const STALL_LABEL = 'Hub reconnecting… keep talking';
 // PRESS TO START, PRESS TO SEND, and nothing else ends a recording or decides whether it is sent. DO
 // NOT ADD A VAD HERE: one ends a recording at a pause and discards a clip it judges silent without a
 // word, and on the user's phone it judges whole spoken commands silent — the button records, throws the
-// words away and shows nothing. A pressed button has already said the user is talking; the always-on
-// listener (makeListener) is where a machine decides.
-export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, quick, dryWhen, onTranscript, session }) {
+// words away and shows nothing. A pressed button has already said the user is talking.
+// speak=true is the navbar's speaker button: the hub records it (`speak=1`) and this device reads the
+// command's replies aloud (speakback.js).
+export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, quick, speak, dryWhen, onTranscript, session }) {
   // Every path through a recording ends in 'idle', so the state is what holds a reload off: anything
   // else — arming, capturing, the clip on its way up — is a recording a reload would destroy.
   let holding = false;
@@ -891,7 +886,7 @@ export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, q
     // A recording a failure ended (broke) was stopped by the phone, not by him: it may be only the start
     // of what he said, so every delivery of it says so (cutOffNote, and the hub's timing.cut_off).
     const cutOff = brokeWhy ? { why: brokeWhy, secs: +dur.toFixed(1) } : null;
-    await sendVoice({ blob, dry, quick: !!quick, dur, ...(cutOff ? { cutOff } : {}), ...(dry && session ? { session } : {}), ...(parts.length ? { streams: parts.map((p) => (typeof p === 'string' ? p : p.id)) } : {}),
+    await sendVoice({ blob, dry, quick: !!quick, ...(speak && !dry ? { speak: true } : {}), dur, ...(cutOff ? { cutOff } : {}), ...(dry && session ? { session } : {}), ...(parts.length ? { streams: parts.map((p) => (typeof p === 'string' ? p : p.id)) } : {}),
                       ...(prefixParts.length ? { prefixParts } : {}) }, { onStatus, onTranscript });
   }
   const self = {
@@ -919,150 +914,6 @@ export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, q
     },
     start, stop };
   return self;
-}
-
-// ---- always-on listening, on the phone -----------------------------------
-// THE OTHER SHAPE OF MICROPHONE. The FAB above is press/press: it records exactly what the user chose to
-// record and ends when the user says so, with nothing deciding on the user's behalf. This is what the Mac and the
-// ESP already do — the mic stays open, each utterance is cut at the silence after it and sent on its
-// own, and it keeps going until the user turns it off.
-//
-// THE RECORDER RUNS THE WHOLE TIME, and utterances are cut out of it rather than started by speech.
-// Starting a MediaRecorder when the VAD first hears something loses the onset of the word that
-// triggered it — the failure the Mac spent a long time on — so instead a segment is already running
-// before the user speaks, ends at the silence, and the next one starts in the same tick. The silence
-// carried at the front of a clip costs nothing; a missing first syllable costs the command.
-//
-// Silence alone is never uploaded: a segment that never crossed the threshold is dropped, because
-// Whisper does not return an empty string for silence, it invents a plausible sentence.
-const LISTENER_SOURCE = 'phone';   // its name among the listeners; see docs/LISTENERS.md
-export function makeListener({ onStatus = () => {}, onState = () => {} } = {}) {
-  const HANG_MS = phoneHangMs;          // phone_silence_s
-  const IDLE_CYCLE_MS = 30000;          // recycle an unspoken segment rather than buffer forever
-  let on = false, actx = null, vadT = null, rec = null, chunks = [], mime = '';
-  let claimed = false;                // holds one of the page's mic claims while engaged
-  let heard = false, segStart = 0, stream = null, spokeAt = 0;
-
-  // MediaRecorder delivers its final chunk to ondataavailable AFTER stop() resolves, so a segment can
-  // only be assembled in onstop. Each segment therefore carries its own decision — send or discard —
-  // rather than the caller trying to read `chunks` at the moment it asks for the cut.
-  //
-  // AND EACH RECORDER FILLS ITS OWN ARRAY. That late final chunk is most of the segment (there is no
-  // timeslice, so it is usually all of it), and it arrives after the next segment has started. Pushed
-  // into a shared `chunks`, it landed in the NEXT clip: one upload came up holding 48% of its segment
-  // and the next 258%, the second being two recordings glued together.
-  function cut(send) {
-    if (!rec || rec.state === 'inactive') return;
-    const take = send && heard;
-    const dur = (performance.now() - segStart) / 1000;
-    const bucket = chunks, type = mime || 'audio/webm';
-    const from = spokeAt ? new Date(spokeAt).toISOString() : null;
-    const to = new Date().toISOString();
-    rec.onstop = () => {
-      const blob = new Blob(bucket, { type });
-      if (take && blob.size) {
-        // The button follows the CLIP, not a timer: 'busy' while it is going up and being
-        // transcribed, then back to listening the moment that settles. Anything else would be the
-        // button claiming a state it does not know.
-        const relay = (t, kind) => {
-          onStatus(t, kind);
-          if (kind === 'busy') onState('sending');
-          else if (on) onState('listening');
-        };
-        onState('sending');
-        sendVoice({ blob, dry: false, quick: true, dur, source: LISTENER_SOURCE,
-                    ...(from ? { capture_start: from, capture_end: to } : {}) }, { onStatus: relay });
-      }
-    };
-    try { rec.stop(); } catch (_) {}
-    rec = null;
-  }
-
-  function startSegment() {
-    if (!stream) return;
-    const own = [];
-    chunks = own; heard = false; spokeAt = 0; segStart = performance.now();
-    try {
-      rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: VOICE_BPS });
-    } catch (_) { rec = null; return; }
-    rec.ondataavailable = (e) => { if (e.data && e.data.size) own.push(e.data); };
-    try { rec.start(); } catch (_) {}
-  }
-
-  async function engage() {
-    if (on) return;
-    on = true; onState('listening'); onStatus('Listening…', 'rec');
-    let s;
-    try { s = await claimMic(); }
-    catch (_) { on = false; onState('idle'); onStatus('Mic permission denied', 'err'); return; }
-    if (!on) { unclaimMic(); return; }    // turned off while the mic was opening
-    claimed = true; stream = s;
-    mime = pickListenMime();
-    // IT DOES NOT MUTE ANYTHING. The Mac and the ESP already listen at the same time and the worker
-    // collapses whichever of them heard the same utterance, so a third always-on mic is a peer under
-    // that same rule rather than something the others have to stand down for. The deliberate button
-    // still mutes, because a hard-routed command is not a listener.
-    startSegment();
-    try {
-      actx = new (window.AudioContext || window.webkitAudioContext)();
-      if (actx.resume) actx.resume();
-      const an = actx.createAnalyser(); an.fftSize = 1024;
-      actx.createMediaStreamSource(stream).connect(an);
-      const buf = new Uint8Array(an.fftSize);
-      let floor = Infinity, silence = 0;
-      vadT = setInterval(() => {
-        if (!on) return;
-        an.getByteTimeDomainData(buf);
-        let acc = 0; for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; acc += d * d; }
-        const rms = Math.sqrt(acc / buf.length), now = performance.now();
-        if (rms < floor) floor = rms;     // quietest frame so far — the gaps between words sit near it
-        const thr = Math.max(floor * 2.5, 0.02);
-        // The window is the UTTERANCE, not the segment. A segment starts before the user speaks (that is how
-        // the onset is kept), so its own start would overlap the previous one and collapse two real
-        // commands into one.
-        if (rms >= thr) { if (!heard) { spokeAt = Date.now(); onState('hearing'); } heard = true; silence = 0; onStatus('Hearing you…', 'rec'); return; }
-        if (heard) {
-          if (!silence) silence = now;
-          else if (now - silence >= HANG_MS) {       // utterance over → send it, keep listening
-            silence = 0;
-            cut(true); startSegment();
-            onState('listening'); onStatus('Listening…', 'rec');
-          }
-          return;
-        }
-        // Nothing said for a while: recycle the segment so an idle hour is not one enormous blob.
-        if (now - segStart > IDLE_CYCLE_MS) { cut(false); startSegment(); }
-      }, 60);
-    } catch (_) { /* no Web Audio: the mode cannot segment, so it stays a plain open mic */ }
-  }
-
-  // The state reset is in a `finally` on purpose. Anything in the teardown throwing used to leave the
-  // button lit with the mode already off — a control that will not turn off is worse than one that
-  // fails loudly, because there is nothing left to press.
-  function disengage(send = true) {
-    if (!on) return;
-    on = false;
-    try {
-      if (vadT) { clearInterval(vadT); vadT = null; }
-      if (actx) { try { actx.close(); } catch (_) {} actx = null; }
-      cut(send);                          // whatever the user was mid-way through still counts
-      stream = null;
-      if (claimed) { claimed = false; unclaimMic(); }   // this mode was holding it; let it close
-    } finally {
-      onState('idle'); onStatus('', 'clear');
-    }
-  }
-  // A capture the hub found damaged is replaced under every recorder at once (captureDamaged). This
-  // mode holds its stream for as long as it is on, so it re-engages onto the new one — dropping the
-  // segment in progress, which was recorded on the damaged capture.
-  document.addEventListener('hub:micreset', () => { if (on) { disengage(false); engage(); } });
-
-  return { engage, disengage, toggle() { on ? disengage() : engage(); }, get on() { return on; } };
-}
-function pickListenMime() {
-  for (const m of ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'])
-    if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
-  return '';
 }
 
 // ---- bottom activity bar -------------------------------------------------
@@ -1272,6 +1123,7 @@ async function uploadVoice(item, onStatus, owner) {
   const qp = new URLSearchParams();
   if (item.dry) qp.set('dry', '1');
   if (item.quick) qp.set('quick', '1');
+  if (item.speak) qp.set('speak', '1');
   qp.set('client_now', item.client_now);               // this device's own wall clock, wherever it is
   qp.set('client_msg_id', item.id);
   if (item.dur > 0) qp.set('dur', item.dur.toFixed(1));
@@ -1332,6 +1184,7 @@ async function uploadVoice(item, onStatus, owner) {
   else if (item.dry) { if (!j.capture) captureResetAt = 0; owner.onTranscript(cutOffNote(item) + j.transcript); onStatus('', 'clear'); }   // compose mode: into the text box
   else {                                                                     // show what was heard, then stream the run
     if (!j.capture) captureResetAt = 0;
+    if (item.speak) rememberSpoken(j.id);                                     // its replies are read aloud here
     if (_card && j.id) _card.request({ id: j.id, text: j.transcript, status: 'pending' });   // the spoken command as its own live user bubble
     pushPending({ state: 'prompt', text: j.transcript, id: j.id });          // and in every other view of the thread
     onStatus(j.transcript, 'prompt'); onStatus('Thinking…', 'busy');
@@ -1359,7 +1212,6 @@ function captureDamaged(item, j) {
   if (escalate) { reloadForCapture = true; return; }
   captureResetAt = Date.now();
   releaseMic();
-  document.dispatchEvent(new CustomEvent('hub:micreset'));
 }
 // Everything the page can say about the capture, taken BEFORE it is released: which device, at what
 // rate, and what else was plugged in. This is how the cause gets found the next time it happens.

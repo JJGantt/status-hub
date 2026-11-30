@@ -68,7 +68,6 @@ export async function open() {
         '<input class="settings-num" type="number" step="1" min="0" max="30" inputmode="numeric" id="set-veto-kts" value="' + vetoKts + '"></label>' +
 
       '<div class="settings-sec">Trailing silence (seconds)</div>' +
-      row('Phone', 'phone_silence_s', sil('phone_silence_s', 3)) +
       row('Watch', 'watch_silence_s', sil('watch_silence_s', 3)) +
       row('ESP (Hey&nbsp;Rhasspy)', 'esp_silence_s', sil('esp_silence_s', 3)) +
       row('Mac', 'mac_silence_s', sil('mac_silence_s', 3)) +

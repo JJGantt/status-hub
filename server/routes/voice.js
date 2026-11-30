@@ -620,6 +620,9 @@ module.exports = function (ctx) {
         // `route=fast`: the watch's Hub Fast complication. The worker runs it in fast mode on the
         // Console key (voice-pipeline docs/ROUTING.md § The fast route); anything else is the standard route.
         ...(String(req.query.route || '') === 'fast' ? { route: 'fast' } : {}),
+        // `speak=1`: sent through a speaker button (the phone's navbar, the watch's Hub Speak complication).
+        // The device reads this command's replies aloud itself; the flag is the record (§ Spoken commands).
+        ...(String(req.query.speak || '') === '1' ? { speak: true } : {}),
         ...(alt ? { alt_transcript: alt } : {}),
         ...(untranscribed ? { status: 'untranscribed' } : {}),
         always_on: GATED_SOURCES.has(source),

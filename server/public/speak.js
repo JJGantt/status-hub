@@ -5,6 +5,8 @@
 // The AudioContext is built inside the tap, which is what iOS asks before a page may make sound, and
 // `alarmAudio` claims the native `.playback` session for the duration so the mute switch does not
 // silence it (`StatusHubApp.swift`; a no-op in a plain browser).
+import { reportPageError } from './shared.js';
+
 let ctx = null;
 let run = 0;            // each play counts up, so a stopped one's late chunks are dropped
 let sources = [];
@@ -12,6 +14,17 @@ let onEnd = null;
 
 function nativeAudio(on) {
   try { window.webkit.messageHandlers.alarmAudio.postMessage(on); } catch (_) {}
+}
+
+// Builds (or wakes) the context from inside a tap, for a reply that will be spoken later with no tap
+// of its own to start it: the navbar's speaker button (speakback.js).
+export function primeAudio() {
+  try {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // Unlocked by this gesture, then let go again until a reply plays: a context left running holds the
+    // audio session under the recording the same tap is starting.
+    if (ctx.state !== 'running') ctx.resume().then(() => { if (!speaking()) ctx.suspend().catch(() => {}); }).catch(() => {});
+  } catch (_) {}
 }
 
 export function speaking() { return sources.length > 0 || onEnd !== null; }
@@ -100,6 +113,7 @@ export async function speak(text, done) {
     timing.push({ total_audio_s: Math.round(at * 10) / 10 });
   } catch (e) {
     timing.push({ error: String(e.message || e) });
+    reportPageError('reply read aloud failed: ' + String(e.message || e), e && e.stack);
     if (me === run) stopSpeaking();
   }
   console.log('[tts]', JSON.stringify(timing));

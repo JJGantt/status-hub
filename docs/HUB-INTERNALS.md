@@ -272,8 +272,7 @@ NOT a scaled wall — see CLAUDE.md, "The phone's home page is not a wall".
 
 ### The microphone is open only while something records
 
-A recorder claims the one `getUserMedia` stream when a recording starts — a tap, or the always-on
-listener being engaged — and lets go when it ends; the device closes when nothing holds it
+A recorder claims the one `getUserMedia` stream when a recording starts (a tap) and lets go when it ends; the device closes when nothing holds it
 (`claimMic`/`unclaimMic`). Keeping it warm while the page is up is the obvious way to make a tap
 instant (iOS takes up to two seconds to hand over a capture device, about 2s measured on an iPhone),
 and it breaks every sound the page plays: an open capture holds the audio session in
@@ -322,8 +321,7 @@ bytes in it always goes up; the hub's transcript is the only judge of whether it
 empty one comes back as the "Didn't catch that" status rather than as silence. **Do not add a VAD to
 this path.** A VAD here ends a recording at a pause and discards any clip it judges silent without a
 word, and on iOS it judges whole spoken commands silent — so the press records, throws the words
-away and shows nothing. The one place a machine decides where speech ends is the always-on listener
-(`makeListener`).
+away and shows nothing. The phone has no microphone where a machine decides where speech ends.
 
 The cost is that an accidental press on a silent room uploads silence, and Whisper can answer that
 with an invented phrase ("Thank you." is the usual one). That is accepted: a press is a deliberate act,
@@ -1822,7 +1820,7 @@ callers; only the HTTP response is filtered.
 | `voice_speak_replies` | Read the reply aloud. |
 | `voiceid_threshold` / `voiceprint` | Wake-free speaker-ID — the owner-match bar and the exemplar bank. |
 | `wakefree_pause_s` | ESP only, and only until its voiceprint loads. Wake-free endpoints on the owner's verified presence, with a pause tolerance that scales with utterance length — neither mic consults this. |
-| `phone_silence_s` / `watch_silence_s` / `mac_silence_s` / `esp_silence_s` | Trailing-silence cutoff, per capture source. All default to 3 when unset. |
+| `watch_silence_s` / `mac_silence_s` / `esp_silence_s` | Trailing-silence cutoff, per capture source. All default to 3 when unset. |
 | `watch_end_check` / `watch_end_first_s` / `watch_end_every_s` / `watch_end_quiet_s` | The hub's check on a streamed watch command the TV is holding open (`lib/liveend.js`, WATCH.md § The hub ends a command the TV holds open): `0` turns it off; first check at 10s of audio, then every 5s, ending it after 4s with no transcribed word or when Sonnet judges the command over. |
 | `watch_speech_mode` / `watch_speech_min` / `watch_speech_ratio` / `watch_voice_min` | What the watch counts as speech. `fixed` (default): 2.5x the room's floor and at least `watch_speech_min` (0.02 unset), which in a quiet room is the whole line. `room`: `watch_speech_ratio` (8 unset) times the floor, no fixed number. `voice`: Apple's on-device sound classifier, a window scored `speech` at least `watch_voice_min` (0.5 unset); no level line. Settings → Watch: speech line. |
 | `watch_quick_s` | The watch's Hub Quick complication: seconds from the microphone opening after which the command sends whatever it has (5 unset). Settings → Watch: quick command. |
@@ -2062,6 +2060,36 @@ Kokoro on the Pi does not work for this, because it renders SLOWER than real tim
 hides the wait while the generator stays ahead of playback. Measured with `kokoro-onnx` 0.5 in
 `~/voice/pi/.venv-kokoro`: the full model renders at 0.8-0.9x real time after an 11 s load, the int8
 model at 0.3-0.4x, and the process peaks at 740 MB.
+
+## Spoken commands
+
+A command sent through a speaker button has its replies read aloud **on the device that sent it**, in
+the voice above, and nothing else changes about it. The buttons: the phone home page's navbar speaker
+(left of the microphone; docs/VOICE-ON-THE-PHONE.md) and the watch's **Hub Speak** complication
+(`statushub://record?speak=1`; docs/WATCH.md § Hub Speak).
+
+Which replies: the orchestrator's own answer to that command (its `request_id`), and, when the command
+started a session, that session's first answer relayed back into the thread (its `reply_to`). After
+those the thread is back to normal; a later command is spoken only if it too went through a speaker
+button. The path, end to end:
+
+- The device uploads with `speak=1`; `/api/voice-command` stores `voice_requests.speak` (the record,
+  read by nothing that decides anything) and answers the request id, which the DEVICE remembers:
+  `localStorage` on the phone (`speakback.js`), `UserDefaults` on the watch (`SpokenCommands`), for three
+  hours, so a session that answers twenty minutes later after a reload or relaunch is still recognised.
+- A session dispatched during that command (data-layer `startSession`, `relay`) carries the command's id
+  in its `desk_commands` payload as `request`, read from the worker's `DATA_REQ_FILE`
+  (`currentVoiceRequest`).
+- The machine running the session relays its first reply (voice-pipeline `orchestrator/src/relay.js`)
+  with `reply_to` set to that id.
+- Each device reads aloud every assistant row whose `request_id` or `reply_to` it remembers, once per row
+  (the spoken ids are kept beside them), queued when one is already playing. A row that landed while the
+  device was asleep is read when it next catches up: the phone on the thread's resync, the watch on its
+  thread load. Every one read is logged (`speak-auto`), and a failed TTS fetch is reported as a page error
+  (phone) or a client error (watch).
+
+Only the device that sent it speaks, because only it remembers the id: no device id is involved, and a
+second device reading the same thread stays silent.
 
 ## Claude usage bars
 

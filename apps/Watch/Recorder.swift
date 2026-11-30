@@ -37,6 +37,8 @@ final class Recorder {
         var about: String? = Hub.about
         /// Started from the Hub Fast complication: the hub sends it to the worker's fast route.
         var fast = false
+        /// Started from the Hub Speak complication: its replies are read aloud (`SpokenCommands`).
+        var speak = false
     }
 
     enum Failure: Error {

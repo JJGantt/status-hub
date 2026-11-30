@@ -14,7 +14,10 @@ final class Chat: ObservableObject {
         case message(String)
     }
 
-    @Published private(set) var thread: [Message] = []
+    @Published private(set) var thread: [Message] = [] {
+        // Every way a row arrives (a frame, an answer, a load after the app was away) ends here.
+        didSet { SpokenCommands.shared.consider(thread) }
+    }
     /// What home draws: the last `window` rows, after any unread answer older than them (`held`). The
     /// hub sends forty rows; laying all of them out is what made swiping onto the page lag, and a wrist
     /// rarely reads past the last few exchanges.
@@ -139,6 +142,9 @@ final class Chat: ObservableObject {
     private(set) var requestedFast = false
     /// The recording under way was started for the fast route; its clip says so when it stops.
     private var recordingFast = false
+    /// The launcher was the Hub Speak complication: the command's replies are read aloud.
+    private(set) var requestedSpeak = false
+    private var recordingSpeak = false
     static let requestWindow: TimeInterval = 20
 
     private let capture = Capture.shared
@@ -185,10 +191,11 @@ final class Chat: ObservableObject {
         PhoneLink.shared.onToken = { [weak self] in self?.tokenArrived() }
     }
 
-    func requestRecording(_ flow: Capture.Flow = .standard, fast: Bool = false) {
+    func requestRecording(_ flow: Capture.Flow = .standard, fast: Bool = false, speak: Bool = false) {
         requestedAt = Date()
         requestedFlow = flow
         requestedFast = fast
+        requestedSpeak = speak
         recordRequested = true
     }
 
@@ -305,14 +312,15 @@ final class Chat: ObservableObject {
     }
     #endif
 
-    func startRecording(flow: Capture.Flow = .standard, fast: Bool = false) {
+    func startRecording(flow: Capture.Flow = .standard, fast: Bool = false, speak: Bool = false) {
         guard capture.free else {
             Hub.fail("record-refused", ["view": "chat", "owner": String(describing: capture.owner)])
             return
         }
-        Hub.log("record-start", ["view": "chat", "running": commands.count, "flow": flow.rawValue, "fast": fast])
+        Hub.log("record-start", ["view": "chat", "running": commands.count, "flow": flow.rawValue, "fast": fast, "speak": speak])
         failure = nil
         recordingFast = fast
+        recordingSpeak = speak
         // A command ends itself at the silence after the user speaks, or at the next press. A session's follow-up records the same way (Sessions.startRecording).
         capture.start(for: .hub, flow: flow, onSilence: { [weak self] in self?.stopRecording() }) { [weak self] error in
             self?.failure = (error as? Recorder.Failure) == .denied ? .micDenied : .message(error.localizedDescription)
@@ -335,6 +343,7 @@ final class Chat: ObservableObject {
         Hub.log("record-start", ["view": "rewind", "running": commands.count])
         failure = nil
         recordingFast = false
+        recordingSpeak = false
         instructing = grab
         capture.start(for: .hub, flow: .locked) { [weak self] error in
             self?.instructing = nil
@@ -347,7 +356,9 @@ final class Chat: ObservableObject {
     func stopRecording() {
         guard capture.owner == .hub, var finished = capture.stop() else { return }
         finished.fast = recordingFast
+        finished.speak = recordingSpeak
         recordingFast = false
+        recordingSpeak = false
         WKInterfaceDevice.current().play(.stop)
         Hub.log("record-stop", ["view": "chat", "seconds": finished.duration, "heard": finished.heard, "peak": finished.peak,
                                    "chirped": finished.chirped.map { $0 as Any } ?? NSNull()])
@@ -597,6 +608,7 @@ final class Chat: ObservableObject {
                     }
                     requestId = id
                     mine[id] = msgId
+                    if clip.speak { SpokenCommands.shared.remember(id) }
                     update(msgId) { $0.requestId = id; $0.words = heard.transcript; $0.fallback = fallback }
                 }
                 let outcome = fallback ? try await Hub.fallbackOutcome(requestId!) : try await Hub.outcome(requestId!)

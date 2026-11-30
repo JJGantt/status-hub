@@ -617,7 +617,7 @@ private struct RecordWhenAsked: ViewModifier {
             return
         }
         Capture.trigger = "launcher"
-        chat.startRecording(flow: chat.requestedFlow, fast: chat.requestedFast)
+        chat.startRecording(flow: chat.requestedFlow, fast: chat.requestedFast, speak: chat.requestedSpeak)
     }
 }
 

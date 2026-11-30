@@ -75,6 +75,8 @@ struct Message: Decodable, Identifiable, Equatable {
     let request_id: String?
     /// Set on a session's reply relayed into the thread (voice-pipeline orchestrator/src/relay.js).
     let session_id: String?
+    /// On that relayed reply: the command that started the session (`SpokenCommands`).
+    var reply_to: String? = nil
     /// A reply the user asked to know something from, flagged by the model (voice-pipeline docs/ROUTING.md).
     var needs_read: Bool? = nil
     /// When some surface showed it; an answer flagged and not yet read is in the unread queue.
@@ -394,6 +396,8 @@ enum Hub {
         if let live = clip.live { query += "&live=\(live)" }
         // Recorded from the Hub Fast complication: the worker runs it in fast mode on the Console key.
         if clip.fast { query += "&route=fast" }
+        // Recorded from the Hub Speak complication: its replies are read aloud here (`SpokenCommands`).
+        if clip.speak { query += "&speak=1" }
         if clip.locked {
             query += "&flow=locked"
             if !clip.quiet.isEmpty {

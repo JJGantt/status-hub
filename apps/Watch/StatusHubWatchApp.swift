@@ -252,7 +252,9 @@ struct RootView: View {
                 // `?flow=silence|locked|quick`: which complication it was. None is the standard flow.
                 let flow = query.first { $0.name == "flow" }?.value.flatMap(Capture.Flow.init) ?? .standard
                 // `?route=fast`: the Hub Fast complication, whose command takes the worker's fast route.
-                chat.requestRecording(flow, fast: query.contains { $0.name == "route" && $0.value == "fast" })
+                // `?speak=1`: the Hub Speak complication, whose command's replies are read aloud here.
+                chat.requestRecording(flow, fast: query.contains { $0.name == "route" && $0.value == "fast" },
+                                      speak: query.contains { $0.name == "speak" && $0.value == "1" })
             case "open":
                 // `?page=day|sessions`: a complication that only travels, as a page's control does.
                 if let p = query.first(where: { $0.name == "page" })?.value.flatMap({ WatchPage(rawValue: $0) }) {

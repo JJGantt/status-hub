@@ -51,6 +51,8 @@ final class Speaker: NSObject, ObservableObject {
     private var startedAt = Date()
     /// Paused part way: everything stays queued, and nothing starts the player until `unpause`.
     @Published private(set) var paused = false
+    /// Called each time a reply stops being spoken, however it ended (`SpokenCommands` reads the next).
+    var onFinished: (() -> Void)?
 
 
     private override init() {
@@ -150,7 +152,7 @@ final class Speaker: NSObject, ObservableObject {
                 if i == 0 { Task { await Hub.ttsTiming(["first_ms": ms(), "of": of]) } }
             } catch {
                 guard this == turn, speaking else { return }
-                Hub.log("speak-failed", ["chunk": i, "error": String(describing: error).prefix(120).description])
+                Hub.fail("speak-failed", ["chunk": i, "error": String(describing: error).prefix(120).description])
                 if buffers.isEmpty { finished("failed"); return }
                 break
             }
@@ -323,5 +325,6 @@ final class Speaker: NSObject, ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         Capture.shared.hush(false)
         StayAwake.shared.sessionReleased()   // a home command still waiting takes the audio back
+        onFinished?()
     }
 }

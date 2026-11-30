@@ -10,6 +10,7 @@ struct StatusHubWatchWidgets: WidgetBundle {
         RecordLockedComplication()
         RecordQuickComplication()
         RecordFastComplication()
+        RecordSpeakComplication()
         DayComplication()
         SessionsComplication()
         DoorComplication()
@@ -216,6 +217,22 @@ struct RecordFastComplication: Widget {
         }
         .configurationDisplayName("Hub Fast")
         .description("Hub Fast")
+        .supportedFamilies([.accessoryCircular, .accessoryCorner])
+    }
+}
+
+/// The standard press flow, but every reply to the command it records is read aloud on the watch: the
+/// orchestrator's, and the answer of a session the command starts (`SpokenCommands`; status-hub
+/// docs/HUB-INTERNALS.md § Spoken commands). Invisible, like the standard one.
+struct RecordSpeakComplication: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "RecordSpeakComplication", provider: Provider()) { entry in
+            RecordFace(entry: entry, name: "Speak")
+                .widgetURL(URL(string: "statushub://record?speak=1"))
+                .containerBackground(for: .widget) { Color.clear }
+        }
+        .configurationDisplayName("Hub Speak")
+        .description("Hub Speak")
         .supportedFamilies([.accessoryCircular, .accessoryCorner])
     }
 }

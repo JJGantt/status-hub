@@ -511,6 +511,11 @@ It also beats app.css's `body.tv.wallportrait` block on equal specificity, by lo
   `innerHTML` over the whole thread loses the browser's scroll memory, and restoring it by hand is how
   a dozen special cases (a "came back" flag, a settling window, a reading test) accumulated before.
   A view that wants a new way to move is adding a fourth rule; that is a decision for Jared, not a fix.
+  **A LIVE ROW GOES IN BY ITS `created_at`, NEVER AT THE END** (`public/threadorder.js`, the watch's
+  `ThreadOrder.swift`): a command's words and its reply reach a page by separate paths in no promised
+  order, so appending on arrival draws a reply above the command that asked for it. Both phone views (this
+  box and the chat sheet) check what they draw after every change, and a reply above its own command is
+  reported as a page error (`thread misordered: …`), once per command.
   **THE JUMP CHEVRON** is the one user-asked move on top of the three: while the newest message's top is
   still below the top of the box, a small chevron sits over the bottom of it, and a tap lands on that
   message the way opening does (following again). At or past that top there is no chevron, and it never

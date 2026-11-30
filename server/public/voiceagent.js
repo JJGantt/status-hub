@@ -6,7 +6,8 @@
 //      Listening / Transcribing / Thinking, then each tool call WITH its arguments as it runs.
 // Tool-call rows (role='tool') are surfaced ONLY in the activity bar, never in the conversation
 // thread. All skipped on the TV wall (no mic; it renders the conversation itself via tv.js).
-import { esc, md, localNowNaive, liveStream, KIOSK, holdReload, threadScroll } from './shared.js';
+import { esc, md, localNowNaive, liveStream, KIOSK, holdReload, threadScroll, reportPageError } from './shared.js';
+import { placeAt, checkOrder } from './threadorder.js';
 
 let phoneHangMs = 3000;   // the always-on listener's trailing silence (ms); overridden by the phone_silence_s setting
 // How long a FINISHED row — the reply, or an error — holds on the kiosk's activity bar before it hides.
@@ -1621,8 +1622,16 @@ function initCard() {
     const el = tmp.firstElementChild;
     el.dataset.key = 'm' + row.id;
     el._html = html;
-    if (existing) existing.replaceWith(el); else log.insertBefore(el, reqBox.parentNode === log ? reqBox : null);
+    el._ord = { at: row.created_at || '', role: row.role, rid: row.request_id || '' };
+    if (existing) existing.replaceWith(el);
+    else {
+      // By when it was written, not when it arrived (threadorder.js): a reply can reach the page before its command.
+      const msgs = [...log.children].filter((n) => n._ord);
+      const i = placeAt(msgs.map((n) => n._ord), el._ord);
+      log.insertBefore(el, i < msgs.length ? msgs[i] : (reqBox.parentNode === log ? reqBox : null));
+    }
     seen.set(row.id, el);
+    checkOrder('chat', [...log.children].filter((n) => n._ord).map((n) => n._ord), reportPageError);
     while (log.childElementCount > MAX_MSGS) {
       const o = log.firstElementChild;
       for (const [id, e] of seen) { if (e === o) { seen.delete(id); break; } }

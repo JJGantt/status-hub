@@ -5,7 +5,8 @@
 // It is the phone's analogue of tv-home.js. Where the wall gives a column to today's dial and a
 // column to the focused session's whole answer, this gives neither: a phone is read at arm's length
 // for a few seconds, so the day lies down and a session is a title with a line under it.
-import { esc, md, state, threadScroll, syncKeyed } from './shared.js';
+import { esc, md, state, threadScroll, syncKeyed, reportPageError } from './shared.js';
+import { placeAt, checkOrder } from './threadorder.js';
 import { mount } from './cards/dayline.js';
 import { mountStrip } from './cards/daystrip.js';
 import { mountMonth } from './cards/month.js';
@@ -266,6 +267,7 @@ function paintConv({ land = false } = {}) {
     '<div class="ph-convline work"><div class="ph-convt"><span class="ph-caret">\u258d</span>' +
     '<span class="ph-worktxt">' + esc(act ? act.text : '') + '</span></div></div>' });
   convScroll.change(() => syncKeyed(conv, items), { land });
+  checkOrder('home', older.concat(thread), reportPageError);
 }
 
 // The text is kept WHOLE — paragraphs, lists and all. It arrives as markdown and is rendered as
@@ -301,7 +303,8 @@ function takeRow(r) {
   // A live row that opens a new context (the 4 AM rollover, a reset) moves what was the current
   // context up into the scrolled-back part rather than dropping it.
   if (row.ctx && thread.length) { older = older.concat(thread); thread = []; }
-  if (row.text) thread.push(row);
+  // By when it was written, not when it arrived (threadorder.js): a reply can reach the page before its command.
+  if (row.text) thread.splice(placeAt(thread, row), 0, row);
 }
 
 // The stretch before the oldest row held, one page further back. Keeps the reader's place: whatever

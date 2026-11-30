@@ -14,6 +14,9 @@ const gmail = require('../lib/gmail');
 // A race nobody's phone reported within this long, with at least one path sent, is a failure: the
 // messages went out and the door did not open (or the shortcut never reported).
 const NO_ARRIVAL_MS = 90e3;
+// The approach unlock aims for the door to be open this many seconds before he reaches it, so it starts
+// a race this much earlier than the measured time a race takes (docs/DOOR.md § Lobby approach).
+const LEEWAY_S = 5;
 
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL, gated, pub, sb } = ctx;
@@ -179,7 +182,7 @@ module.exports = function (ctx) {
       const [ent, bl, live, sums, tun] = await Promise.all([setting('lobby_entrances'), blocks(), lobbyLive(), recentSummaries(), setting('lobby_tuning')]);
       const doors = Object.fromEntries(Object.entries(ent ? JSON.parse(ent) : {}).filter(([k]) => DOORS.includes(k)));
       // app_settings.lobby_tuning overrides EntranceApproach.Tuning key by key, so it is tuned without a build.
-      res.json({ live, lead_s: leadSeconds(sums), doors, blocks: bl, ...(tun ? { tuning: JSON.parse(tun) } : {}) });
+      res.json({ live, lead_s: leadSeconds(sums) + LEEWAY_S, doors, blocks: bl, ...(tun ? { tuning: JSON.parse(tun) } : {}) });
     } catch (e) { console.error('[lobby] reading the approach setup failed:', e); res.status(502).json({ error: 'unreachable' }); }
   });
 

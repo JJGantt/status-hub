@@ -183,7 +183,8 @@ geofence; tested in `apps/tests/main.swift`).
   whether it is live. Pins and blocks are placed on `/entrances.html`: pick a door and tap its spot;
   Block adds corners to a new block, corners drag, tapping a block's outline deletes it; Save stores both.
 - **Lead time** (`lib/lobby.js` `leadSeconds`): the median time from a race's start to its first
-  `opened` report over the last 10 races; 25 s until a race has reported.
+  `opened` report over the last 10 races (25 s until a race has reported), plus 5 s of leeway
+  (`LEEWAY_S` in `routes/lobby.js`) so the door is open about 5 s before he reaches it.
 - **The rule**: the walking distance to each door is a straight line, bent only round the blocks'
   corners; its closing speed is a straight-line fit over the last 8 s. A door fires when he is walking
   (a step counted in the last 20 s), closing at 0.4 to 2.5 m/s, within 80 m, and the time left is at most

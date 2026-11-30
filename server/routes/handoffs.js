@@ -79,13 +79,17 @@ module.exports = function ({ gated, pushAll, pushSessions, sb, sbInsert }) {
     wake(row.id);
     // A screen a session drives itself (driver 'session') is pushed too: he sees it is being worked and can
     // watch, though nothing is asked of him. Its note says what the session is doing there.
-    // A drive handed over in place (data-layer requestHandoff) is pushed again: it is now his to act on.
-    // That push is a second delivery of the same handoff, so it carries its own dedupe key.
+    // A drive handed over in place (data-layer requestHandoff) is pushed again: it is now his to act on. So is
+    // an ask reopened from the queue (data-layer handoffAgent takeFront/promote). Each is a second delivery
+    // of the same handoff, so it carries its own dedupe key; the plain key would hit the ledger's unique index.
     const handedOver = before && before.driver === 'session' && !row.driver;
+    const reopened = before && before.status === 'queued';
+    const key = handedOver ? `handoff-${row.id}-handover-${row.updated_at}`
+      : reopened ? `handoff-${row.id}-reopen-${row.updated_at}` : `handoff-${row.id}`;
     if (row.status === 'open' && (!before || before.status !== 'open' || handedOver)) {
       // Retried while the handoff is still open (lib/pushretry.js): the session is stalled until he acts.
       sessionName(row.session).then((name) => pushRetried(pushAll, `[handoff] push for ${row.id}:`, ['handoff', name || 'Handoff', row.note || row.target,
-        handedOver ? `handoff-${row.id}-handover-${row.updated_at}` : `handoff-${row.id}`, { payload: { handoff_id: row.id, ...(row.session ? { session_id: row.session } : {}) } }],
+        key, { payload: { handoff_id: row.id, ...(row.session ? { session_id: row.session } : {}) } }],
         { still: async () => (open.get(row.id) || {}).status === 'open' }))
         .catch((e) => console.error(`[handoff] push for ${row.id} failed: ${e.message || e}`));
     }
@@ -94,7 +98,7 @@ module.exports = function ({ gated, pushAll, pushSessions, sb, sbInsert }) {
 
   async function load() {
     try {
-      const rows = await sb(`handoffs?status=in.(new,open)&select=${COLS}`);
+      const rows = await sb(`handoffs?status=in.(new,queued,open)&select=${COLS}`);
       for (const r of rows || []) open.set(r.id, r);
     } catch (e) { console.error(`[handoff] could not load open handoffs: ${e.message || e}`); }
   }

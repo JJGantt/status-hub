@@ -782,14 +782,21 @@ server `lib/liveend.js`): at `watch_end_first_s` of audio (10 unset), then every
 unset; every 10s past a minute and every 30s past two), it transcribes the audio so far with word times and
 ends the recording when either
 
-- **`quiet`**: no word for `watch_end_quiet_s` (4 unset). The watch still hears speech and the transcriber
-  finds none, which is a TV playing under the user's voice. A lone trailing "Thank you." after a pause is
-  Whisper's invention over quiet audio and does not count as a word.
+- **`quiet`**: no word for `watch_end_quiet_s` (4 unset), at two checks running. The watch still hears
+  speech and the transcriber finds none, which is a TV playing under the user's voice. Two checks, because
+  a transcript of the audio so far can drop the last words before its cut and read a sentence still going
+  as a pause; the next check has them. Never before the first word, since a command can start after a long
+  breath.
 - **`model`**: Sonnet, shown the transcript as timed lines with each line's loudness against the opening,
   answers `done`: the user has finished and what follows is the TV or another person. Haiku is too timid
   for this: shown a 15s transcript of a command followed by plain poker commentary it answered `done` once
   in three tries, Sonnet three in three, in about 1.8s each. It runs on the subscription (`claude -p`,
   `lib/fastmodel.js`).
+
+A trailing "Thank you." (up to four of thank, thanks, you, for, watching, bye) is Whisper's invention over
+quiet audio, most often right at the cut straight after the last real word, and neither rule sees it: shown
+to the model, a quiet one reads as a different voice starting. Before it was dropped there, it made Sonnet end two
+real dictations in the replay below.
 
 Ending only stops the recording. The whole clip goes up as an ordinary command and the model answering it
 ignores whatever came after the command, as it always has, so a wrong call costs a recording that stopped
@@ -804,6 +811,11 @@ A watch told to send whose recording is still open 20s later is reported; an end
 (a build from before this) is only logged. Every check's duration feeds the latency tracker as
 `live-end:check`, and a failed check (the transcriber, the model) is reported and the next checkpoint runs.
 `watch_end_check` = `0` turns it off.
+
+Replayed on 28 kept watch commands from November, transcribing each checkpoint's audio so far exactly as
+the hub does (Groq), with Sonnet: the six recordings with a TV tail or nothing but TV ended at 10-35s
+(the 5:25 dimmer command at 25s of its 46); none of the twenty-odd long dictations, a 23-minute one among
+them, was ended by the model; and the quiet rule ended two dictations at thinking pauses of 22s and 45s.
 
 The quiet rule ends a recording at a wordless pause of `watch_end_quiet_s`, which is what the watch's own
 silence does in a quiet room at `watch_silence_s`. With the TV on that is a change: the TV's sound used to

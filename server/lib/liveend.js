@@ -4,11 +4,16 @@
 // minutes. While a command streams to the hub (/api/voice-live), the hub checks it: at `first` seconds of
 // audio, then every `every` seconds, it transcribes what has arrived and ends the recording when either
 //
-//   quiet  no word has been transcribed for `quiet` seconds. The watch still hears "speech", the
-//          transcriber finds none: a TV under the user's voice. A trailing "Thank you." alone after a pause
-//          is Whisper's invention over quiet audio and does not count as a word (FILLER).
+//   quiet  no word has been transcribed for `quiet` seconds, at two checks running. The watch still hears
+//          "speech", the transcriber finds none: a TV under the user's voice. Two, because a transcript of the
+//          audio SO FAR can drop the last words before its cut and read a sentence still going as a pause;
+//          the next check, with those words no longer at the edge, has them. Never before the first word: a
+//          command can start after a long breath.
 //   model  Sonnet, given the transcript with each line's loudness against the opening, says the
 //          user has finished and what follows is the TV or another person.
+//
+// A trailing "Thank you." is Whisper's invention over quiet audio, usually at the cut, and is dropped before
+// either rule sees it (FILLER): shown to the model, a quiet one reads as a new voice starting.
 //
 // Sonnet rather than Haiku: shown a 15s transcript of his command followed by plain poker commentary, Haiku
 // answered done once in three tries and Sonnet three in three, in about 1.8s each.
@@ -42,23 +47,22 @@ function nextCheckpoint(prev, s) {
   return prev + step;
 }
 
-// A trailing group of these words alone, after a pause, is what Whisper writes over quiet audio.
+// A trailing group of these words alone is what Whisper writes over quiet audio, most often right at the cut
+// of a transcript of the audio so far, straight after the last real word. Dropping it decides nothing about
+// what is sent (the whole clip still goes up); it only keeps a phantom voice out of the decision.
 const FILLER = new Set(['thank', 'thanks', 'you', 'for', 'watching', 'bye']);
-const FILLER_GAP_S = 2;
+const FILLER_MAX = 4;
 const norm = (w) => String(w || '').toLowerCase().replace(/[^a-z']/g, '');
 
 function withoutFiller(words) {
   let i = words.length;
   while (i > 0 && FILLER.has(norm(words[i - 1].word))) i--;
-  if (i === words.length || words.length - i > 4) return words;
-  const gap = i === 0 ? Infinity : words[i].start - words[i - 1].end;
-  return gap >= FILLER_GAP_S ? words.slice(0, i) : words;
+  return words.length - i > FILLER_MAX ? words : words.slice(0, i);
 }
 
-// Seconds since the last real word, at `heldS` seconds of audio. All of it when nothing was said.
+// Seconds since the last word, at `heldS` seconds of audio; null before the first word.
 function quietFor(words, heldS) {
-  const real = withoutFiller(words || []);
-  return real.length ? heldS - real[real.length - 1].end : heldS;
+  return words && words.length ? heldS - words[words.length - 1].end : null;
 }
 
 // The transcript as timed lines, each with its loudness against the opening. A line breaks at a pause, at
@@ -113,6 +117,7 @@ class EndCheck {
     this.busy = false;
     this.stopped = null;
     this.checks = 0;
+    this.quietBefore = false;   // the last check found the recording quiet
   }
 
   // Audio has arrived: `heldS` seconds so far, `audio()` the bytes so far.
@@ -133,10 +138,14 @@ class EndCheck {
   async run(heldS, audio) {
     const t = this.deps.now();
     this.checks++;
-    const words = await this.deps.words(audio);
+    const words = withoutFiller(await this.deps.words(audio));
     if (this.stopped) return;
     const quietS = quietFor(words, heldS);
-    if (quietS >= this.s.quiet) return this.end('quiet', heldS, quietS, t);
+    const quiet = quietS != null && quietS >= this.s.quiet;
+    const twice = quiet && this.quietBefore;
+    this.quietBefore = quiet;
+    if (twice) return this.end('quiet', heldS, quietS, t);
+    if (!words.length) { this.log(`[voice-live-end] ${this.id} no words yet at ${heldS.toFixed(1)}s`); return; }
     const dbOf = await this.deps.levels(audio);
     if (this.stopped) return;
     const answer = await this.deps.ask(PROMPT, `Transcript so far (${Math.round(heldS)}s recorded):\n${linesFor(words, dbOf)}`);
@@ -148,7 +157,7 @@ class EndCheck {
       return;
     }
     if (v === 'done' && !this.stopped) return this.end('model', heldS, quietS, t);
-    this.log(`[voice-live-end] ${this.id} continue at ${heldS.toFixed(1)}s (${words.length} words, ${quietS.toFixed(1)}s since the last, ${ms}ms)`);
+    this.log(`[voice-live-end] ${this.id} continue at ${heldS.toFixed(1)}s (${words.length} words, ${quietS.toFixed(1)}s since the last${quiet ? ', quiet once' : ''}, ${ms}ms)`);
   }
 
   end(why, heldS, quietS, t) {

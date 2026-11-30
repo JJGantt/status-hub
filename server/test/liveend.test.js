@@ -21,19 +21,20 @@ test('checkpoints: first, then every, thinning out on a long recording', () => {
   assert.deepEqual(seq, [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120, 150, 180, 210]);
 });
 
-test('quiet: seconds since the last word, all of it when nothing was said', () => {
+test('quiet: seconds since the last word, none before the first word', () => {
   assert.equal(quietFor([w('turn', 0.5, 0.8), w('off', 0.9, 1.2)], 10), 8.8);
-  assert.equal(quietFor([], 10), 10);
+  assert.equal(quietFor([], 10), null);
 });
 
-test('a lone trailing "Thank you." after a pause is not a word; one said in the flow of speech is', () => {
+test('a trailing "Thank you." is dropped, after a pause or straight after the last word', () => {
   const said = [w('lights', 1, 1.5), w('off', 1.6, 2)];
   assert.deepEqual(withoutFiller([...said, w('Thank', 7, 7.3), w('you.', 7.3, 7.6)]), said);
-  assert.equal(quietFor([...said, w('Thank', 7, 7.3), w('you.', 7.3, 7.6)], 10), 8);
-  const flowing = [...said, w('thank', 2.2, 2.4), w('you', 2.4, 2.6)];
-  assert.deepEqual(withoutFiller(flowing), flowing);
+  assert.deepEqual(withoutFiller([...said, w('Thank', 2.1, 2.3), w('you.', 12, 12.3)]), said);
+  // Inside the speech it is the user's.
+  const inside = [w('thank', 0.5, 0.7), w('you', 0.7, 0.9), ...said];
+  assert.deepEqual(withoutFiller(inside), inside);
   // Only filler, from the start: nothing was said.
-  assert.equal(quietFor([w('Thank', 5, 5.3), w('you.', 5.3, 5.6)], 10), 10);
+  assert.deepEqual(withoutFiller([w('Thank', 5, 5.3), w('you.', 5.3, 5.6)]), []);
 });
 
 test('lines break at a pause and at a jump in loudness, and carry loudness against the opening', () => {
@@ -72,13 +73,40 @@ test('no check before the first checkpoint', async () => {
   assert.equal(h.ended.length, 0);
 });
 
-test('quiet ends it without asking the model', async () => {
+const step = async (h, t) => { h.check.heard(t, () => Buffer.alloc(0)); for (let i = 0; i < 4; i++) await settle(); };
+
+test('quiet at two checks running ends it, without the model having to say so', async () => {
   const h = harness({ words: [w('dimmer', 0.5, 5)] });
-  h.check.heard(10, () => Buffer.alloc(0));
-  await settle(); await settle();
+  await step(h, 10);
+  assert.equal(h.ended.length, 0);
+  await step(h, 15);
   assert.equal(h.ended.length, 1);
   assert.equal(h.ended[0].why, 'quiet');
+});
+
+test('quiet once, then words the first transcript dropped at its cut: it carries on', async () => {
+  let n = 0;
+  const h = harness({ words: () => (n++ === 0 ? [w('so', 0.5, 5)] : [w('so', 0.5, 5), w('in', 8.8, 9), w('areas', 11.6, 14.5)]) });
+  await step(h, 10);
+  await step(h, 15);
+  await step(h, 20);
+  assert.equal(h.ended.length, 0);
+});
+
+test('nothing said yet is not quiet: a command can start after a long breath', async () => {
+  const h = harness({ words: [] });
+  await step(h, 10);
+  await step(h, 15);
+  await step(h, 20);
+  assert.equal(h.ended.length, 0);
   assert.equal(h.asked.length, 0);
+});
+
+test('a phantom "Thank you." at the cut is not shown to the model', async () => {
+  const h = harness({ words: [w('lists', 1, 27), w('Thank', 30, 30.3), w('you.', 30.3, 30.6)] });
+  await step(h, 30);
+  assert.equal(h.asked.length, 1);
+  assert.doesNotMatch(h.asked[0], /Thank/);
 });
 
 test('still talking: the model is asked, and its done ends it', async () => {
@@ -113,13 +141,11 @@ test('a stopped check (locked, or the recording ended) never ends anything', asy
 
 test('a check failing is reported and the next checkpoint still runs', async () => {
   let n = 0;
-  const h = harness({ words: () => { if (n++ === 0) throw new Error('groq 500'); return []; } });
-  h.check.heard(10, () => Buffer.alloc(0));
-  await settle(); await settle(); await settle();
+  const h = harness({ words: () => { if (n++ === 0) throw new Error('groq 500'); return [w('lights', 0.5, 14.5)]; }, answer: 'done' });
+  await step(h, 10);
   assert.equal(h.errors.length, 1);
   assert.match(h.errors[0], /groq 500/);
-  h.check.heard(15, () => Buffer.alloc(0));
-  await settle(); await settle();
+  await step(h, 15);
   assert.equal(h.ended.length, 1);
 });
 

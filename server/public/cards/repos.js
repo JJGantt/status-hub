@@ -645,7 +645,8 @@ function paintBody() {
 // resend of the same words carries the same id, so a lost answer cannot type them twice.
 // `at` is the session the words are FOR — a spoken follow-up still transcribing when the user leaves the
 // view goes to the session the user spoke it into, not to nothing.
-async function sendWords(text, at = cur) {
+// `how`: 'typed' from the box, 'dictated' from the card's mic; it rides to the command as `via`.
+async function sendWords(text, at = cur, how = 'typed') {
   const el = document.getElementById('repospane');
   text = String(text || '').trim();
   // Pictures alone are a message: "look at this" with nothing typed is the common case for a screenshot.
@@ -662,11 +663,13 @@ async function sendWords(text, at = cur) {
   try {
     const r = await fetch('/api/sessions/followup', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: at.id, text, attachments: pics, client_msg_id: at.msg.id }),
+      body: JSON.stringify({ id: at.id, text, attachments: pics, client_msg_id: at.msg.id,
+                             via: { how, device: /iPhone|iPad/.test(navigator.userAgent) ? 'phone' : 'desktop' } }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || String(r.status));
     at.msg = null;
+    at.boxDictated = false;
     if (cur === at) {
       const box = el.querySelector('.sv-text');
       if (box && box.value.trim() === text) box.value = '';
@@ -882,8 +885,10 @@ async function openSession(id) {
   });
   el.querySelector('.sv-back').addEventListener('click', showList);
   swipeBack(el.querySelector('.sv'), () => { if (cur === at) showList(); });
-  el.querySelector('.sv-send').addEventListener('click', () => sendWords(box.value));
-  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendWords(box.value); } });
+  // Words the mic held in the box while an earlier message went up are still dictation when the box is sent.
+  const fromBox = () => sendWords(box.value, cur, cur && cur.boxDictated ? 'dictated' : 'typed');
+  el.querySelector('.sv-send').addEventListener('click', fromBox);
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fromBox(); } });
   // Spoken words go straight in, as they do on the watch and as this pane's launcher sends a dictated
   // prompt: `dryWhen` has the hub transcribe without enqueueing a voice command, and the transcript
   // is sent as the follow-up. PRESS TO START, PRESS TO SEND, the same as every mic button (makeRecorder).
@@ -903,8 +908,8 @@ async function openSession(id) {
       const words = String(t || '').trim();
       if (!words) return;
       // Spoken while an earlier message is still going up: held in the box rather than dropped.
-      if (at.sending && cur === at) box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + words;
-      else sendWords(words, at);
+      if (at.sending && cur === at) { box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + words; at.boxDictated = true; }
+      else sendWords(words, at, 'dictated');
     },
   });
   bindMic(mic, at.rec);

@@ -1417,7 +1417,8 @@ function strandedOwner(item) {
       if (words === null) return;                      // not transcribed: the upload threw, and the clip stays
       if (item.session && words) {
         const r = await fetch('/api/sessions/followup', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: item.session, text: words, client_msg_id: item.id }) });
+          body: JSON.stringify({ id: item.session, text: words, client_msg_id: item.id,
+                                 via: { how: 'dictated', device: /iPhone|iPad/.test(navigator.userAgent) ? 'phone' : 'desktop' } }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw Object.assign(new Error(j.error || String(r.status)), { refused: true });
       }

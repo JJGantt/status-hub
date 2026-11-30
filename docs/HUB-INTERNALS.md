@@ -1227,8 +1227,10 @@ through the command instead.
 
 ### Following up on one session
 
-`POST /api/sessions/followup` (`{id, text, client_msg_id}`) hands words to one session's conversation,
-which is how the watch and the phone answer the session they are showing. Running, the words are typed in — the same
+`POST /api/sessions/followup` (`{id, text, client_msg_id, via}`) hands words to one session's conversation,
+which is how the watch and the phone answer the session they are showing. `via` (`{how: 'typed'|'dictated',
+device: 'phone'|'desktop'}`) is copied onto the command's payload, beside the orchestrator's own
+(data-layer `desk.ts` `Via`), so how a message was captured is read from the row, never inferred from its wording. Running, the words are typed in — the same
 `desk_commands` `follow_up` the voice tool writes. Parked, the session is
 resumed with the words as its prompt: `resume_session` takes one on every machine, and a Pi with no
 memory to spare hands it to the Mac, else to Fly. With the session's machine down, or silent for 20s,

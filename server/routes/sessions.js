@@ -347,7 +347,7 @@ module.exports = function (ctx) {
   // Fly). The words are for the SESSION, not the machine: the same as data-layer's followUp, and the two
   // have to agree. The phone's follow-up route and CI failures (routes/ci.js) both send through this.
   async function followUpSession(row, opts = {}, depth = 0) {
-    const { text = '', attachments = [], spoken = false, msgId = '', seenKey = '' } = opts;
+    const { text = '', attachments = [], spoken = false, msgId = '', seenKey = '', via = null } = opts;
     const reply = (status, body) => ({ status, body });
     const now = await conversationNow(row);
     if (now.opening) return reply(409, { error: 'that session is still opening' });
@@ -364,7 +364,9 @@ module.exports = function (ctx) {
     // The sender's own message id, which the host stamps on the prompt these words become
     // (sessionWatch.js `expectPrompt`), so the sender can replace its placeholder for them by id when they
     // come back as an event. It rides along wherever the words go.
-    const extra = { ...(prompt ? { prompt } : {}), ...(attachments.length ? { attachments } : {}), ...(msgId ? { msg: msgId } : {}) };
+    // How the words were captured (data-layer desk.ts `Via`), kept on the command so nobody later has to guess.
+    const extra = { ...(prompt ? { prompt } : {}), ...(attachments.length ? { attachments } : {}), ...(msgId ? { msg: msgId } : {}),
+                    ...(via && prompt ? { via } : {}) };
     const payload = { session: target.id, prompt, ...extra };
     // Every command written for these words is the one a resend with the same client_msg_id gets back, so
     // a resend while routing is still waiting on a machine does not send them twice.
@@ -553,7 +555,11 @@ module.exports = function (ctx) {
         const msgId = String((req.body || {}).client_msg_id || '').slice(0, 64);
         const seenKey = msgId ? 'followup:' + msgId : '';
         if (seenKey && seenMsgIds.has(seenKey)) return res.json({ id: seenMsgIds.get(seenKey), duplicate: true });
-        const r = await followUpSession(rowsFull[0], { text, attachments, spoken: (req.body || {}).spoken === true, msgId, seenKey });
+        const v = (req.body || {}).via || {};
+        const via = {};
+        for (const k of ['how', 'device', 'stream']) if (typeof v[k] === 'string' && v[k]) via[k] = v[k].slice(0, 64);
+        const r = await followUpSession(rowsFull[0], { text, attachments, spoken: (req.body || {}).spoken === true, msgId, seenKey,
+                                                      via: Object.keys(via).length ? via : null });
         return res.status(r.status).json(r.body);
       }
 

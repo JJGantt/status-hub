@@ -2022,7 +2022,8 @@ framed as ONE MEAL TO LOG, which is what the chat composer's camera is for.
 The upload runs inside the extension before it completes, not in a background session — handing a
 transfer to the app needs a shared container, i.e. App Groups, which this account cannot enable yet. It
 authenticates with the app's stored password via the shared keychain group, as the widgets do, so the
-app has to have been signed into once.
+app has to have been signed into once. A post that fails ("Not sent") is reported as `share-failed`
+through `Shared/ClientLog.swift`, compiled into the extension with its own outbox.
 
 ## 9c. `StatusHubWatch` — the watch app
 

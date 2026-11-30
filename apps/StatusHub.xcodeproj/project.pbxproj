@@ -87,6 +87,7 @@
 		B0A4730199CF2646C3BC2A37 /* Stretch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5757142AE4AD25B5E06EA231 /* Stretch.swift */; };
 		B63E8DE2508FDBEB38EC60C7 /* NutritionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7300D161B8F2C8E565CA4FAB /* NutritionView.swift */; };
 		BBE3B7EFBDC6DCAE302FC4BB /* DoorAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0253684380F784DE235D4F43 /* DoorAPI.swift */; };
+		BC74462EE656563EA64A3BE5 /* ClientLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99B568BCF8AE4F335EBA84B3 /* ClientLog.swift */; };
 		BDAA680227F803AD6297CE27 /* ThreadOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5BC025316A849C88D6F8017 /* ThreadOrder.swift */; };
 		C4250430822C333D041CEEA1 /* Hub.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD06B420AFC554D37540118C /* Hub.swift */; };
 		C692F0368E5A3BD1BA7E0679 /* WatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B899987639512DD905DCE /* WatchLink.swift */; };
@@ -720,6 +721,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A30AD3DC0321A172ECEB9CC5 /* Auth.swift in Sources */,
+				BC74462EE656563EA64A3BE5 /* ClientLog.swift in Sources */,
 				FA761FF62890172FD6F627CE /* ShareViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

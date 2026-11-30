@@ -25,6 +25,11 @@ final class ShareViewController: SLComposeServiceViewController {
                 try await Self.send(text: text, providers: providers)
                 extensionContext?.completeRequest(returningItems: nil)
             } catch {
+                // Reported (Shared/ClientLog.swift), held in the extension's own outbox until the hub has it.
+                // A hub 5xx is spelled "HTTP 5xx" so the hub, which reported its own, drops this one.
+                let status = (error as? Failure)?.status
+                ClientLog.fail("share-failed", ["images": providers.count, "has_text": !text.isEmpty,
+                    "error": (status.map { "HTTP \($0): " } ?? "") + ClientLog.describe(error)])
                 let alert = UIAlertController(title: "Not sent", message: error.localizedDescription, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
                     self?.extensionContext?.cancelRequest(withError: error)
@@ -36,7 +41,9 @@ final class ShareViewController: SLComposeServiceViewController {
 
     struct Failure: LocalizedError {
         let errorDescription: String?
-        init(_ s: String) { errorDescription = s }
+        /// The hub's HTTP status, when the failure is its answer.
+        let status: Int?
+        init(_ s: String, status: Int? = nil) { errorDescription = s; self.status = status }
     }
 
     static func send(text: String, providers: [NSItemProvider]) async throws {
@@ -95,7 +102,7 @@ final class ShareViewController: SLComposeServiceViewController {
         let code = (result.1 as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
             let j = try? JSONSerialization.jsonObject(with: result.0) as? [String: Any]
-            throw Failure((j?["error"] as? String) ?? "HTTP \(code)")
+            throw Failure((j?["error"] as? String) ?? "HTTP \(code)", status: code)
         }
     }
 }

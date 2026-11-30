@@ -156,6 +156,7 @@ targets:
     sources:
       - path: Share
       - path: Shared/Auth.swift
+      - path: Shared/ClientLog.swift   # "Not sent" is reported, from the extension's own outbox
     entitlements:
       path: StatusHubShare.entitlements
       properties:

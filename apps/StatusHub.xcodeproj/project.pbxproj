@@ -20,6 +20,7 @@
 		198833842B5B8E894A576616 /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D699B5FDC0F7476374CF07 /* Auth.swift */; };
 		1C569FFA9D76D921D56B85D8 /* RecordIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62C833499BAA9A4A1C9F660 /* RecordIntent.swift */; };
 		1E649E0468AC44DE55183537 /* GestureLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00882FF56FFCD793EF960A19 /* GestureLab.swift */; };
+		232778063FFF253F080D71B8 /* EntranceApproach.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0839588E48E90F728A63A80 /* EntranceApproach.swift */; };
 		24624D422AC74EC5D29C9441 /* HubToken.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE62C66DEC73AAEC556068CC /* HubToken.swift */; };
 		2865661A326AF6F9FE5F6E61 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AC135E9E04A98CDB11B57AB2 /* Assets.xcassets */; };
 		2AE6971801629766230C380C /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D699B5FDC0F7476374CF07 /* Auth.swift */; };
@@ -87,6 +88,7 @@
 		B0778EBC2C7F517F88E6662D /* HubVoiceIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630A58399AEBE9A0EB63449B /* HubVoiceIntent.swift */; };
 		B0A4730199CF2646C3BC2A37 /* Stretch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5757142AE4AD25B5E06EA231 /* Stretch.swift */; };
 		B63E8DE2508FDBEB38EC60C7 /* NutritionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7300D161B8F2C8E565CA4FAB /* NutritionView.swift */; };
+		B82288D419632DD76F807465 /* EntranceApproach.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0839588E48E90F728A63A80 /* EntranceApproach.swift */; };
 		BBE3B7EFBDC6DCAE302FC4BB /* DoorAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0253684380F784DE235D4F43 /* DoorAPI.swift */; };
 		BC74462EE656563EA64A3BE5 /* ClientLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99B568BCF8AE4F335EBA84B3 /* ClientLog.swift */; };
 		BDAA680227F803AD6297CE27 /* ThreadOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5BC025316A849C88D6F8017 /* ThreadOrder.swift */; };
@@ -262,6 +264,7 @@
 		C5147C0E6969FDCCAAD78C12 /* TracePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TracePolicy.swift; sourceTree = "<group>"; };
 		C5BC025316A849C88D6F8017 /* ThreadOrder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadOrder.swift; sourceTree = "<group>"; };
 		CAEDD165B40FC7BE05380CE2 /* BodyPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyPaths.swift; sourceTree = "<group>"; };
+		D0839588E48E90F728A63A80 /* EntranceApproach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntranceApproach.swift; sourceTree = "<group>"; };
 		D45C11A97894E271FE097B5B /* reminder.caf */ = {isa = PBXFileReference; path = reminder.caf; sourceTree = "<group>"; };
 		D6D77B6FDE8A4317F6D9AF76 /* StayAwake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StayAwake.swift; sourceTree = "<group>"; };
 		D87B899987639512DD905DCE /* WatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLink.swift; sourceTree = "<group>"; };
@@ -331,6 +334,7 @@
 				3A637F9A514F97A82C92CF99 /* Diagnostics.swift */,
 				3251682C199FAA956E5C87A4 /* ElevatorDetector.swift */,
 				AFEE3FF677694CD6E81410DE /* ElevatorUnlock.swift */,
+				D0839588E48E90F728A63A80 /* EntranceApproach.swift */,
 				DE5381BDCB65D60B40634510 /* HealthSync.swift */,
 				9B06CCE209351982D7145DFB /* HomeTrace.swift */,
 				12B2F6A89FA87D30EEC5ED56 /* Info-iOS.plist */,
@@ -751,6 +755,7 @@
 				3503CEA08F42A3E3B1E5F151 /* Diagnostics.swift in Sources */,
 				5C4FDFB95CAA6A48D814F684 /* ElevatorDetector.swift in Sources */,
 				569570CC6401CDD2E901C2A0 /* ElevatorUnlock.swift in Sources */,
+				232778063FFF253F080D71B8 /* EntranceApproach.swift in Sources */,
 				09ECD41B51EB9F304B7B6306 /* HealthSync.swift in Sources */,
 				E671BF0A56C35147F4F808F0 /* HomeTrace.swift in Sources */,
 				C917F517205EDE3DA975EE4A /* HubVoiceIntent.swift in Sources */,
@@ -777,6 +782,7 @@
 				41FC44213E7CD0C3FA3C12C6 /* Diagnostics.swift in Sources */,
 				E7F73336CAD33F9713A3C981 /* ElevatorDetector.swift in Sources */,
 				9E515CC9B4B7DE81D5FDE1E4 /* ElevatorUnlock.swift in Sources */,
+				B82288D419632DD76F807465 /* EntranceApproach.swift in Sources */,
 				905EEDBA7E6CAC2D5CCFF2F3 /* HealthSync.swift in Sources */,
 				677132CF8B69600035B4E046 /* HomeTrace.swift in Sources */,
 				70AEAF3F633ACDFC32C23FF6 /* LiveMic.swift in Sources */,

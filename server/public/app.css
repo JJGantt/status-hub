@@ -651,8 +651,8 @@ body.tv.phonewall .pane-repos.sv-open #repospane{flex:1 1 auto;min-height:0;disp
 .sv.incident{box-shadow:inset 0 0 0 2px #d9443a}
 .sv.incident .sv-bar{background:#1f0d0c}
 /* In the sessions pane an incident row needs no mark of its own: the Incidents tab already says what it
-   is. Its text is the summary of what broke, as the row's main line, given two lines. */
-.sessions .sess-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+   is. Its text is the summary of what broke, as the row's main line, given up to four lines. */
+.sessions .sess-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;
   font-size:14px;line-height:1.3;color:#e6ebf2}
 .sessions li.sess.unread .sess-sum{color:#fff}
 .sessions li.sess.asking .sess-sum{color:#ff5fa8}

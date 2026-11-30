@@ -696,7 +696,7 @@ conversation and a composer. Its list is two tabs, Sessions and Incidents: incid
 only under Incidents, whose tab carries the working sweep while any of them is mid-turn and the amber
 edge while one has an unread answer. An incident row there is nothing but the summary its agent
 recorded (`ops summary`, `desk_sessions.summary`; the hub ships it as that row's `say`, else the
-incident's title), in two lines, never the agent's last reply: no name and no red ground, since the
+incident's title), up to four lines, never the agent's last reply: no name and no red ground, since the
 tab already says what every row on it is. It does not start sessions.
 
 **A session row carries marks that answer different questions.** A PIN beside the name is a session the

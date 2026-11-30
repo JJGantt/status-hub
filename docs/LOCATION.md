@@ -32,7 +32,11 @@ moved when a command is spoken; this is the history.
   every wrist raise then returns to the app instead of the watch face. The watch's points are sparse
   on purpose; they cover the times it is out without the phone.
 - Every point is sent as soon as it lands. Points queue in `location-trail.json` in Application Support and come off it only once the hub
-  answers 200, so a dead network or a killed app loses nothing.
+  answers 200, so a dead network or a killed app loses nothing. A failed send is a `warn`
+  (`location-send-held`, counted; a plain line on the watch). A queue that keeps growing is an error,
+  `location-backlog`, checked where points are added and where a send fails, never on a timer: first at
+  50 points (a wake normally empties it), then each time it has doubled since the last report, reset
+  when it empties.
 - `POST /api/location/points` (routes/healthdata.js, behind the auth gate) upserts on `(device, at)`, so a batch
   resent after a lost reply changes nothing.
 

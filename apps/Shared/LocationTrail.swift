@@ -26,6 +26,11 @@ import UIKit
 ///
 /// Points wait in a file until the hub accepts them, so a dead network or a killed app loses nothing,
 /// and each is sent as soon as it lands: they are few now, and a wake's seconds are the only chance.
+///
+/// **A backlog that keeps growing is reported** (`checkBacklog`), where points are added and where a
+/// send fails, never on a timer. Each failed send is a `warn` (counted at the responder). Normally the
+/// queue empties within a wake, so the first `location-backlog` error is at BACKLOG_FIRST points and
+/// each later one when the queue has doubled since the last; the queue emptying again resets it.
 @MainActor
 final class LocationTrail: NSObject, CLLocationManagerDelegate {
     static let shared = LocationTrail()
@@ -36,6 +41,10 @@ final class LocationTrail: NSObject, CLLocationManagerDelegate {
     private static let device = "phone"
     #endif
     private static let maxPost = 2000
+    private static let backlogFirst = 50
+    /// The queue's size at the last backlog report, kept across launches like the queue itself.
+    private static let backlogKey = "location_backlog_reported"
+    private var lastSendError = ""
 
     /// Visits and significant changes. Its locations are the coarse `move` points.
     private let monitor = CLLocationManager()
@@ -122,6 +131,37 @@ final class LocationTrail: NSObject, CLLocationManagerDelegate {
         if let f = l.floor?.level { p["floor"] = f }
         pending.append(p)
         save()
+        checkBacklog()
+    }
+
+    /// Reports the queue once it has outgrown what one wake sends (see the type's comment).
+    private func checkBacklog() {
+        let reported = UserDefaults.standard.integer(forKey: Self.backlogKey)
+        guard pending.count >= max(Self.backlogFirst, reported * 2) else { return }
+        UserDefaults.standard.set(pending.count, forKey: Self.backlogKey)
+        let oldest = (pending.first?["at"] as? String).flatMap { Self.iso.date(from: $0) }
+        // The last send's failure goes in its own field, not `error`: a hub 5xx there would read as the hub's
+        // own reported failure and drop this line (server lib/clientfail.js), and the backlog is not that.
+        var fields: [String: Any] = ["queued": pending.count, "device": Self.device, "last_send": lastSendError.isEmpty ? "none failed" : lastSendError]
+        if let oldest { fields["oldest_h"] = Int(Date().timeIntervalSince(oldest) / 3600) }
+        Self.fail("location-backlog", fields)
+    }
+
+    private static func fail(_ event: String, _ fields: [String: Any]) {
+        #if WATCH_APP
+        Hub.fail(event, fields)
+        #else
+        ClientLog.fail(event, fields)
+        #endif
+    }
+
+    private static func warn(_ event: String, _ fields: [String: Any]) {
+        #if WATCH_APP
+        // The watch's outbox has no counted level; a send failure is a plain line there.
+        Hub.log(event, fields)
+        #else
+        ClientLog.warn(event, fields)
+        #endif
     }
 
     private func save() {
@@ -130,8 +170,12 @@ final class LocationTrail: NSObject, CLLocationManagerDelegate {
 
     private func send() {
         if sending { return }
-        guard !pending.isEmpty, let url = URL(string: Auth.host + "/api/location/points"),
-              let token = Self.token() else { return done() }
+        guard !pending.isEmpty, let url = URL(string: Auth.host + "/api/location/points") else { return done() }
+        guard let token = Self.token() else {
+            lastSendError = "no hub token"
+            checkBacklog()
+            return done()
+        }
         let chunk = Array(pending.prefix(Self.maxPost))
         guard let body = try? JSONSerialization.data(withJSONObject: ["device": Self.device, "points": chunk]) else { return done() }
         sending = true
@@ -142,14 +186,24 @@ final class LocationTrail: NSObject, CLLocationManagerDelegate {
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = body
         URLSession.shared.dataTask(with: r) { _, resp, err in
-            let ok = err == nil && (resp as? HTTPURLResponse)?.statusCode == 200
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let ok = err == nil && status == 200
+            let why = err.map { String(describing: $0).prefix(160).description } ?? "HTTP \(status)"
             Task { @MainActor in
                 self.sending = false
-                guard ok else { return self.done() }
+                guard ok else {
+                    self.lastSendError = why
+                    Self.warn("location-send-held", ["queued": self.pending.count, "error": why])
+                    self.checkBacklog()
+                    return self.done()
+                }
                 // Only what was sent comes off the front; points that arrived meanwhile stay queued.
                 self.pending.removeFirst(min(chunk.count, self.pending.count))
                 self.save()
-                if self.pending.isEmpty { self.done() } else { self.send() }
+                if self.pending.isEmpty {
+                    UserDefaults.standard.removeObject(forKey: Self.backlogKey)
+                    self.done()
+                } else { self.send() }
             }
         }.resume()
     }

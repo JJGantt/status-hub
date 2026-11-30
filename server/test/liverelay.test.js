@@ -101,3 +101,29 @@ test('a reconnecting extension replaces the old socket', () => {
   relay.dropAgent('mac', old);       // the old socket's close arriving late changes nothing
   assert.deepStrictEqual(relay.connected(), ['mac']);
 });
+
+test('a failure the extension reports ends the first-frame check, and a retry it is making is a warning', () => {
+  const pending = new Map(); let n = 0;
+  const timers = { setTimeout: (f) => { pending.set(++n, f); return n; }, clearTimeout: (k) => pending.delete(k) };
+  const relay = createRelay({ rows: () => ROWS, closeTab: () => {}, meta: () => {}, timers });
+  relay.addAgent('mac', sock());
+  const logged = [];
+  const [err, warn] = [console.error, console.warn];
+  console.error = (m) => logged.push(['error', m]); console.warn = (m) => logged.push(['warn', m]);
+  try {
+    const v = sock();
+    relay.addViewer('a', v);
+    assert.strictEqual(pending.size, 1, 'first-frame check armed');
+    relay.agentMessage('mac', JSON.stringify({ op: 'warn', target: '11', message: 'attach to tab 11: foreign frame; retrying' }), false);
+    assert.strictEqual(pending.size, 0, 'a retry the agent announced is not also a missing frame');
+    assert.deepStrictEqual(logged, [['warn', '[live] the mac\'s browser extension: attach to tab 11: foreign frame; retrying']]);
+    assert.strictEqual(json(v).at(-1).retrying, 'attach to tab 11: foreign frame; retrying');
+
+    const w = sock();
+    relay.addViewer('b', w);
+    relay.agentMessage('mac', JSON.stringify({ op: 'error', target: '12', message: 'attach to tab 12: nope' }), false);
+    assert.strictEqual(pending.size, 0, 'an error the agent sent is reported once, not again as a missing frame');
+    assert.deepStrictEqual(logged.at(-1), ['error', '[live] the mac\'s browser extension: attach to tab 12: nope']);
+    assert.strictEqual(json(w).at(-1).error, 'attach to tab 12: nope');
+  } finally { console.error = err; console.warn = warn; }
+});

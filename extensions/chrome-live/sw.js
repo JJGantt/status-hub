@@ -28,7 +28,17 @@ let backoff = 0;
 let refused = false;                // the hub turned the hello away: wrong token, so retrying cannot help
 const sentMeta = new Map();         // tab id -> 'title url' last sent, so a page retitling itself is one message
 let claimed = new Set();            // tab ids (strings) a session owns, per the hub
-const watching = new Map();         // tab id -> { w, h, lastAck }
+const watching = new Map();         // tab id -> { w, h, lastAck, retry }
+// An attach Chrome refuses because a frame in the page belongs to another extension: iCloud Passwords
+// draws its fill menu as an iframe of its own page while a login field is focused, and Chrome then
+// refuses chrome.debugger on the whole tab until the menu closes. It clears by itself, so the attach is
+// retried at these delays (seconds) while the tab is still watched; only when all of them fail is it an error.
+const FOREIGN_FRAME = /chrome-extension:\/\/ URL of different extension/i;
+const ATTACH_RETRY_S = [1, 2, 4, 8, 16, 30, 30, 30];
+const warn = (message, target) => {
+  console.warn('[hub-live]', message);
+  send({ op: 'warn', message: String(message).slice(0, 500), target: String(target) });
+};
 const queues = new Map();           // tab id -> the promise its last input settles
 
 const send = (m) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
@@ -84,16 +94,25 @@ async function handle(m) {
 
 const cmd = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
 
-async function watch(target) {
-  if (watching.has(target)) return;
+async function watch(target, attempt = 0) {
+  if (attempt === 0 && watching.has(target)) return;
   const tabId = Number(target);
-  const st = { w: 0, h: 0, lastAck: 0 };
+  const st = watching.get(target) || { w: 0, h: 0, lastAck: 0, retry: null };
+  st.retry = null;
   watching.set(target, st);
   try {
     await chrome.debugger.attach({ tabId }, '1.3');
   } catch (e) {
     // Still attached from before this worker restarted: carry on with that attachment.
-    if (!/already attached/i.test(e.message)) { watching.delete(target); return report(`attach to tab ${target}: ${e.message}`, target); }
+    if (!/already attached/i.test(e.message)) {
+      if (FOREIGN_FRAME.test(e.message) && attempt < ATTACH_RETRY_S.length) {
+        if (attempt === 0) warn(`attach to tab ${target}: ${e.message}; retrying while it is watched`, target);
+        st.retry = setTimeout(() => { if (watching.get(target) === st) watch(target, attempt + 1).catch((err) => report(err.message || err, target)); }, ATTACH_RETRY_S[attempt] * 1000);
+        return;
+      }
+      watching.delete(target);
+      return report(`attach to tab ${target}${attempt ? ` (after ${attempt} retries)` : ''}: ${e.message}`, target);
+    }
   }
   try {
     await cmd(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -112,7 +131,9 @@ async function watch(target) {
 }
 
 async function unwatch(target) {
-  if (!watching.delete(target)) return;
+  const st = watching.get(target);
+  if (!st || !watching.delete(target)) return;
+  if (st.retry) { clearTimeout(st.retry); return; }
   const tabId = Number(target);
   try { await cmd(tabId, 'Page.stopScreencast'); } catch (_) {}
   try { await cmd(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: false }); } catch (_) {}
@@ -164,7 +185,7 @@ async function input(target, ev) {
   const tabId = Number(target);
   if (ev.t === 'back') return chrome.tabs.goBack(tabId);
   if (ev.t === 'reload') return chrome.tabs.reload(tabId);
-  if (!st) return;
+  if (!st || st.retry) return;    // not attached yet: an attach retry is pending
   const x = Number(ev.x) * st.w, y = Number(ev.y) * st.h;
   if (ev.t === 'tap') {
     await cmd(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });

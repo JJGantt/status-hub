@@ -116,10 +116,18 @@ function createRelay({ rows, closeTab, meta, timers = { setTimeout, clearTimeout
     } else if (m.op === 'meta' && row) {
       Promise.resolve(meta(machine, String(m.target), { title: m.title, url: m.url })).catch((e) => console.error(`[live] tab meta: ${e.message || e}`));
       tellViewers(row.id, { op: 'meta', title: m.title, url: m.url });
-    } else if (m.op === 'error') {
-      // The extension has no reporter of its own; this is how its failures reach the responder.
-      console.error(`[live] the ${machine}'s browser extension: ${String(m.message || '').slice(0, 500)}`);
-      if (row) tellViewers(row.id, { op: 'status', agent: true, error: String(m.message || '').slice(0, 200) });
+    } else if (m.op === 'error' || m.op === 'warn') {
+      // The extension has no reporter of its own; this is how its failures reach the responder. `warn` is
+      // one it is already retrying (an occurrence); `error` one it has given up on. Either way the agent
+      // has said what happened to this tab, so the first-frame check would only report it a second time:
+      // a retry that succeeds sends a frame, and one that fails sends an `error`.
+      const text = String(m.message || '').slice(0, 500);
+      if (m.op === 'warn') console.warn(`[live] the ${machine}'s browser extension: ${text}`);
+      else console.error(`[live] the ${machine}'s browser extension: ${text}`);
+      if (row) {
+        if (waiting.has(row.id)) { timers.clearTimeout(waiting.get(row.id)); waiting.delete(row.id); }
+        tellViewers(row.id, { op: 'status', agent: true, [m.op === 'warn' ? 'retrying' : 'error']: text.slice(0, 200) });
+      }
     }
   }
 

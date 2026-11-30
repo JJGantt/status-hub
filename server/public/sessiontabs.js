@@ -106,7 +106,7 @@ export function mountLive(pane, t) {
     s.onmessage = (e) => {
       if (typeof e.data !== 'string') { retry = 0; return frame(e.data); }
       let m; try { m = JSON.parse(e.data); } catch (_) { return; }
-      if (m.op === 'status') state.textContent = m.agent === false ? 'Offline' : m.error ? m.error : m.stalled ? '…' : '';
+      if (m.op === 'status') state.textContent = m.agent === false ? 'Offline' : m.error ? m.error : (m.stalled || m.retrying) ? '…' : '';
       else if (m.op === 'meta') setWhere(m);
       else if (m.op === 'closed') { alive = false; state.textContent = 'Closed'; }
     };

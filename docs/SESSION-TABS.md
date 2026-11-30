@@ -73,6 +73,14 @@ on unwatch. So several sessions' tabs can each be watched at the same time, none
 both attached, and both screencast it at full rate. That is the case of Hub Live beside the Claude
 extension, which holds the `debugger` permission too.
 
+**Another extension's FRAME in the page blocks the attach.** Chrome refuses `chrome.debugger.attach` on
+a tab while any frame in it is another extension's page (`Cannot access a chrome-extension:// URL of
+different extension`). iCloud Passwords does this on every login form: while a username or email field
+is focused it draws its fill menu as an iframe of its own `completion_list.html`, and removes it when the
+menu closes. So the extension retries that one error at 1, 2, 4, 8, 16, 30, 30 and 30s while the tab is
+still watched, sending the hub `warn` on the first failure, and gives up with an `error` only after the
+last. Input is ignored until the attach lands.
+
 **Input never moves the real mouse.** Taps are `Input.dispatchMouseEvent` at the tab's CSS coordinates
 (a finger held still for 350ms is a press that stays down until it lifts, for a "press and hold" check),
 typing `Input.insertText`, keys `Input.dispatchKeyEvent`, a drag past the picture's edge a `mouseWheel`
@@ -95,7 +103,9 @@ is a frame the extension cannot send without queueing; the newest frame always w
 
 **What is reported.** The hub logs as errors: a live tab opened with no extension connected for that
 machine, no frame 15s after a `watch`, a refused hello, and anything the extension sends as `error` (an
-attach that failed, Cancel on the bar). The phone shows `Offline` while the machine's extension is away.
+attach that failed, Cancel on the bar). A `warn` from the extension (an attach it is retrying) is an
+occurrence. Either one ends that tab's 15s first-frame check, so one failure is reported once. The phone
+shows `Offline` while the machine's extension is away, and `…` while stalled or retrying.
 
 ### Installing the extension
 

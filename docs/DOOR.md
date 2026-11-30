@@ -172,6 +172,30 @@ door on the first to land and then reports which one it was.
 
 A second, measurement-only report, `GET /api/lobby/started/<nonce>/<path>` (kind `start`, data-layer 00222), is sent by the automation's first step, before the unlock shortcut; with `opened` it splits a race's delay into message delivery plus automation start, and the unlock itself (`started_s` / `arrived_s` in `GET /api/lobby/races`).
 
+## Lobby approach
+
+The phone starts a lobby race on its own as he walks up to a lobby door, timed so the door opens as he
+gets there (`apps/Sources/EntranceApproach.swift`, fed by `ElevatorUnlock` while he is inside the home
+geofence; tested in `apps/tests/main.swift`).
+
+- **Setup**, `GET /api/lobby/approach`: the door pins (`app_settings.lobby_entrances`), the blocks
+  (`app_settings.lobby_blocks`: polygons he never walks through, the building first), the lead time and
+  whether it is live. Pins and blocks are placed on `/entrances.html`: pick a door and tap its spot;
+  Block adds corners to a new block, corners drag, tapping a block's outline deletes it; Save stores both.
+- **Lead time** (`lib/lobby.js` `leadSeconds`): the median time from a race's start to its first
+  `opened` report over the last 10 races; 25 s until a race has reported.
+- **The rule**: the walking distance to each door is a straight line, bent only round the blocks'
+  corners; its closing speed is a straight-line fit over the last 8 s. A door fires when he is walking
+  (a step counted in the last 20 s), closing at 0.4 to 2.5 m/s, within 80 m, and the time left is at most
+  the lead time. Each door fires on its own, so walking past north to main fires both (a side door that
+  is off overnight costs nothing). A door fires again only once he has been 100 m from it or 10 minutes
+  have passed. Fixes worse than 20 m, or inside a block, are ignored. Every number is
+  `EntranceApproach.Tuning`, overridden key by key by `app_settings.lobby_tuning`.
+- **Live or dry run**: each fire is `POST /api/lobby/approaches`, a `lobby_approaches` row (data-layer
+  00238). With `door_unlock_modes.lobby` on (the Lobby switch in the elevator pane) the hub starts a race
+  for that door (`reason` `approach`); off, it only records it. `GET /api/lobby/approaches` reads them.
+  Compare each row's `at + eta_s` with when he actually reached the door in the near-home trace.
+
 ## PIN by text or email
 
 A text to his number, or an email to his Gmail, whose whole content is a PIN opens a door: the lobby

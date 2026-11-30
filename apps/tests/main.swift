@@ -88,5 +88,56 @@ check(TP.mode(current: .low, activity: .stationary, stationarySince: 0, now: 10)
 check(TP.mode(current: .best, activity: .unknown, stationarySince: nil, now: 0) == .best, "an unknown activity keeps the current mode")
 check(TP.mode(current: .low, activity: .unknown, stationarySince: nil, now: 0) == .low, "an unknown activity keeps low too")
 
+// The lobby approach (Sources/EntranceApproach.swift), on the real building: its outline as a block and
+// the three door pins. Walks are simulated a fix a second, in metres east (x) and north (y) of its centre.
+typealias EA = EntranceApproach
+let c0 = EA.LatLng(lat: 30.3261965, lng: -81.57587885)
+func ll(_ x: Double, _ y: Double) -> EA.LatLng {
+    EA.LatLng(lat: c0.lat + y / 110_540, lng: c0.lng + x / (cos(c0.lat * .pi / 180) * 111_320))
+}
+let building = [EA.LatLng(lat: 30.3263615, lng: -81.5760666), EA.LatLng(lat: 30.3263615, lng: -81.5756911),
+                EA.LatLng(lat: 30.3260315, lng: -81.5756911), EA.LatLng(lat: 30.3260315, lng: -81.5760666)]
+let doorPins = ["north": EA.LatLng(lat: 30.3263742, lng: -81.5758735), "main": EA.LatLng(lat: 30.3261635, lng: -81.575675),
+                "south": EA.LatLng(lat: 30.3260014, lng: -81.5758628)]
+let mainXY = EA.project(doorPins["main"]!, c0)
+/// Walks the waypoints at `speed` m/s, a fix a second; answers each door fired with the second it fired.
+func walk(_ pts: [(Double, Double)], speed: Double = 1.4, accuracy: Double = 6, walking: Bool = true,
+          blocks: [[EA.LatLng]] = [building]) -> (fires: [(t: Double, f: EA.Fire)], end: Double) {
+    var a = EA(doors: doorPins, blocks: blocks, leadS: 25)
+    var out: [(t: Double, f: EA.Fire)] = []
+    var t = 0.0
+    var pos = pts[0]
+    for next in pts.dropFirst() {
+        let len = hypot(next.0 - pos.0, next.1 - pos.1)
+        let n = max(1, Int((len / speed).rounded()))
+        for i in 1...n {
+            t += len / speed / Double(n)
+            let p = (pos.0 + (next.0 - pos.0) * Double(i) / Double(n), pos.1 + (next.1 - pos.1) * Double(i) / Double(n))
+            out += a.fix(ll(p.0, p.1), accuracy: accuracy, t: t, walking: walking).map { (t, $0) }
+        }
+        pos = next
+    }
+    return (out, t)
+}
+let toMain = [(mainXY.x + 80, mainXY.y - 40), (mainXY.x + 1, mainXY.y)]
+let diag = walk(toMain)
+check(diag.fires.map(\.f.door) == ["main"], "a diagonal walk across the lot to the main door fires main once")
+if let f = diag.fires.first { check(abs(f.t + f.f.eta - diag.end) < 3 && abs(diag.end - f.t - 25) < 3, "it fires about the lead time before he gets there") }
+// Parked on the south side: east along the south wall, then north round the corner to the main door.
+let corner = walk([(-30, -40), (30, -40), (30, mainXY.y), (mainXY.x + 1, mainXY.y)])
+let cm = corner.fires.filter { $0.f.door == "main" }
+check(cm.count == 1, "round the corner to the main door fires main")
+if let f = cm.first { check(abs(f.t + f.f.eta - corner.end) < 4, "the time left counts the walk round the corner") }
+let past = walk([(-40, 24), (mainXY.x + 6, 24), (mainXY.x + 6, mainXY.y), (mainXY.x + 1, mainXY.y)])
+check(Set(past.fires.map(\.f.door)) == ["north", "main"], "walking past the north door to the main one fires both")
+check(walk([(mainXY.x + 1, mainXY.y), (mainXY.x + 80, mainXY.y - 40)]).fires.isEmpty, "walking away from the doors fires nothing")
+check(walk(toMain, speed: 8).fires.isEmpty, "driving toward a door fires nothing")
+check(walk(toMain, walking: false).fires.isEmpty, "no steps, no fire")
+check(walk(toMain, accuracy: 40).fires.isEmpty, "fixes worse than the accuracy limit are ignored")
+let ea = EA(doors: doorPins, blocks: [building], leadS: 25)
+check(ea.distances(ll(0, 0)) == nil, "a fix inside the building is ignored")
+if let d = ea.distances(ll(0, -40)), let n = d["north"] { check(n > 80 && n < 95, "the walk from the south lot to the north door goes round the building (\(Int(n)) m)") }
+if let d = EA(doors: doorPins, blocks: [], leadS: 25).distances(ll(0, -40)), let n = d["north"] { check(n < 70, "with no blocks it is a straight line") }
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 if failures > 0 { exit(1) }

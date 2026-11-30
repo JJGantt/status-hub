@@ -176,9 +176,10 @@ module.exports = function (ctx) {
   // What the phone needs to watch an approach: the doors, the blocks, the lead time, and whether it is live.
   gated.get('/api/lobby/approach', async (req, res) => {
     try {
-      const [ent, bl, live, sums] = await Promise.all([setting('lobby_entrances'), blocks(), lobbyLive(), recentSummaries()]);
+      const [ent, bl, live, sums, tun] = await Promise.all([setting('lobby_entrances'), blocks(), lobbyLive(), recentSummaries(), setting('lobby_tuning')]);
       const doors = Object.fromEntries(Object.entries(ent ? JSON.parse(ent) : {}).filter(([k]) => DOORS.includes(k)));
-      res.json({ live, lead_s: leadSeconds(sums), doors, blocks: bl });
+      // app_settings.lobby_tuning overrides EntranceApproach.Tuning key by key, so it is tuned without a build.
+      res.json({ live, lead_s: leadSeconds(sums), doors, blocks: bl, ...(tun ? { tuning: JSON.parse(tun) } : {}) });
     } catch (e) { console.error('[lobby] reading the approach setup failed:', e); res.status(502).json({ error: 'unreachable' }); }
   });
 

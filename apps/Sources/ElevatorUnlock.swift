@@ -51,6 +51,11 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
     /// Whether the elevator may unlock the door (`door_unlock_modes.elevator`, GET /api/door/modes). Read
     /// when watching starts and again as a ride begins, so the unlock itself waits on nothing.
     private var elevatorOn = true
+    /// The lobby approach (EntranceApproach, docs/DOOR.md § Lobby approach), from `GET /api/lobby/approach`
+    /// when watching starts; nil until it has loaded.
+    private var approach: EntranceApproach?
+    /// When the step counter last went up: the approach fires only while he is walking.
+    private var lastStepAt: Date?
     /// The pane's event log, newest last, in memory only (the rides themselves are stored).
     private var events: [[String: Any]] = []
 
@@ -90,6 +95,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         event("watching", [:])
         WatchLinkWatch.shared.start()   // what the phone can see of the watch's link, logged (docs/DOOR.md)
         refreshModes()
+        loadApproach()
         keepAlive.allowsBackgroundLocationUpdates = true
         keepAlive.pausesLocationUpdatesAutomatically = false
         keepAlive.showsBackgroundLocationIndicator = false
@@ -113,6 +119,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
                 if let err { Self.error("elevator unlock: step counter failed: \(err.localizedDescription)"); return }
                 guard let data, let s = self.started else { return }
                 HomeTrace.shared.pedometer(data)
+                if data.numberOfSteps.intValue > self.lastSteps { self.lastStepAt = Date() }
                 self.lastSteps = data.numberOfSteps.intValue
                 self.handle(self.detector.stepCount(data.numberOfSteps.intValue, at: Date().timeIntervalSince(s)))
                 self.traceSteps()
@@ -250,6 +257,64 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    // MARK: The lobby approach
+
+    /// How recently a step must have been counted for him to count as walking. The live step feed
+    /// arrives up to about 8 s late, so this is wider than that.
+    private static let walkingWithin: TimeInterval = 20
+
+    private func loadApproach() {
+        Task {
+            guard let req = Self.request("/api/lobby/approach", "GET", nil) else { return }
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200, let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let lead = j["lead_s"] as? Double else {
+                    Self.error("lobby approach: GET /api/lobby/approach answered \(code)"); return
+                }
+                let pt = { (o: Any) -> EntranceApproach.LatLng? in
+                    guard let d = o as? [String: Any], let lat = d["lat"] as? Double, let lng = d["lng"] as? Double else { return nil }
+                    return .init(lat: lat, lng: lng)
+                }
+                let doors = ((j["doors"] as? [String: Any]) ?? [:]).compactMapValues(pt)
+                let blocks = ((j["blocks"] as? [[Any]]) ?? []).map { $0.compactMap(pt) }
+                var tuning = EntranceApproach.Tuning()
+                if let th = j["tuning"] as? [String: Any] {
+                    if let d = try? JSONSerialization.data(withJSONObject: th), let t = try? JSONDecoder().decode(EntranceApproach.Tuning.self, from: d) {
+                        tuning = t
+                    } else { Self.error("lobby approach: the hub's lobby_tuning did not decode: \(th)") }
+                }
+                guard !doors.isEmpty else { self.approach = nil; return }
+                self.approach = EntranceApproach(doors: doors, blocks: blocks, leadS: lead, tuning: tuning)
+                self.event("lobby approach ready", ["doors": doors.count, "lead_s": lead, "live": j["live"] as? Bool ?? false])
+            } catch {
+                Self.error("lobby approach: reading the setup failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Feeds a fix to the approach; each door it fires is sent to the hub, which opens it or, in the dry
+    /// run, only records it.
+    private func approached(_ l: CLLocation) {
+        guard let s = started, var a = approach else { return }
+        let walking = lastStepAt.map { Date().timeIntervalSince($0) <= Self.walkingWithin } ?? false
+        let fires = a.fix(.init(lat: l.coordinate.latitude, lng: l.coordinate.longitude), accuracy: l.horizontalAccuracy,
+                          t: l.timestamp.timeIntervalSince(s), walking: walking)
+        approach = a
+        for f in fires {
+            event("lobby approach \(f.door)", ["m": Int(f.distance), "eta": Int(f.eta)])
+            let body: [String: Any] = ["at": ISO8601DateFormatter().string(from: l.timestamp), "door": f.door,
+                                       "distance_m": f.distance, "speed_mps": f.speed, "eta_s": f.eta, "lead_s": a.leadS,
+                                       "accuracy_m": l.horizontalAccuracy, "lat": l.coordinate.latitude, "lng": l.coordinate.longitude]
+            guard let req = Self.request("/api/lobby/approaches", "POST", body) else { Self.error("lobby approach: no hub token"); continue }
+            URLSession.shared.dataTask(with: req) { _, resp, err in
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if code != 200 { ClientLog.fail("lobby-approach-failed", ["door": f.door, "error": err.map(ClientLog.describe) ?? "HTTP \(code)"]) }
+            }.resume()
+        }
+    }
+
     // MARK: The elevator pane
 
     /// Logs the detector's own transitions (a rise, a confirmed ride, a ride down) and each step out,
@@ -337,7 +402,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let last = locations.last else { return }
         Task { @MainActor in
-            locations.forEach { HomeTrace.shared.fix($0) }
+            locations.forEach { HomeTrace.shared.fix($0); self.approached($0) }
             self.lastFix = last; self.publish()
         }
     }

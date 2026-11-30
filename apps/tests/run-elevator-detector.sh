@@ -4,5 +4,5 @@
 set -e
 cd "$(dirname "$0")/.."
 out="$(mktemp -d)/elevator-detector"
-swiftc -O -o "$out" Sources/ElevatorDetector.swift Sources/TracePolicy.swift tests/main.swift
+swiftc -O -o "$out" Sources/ElevatorDetector.swift Sources/TracePolicy.swift Sources/EntranceApproach.swift tests/main.swift
 "$out"

@@ -20,7 +20,12 @@ ending the handoff.
    The agent writes the answer back; the phone's held `GET /api/screen/:id?wait=20` is woken by the
    row's realtime update and returns it.
 4. Media flows peer to peer, or through the TURN relay. Input comes back on the data channel and the
-   helper posts it as CGEvents.
+   helper posts it as CGEvents at the display's coordinates: input is screen-wide, not tied to a tab
+   or window, so a popup, a new tab or a system sheet takes his taps like anything else on screen.
+   The phone still draws a tap's mark when the channel is not open and the tap goes nowhere, so the
+   first input it cannot send is reported (`console.error`, to `/api/clientlog`). Every input it does
+   send is counted (`inputs_sent`), and so is every one the helper receives (`stats.inputs`). Three
+   minutes after the end, the agent reports any shortfall (data-layer `screenAgent.ts` `inputsLost`).
 5. It ends when the phone closes the tab (it sends `bye`), when the connection fails or stays
    disconnected for 10 s, or if nothing connects within 30 s of the answer. The phone then posts its
    receiving counters (`POST /api/screen/:id/stats` → `phone_stats`); the agent records the Mac's

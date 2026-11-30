@@ -30,6 +30,7 @@ Everything below serves one of those five.
      phone ──┼──▶  desk_commands  ──realtime──▶  orchestrator (Mac)   ──▶  tmux session (a window only when shown)
     the hub ─┘                                   pi-desk       (Pi)   ──▶  tmux session
                                                  pi-desk       (Fly)  ──▶  tmux session
+         opened by hand on the Mac (a Terminal tab, no tmux) ──adopted──▶ orchestrator (Mac)
                                                       │
                             both publish, both read   ▼
                                                 desk_sessions ──▶ phone pane, TV strip, MCP tools

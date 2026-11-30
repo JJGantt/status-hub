@@ -8,9 +8,10 @@
 //   A  audio: AAC in ADTS framing, so the concatenated payloads are themselves a playable .aac stream
 //   P  the recording paused (the system took the microphone); R  it resumed
 //   E  it ended and is being sent; C  it was cancelled
+//   L  it was locked open: only a press ends it now, so the hub stops checking whether it is over (lib/liveend.js)
 // A frame split across network chunks is held until the rest of it arrives.
 
-const TYPES = new Set(['A', 'P', 'R', 'E', 'C']);
+const TYPES = new Set(['A', 'P', 'R', 'E', 'C', 'L']);
 const MAX_FRAME = 1 << 20;
 
 class FrameReader {

@@ -14,6 +14,8 @@ const { createFloodGuard } = require('../lib/clientflood');
 const { createResendGuard } = require('../lib/clientresend');
 const { vanishedRecordings, RECORD_EVENTS } = require('../lib/outcomes');
 const { FrameReader, endOf, adtsSeconds, PauseClock, BrokenStreams, endedBy, RECOVER_GRACE_MS } = require('../lib/livestream');
+const { EndCheck, settingsFrom: endSettingsFrom } = require('../lib/liveend');
+const fastModel = require('../lib/fastmodel');
 const { heardStart, heardEnd } = require('../lib/streams');
 const chunked = require('../lib/chunkstream');
 const os = require('os');
@@ -445,6 +447,8 @@ module.exports = function (ctx) {
         }
         ct = 'audio/mp4';
         timing.audio_via = 'live';
+        const ended = liveStreams.get(String(req.query.live || ''));
+        if (ended && ended.hubEnd) timing.hub_end = ended.hubEnd;
         liveHeld = got.heldS;
       } else {
         await pipeline(req, fs.createWriteStream(tmp));
@@ -1051,6 +1055,89 @@ module.exports = function (ctx) {
   // what it holds (lib/livestream.js BrokenStreams). The tests shorten it.
   const brokenStreams = new BrokenStreams({ graceMs: Number(process.env.LIVE_RECOVER_GRACE_MS) || RECOVER_GRACE_MS });
 
+  // ---- ENDING A COMMAND THE TV IS HOLDING OPEN (lib/liveend.js) ---------------------------------------------
+  // Flows the user's silence ends; a locked recording is ended only by a press and is never checked.
+  const END_FLOWS = new Set(['standard', 'silence', 'quick']);
+  // The watch listens on /api/voice-live-end for the word to send, from the moment its stream opens.
+  const endListeners = new Map();   // stream id -> Set of open responses
+  // How long the watch has, once told, to end the recording (its E frame) before that is reported.
+  const END_ACT_MS = 20 * 1000;
+
+  // The audio so far as a playable file, for the transcriber.
+  async function aacToM4a(audio, base) {
+    await fs.promises.writeFile(`${base}.aac`, audio);
+    await new Promise((resolve, reject) => execFile('ffmpeg', ['-v', 'error', '-y', '-f', 'aac', '-i', `${base}.aac`, '-c', 'copy',
+      '-f', 'mp4', `${base}.m4a`], (e) => (e ? reject(e) : resolve())));
+  }
+  const endDeps = {
+    now: () => Date.now(),
+    async words(audio) {
+      const base = path.join(os.tmpdir(), `end-${crypto.randomUUID()}`);
+      try {
+        await aacToM4a(audio, base);
+        return await wordTimes(`${base}.m4a`, 'audio/mp4', GROQ_API_KEY);
+      } finally {
+        for (const f of [`${base}.aac`, `${base}.m4a`]) fs.promises.unlink(f).catch(() => {});
+      }
+    },
+    // Loudness in dB (full scale) over any span of the audio so far, from its 16 kHz samples.
+    async levels(audio) {
+      const pcm = await new Promise((resolve, reject) => {
+        const p = execFile('ffmpeg', ['-v', 'error', '-f', 'aac', '-i', 'pipe:0', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'],
+          { encoding: 'buffer', maxBuffer: 64 << 20 }, (e, out) => (e ? reject(e) : resolve(out)));
+        p.stdin.end(audio);
+      });
+      const n = Math.floor(pcm.length / 2);
+      return (t0, t1) => {
+        const a = Math.max(0, Math.floor(t0 * 16000)), b = Math.min(n, Math.max(a + 160, Math.floor(t1 * 16000)));
+        let sum = 0;
+        for (let i = a; i < b; i++) { const v = pcm.readInt16LE(i * 2); sum += v * v; }
+        const rms = b > a ? Math.sqrt(sum / (b - a)) : 0;
+        return 20 * Math.log10(Math.max(rms, 1) / 32768);
+      };
+    },
+    ask: (system, user) => fastModel.ask(system, user, { model: 'sonnet' }),
+  };
+
+  // A check decided the recording is over: every watch listening is told, and the decision is kept on the
+  // stream so the command it becomes carries it (timing.hub_end). The watch then ends the recording as its
+  // own silence would; a stream still open END_ACT_MS later means the word did not take effect.
+  function liveEnded(id, entry, e) {
+    entry.hubEnd = { why: e.why, at_s: e.atS, quiet_s: e.quietS, checks: e.checks };
+    const listeners = endListeners.get(id);
+    const frame = `event: end\ndata: ${JSON.stringify({ why: e.why, at_s: e.atS })}\n\n`;
+    let told = 0;
+    for (const res of listeners || []) { try { res.write(frame); told++; } catch { /* closed under us */ } }
+    entry.hubEnd.told = told;
+    if (!told) {
+      console.warn(`[voice-live-end] ${id} ended by the hub (${e.why}) but no watch is listening: its build predates the end check`);
+      return;
+    }
+    setTimeout(() => {
+      if (!entry.settledAt) console.error(`[voice-live-end] ${id}: the watch was told to send at ${e.atS}s (${e.why}) and the recording was still open ${END_ACT_MS / 1000}s later`);
+    }, END_ACT_MS).unref();
+  }
+
+  gated.get('/api/voice-live-end', (req, res) => {
+    const id = String(req.query.id || '');
+    if (!LIVE_ID.test(id)) return res.status(400).json({ error: 'id required' });
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    res.flushHeaders();
+    res.write(': open\n\n');
+    // The decision may already have been made, in the moment between the stream opening and this.
+    const entry = liveStreams.get(id);
+    if (entry && entry.hubEnd) res.write(`event: end\ndata: ${JSON.stringify({ why: entry.hubEnd.why, at_s: entry.hubEnd.at_s })}\n\n`);
+    const set = endListeners.get(id) || new Set();
+    set.add(res);
+    endListeners.set(id, set);
+    const ka = setInterval(() => { try { res.write(': ka\n\n'); } catch { /* closed */ } }, 25000);
+    req.on('close', () => {
+      clearInterval(ka);
+      set.delete(res);
+      if (!set.size && endListeners.get(id) === set) endListeners.delete(id);
+    });
+  });
+
   // The audio of a finished stream, written to `file` as m4a. { ok:false, why } when there is no such
   // stream on this machine, it did not end with E, or it is still open after LIVE_WAIT_MS.
   async function liveAudio(id, file, dur) {
@@ -1091,12 +1178,27 @@ module.exports = function (ctx) {
     const audio = [];
     let bytes = 0, last = null, paused = false, lastByteAt = Date.now(), complete = false, settled = false;
     const startedAt = Date.now();
+    // Whether the TV is holding this command open (lib/liveend.js): checked as its audio arrives.
+    let heldS = 0, check = null;
+    if (END_FLOWS.has(meta.flow) && (meta.view === 'chat' || meta.view === 'session')) {
+      settingsAll().then((all) => {
+        const s = endSettingsFrom(all);
+        if (!s.on || settled) return;
+        check = new EndCheck({ id, settings: s, deps: endDeps, sample: (stage, ms) => latency.sample(stage, ms),
+          onEnd: (e) => liveEnded(id, entry, e) });
+      }).catch((e) => console.error(`[voice-live-end] ${id} settings unreadable, not checking: ${e.message || e}`));
+    }
     req.on('data', (chunk) => {
       lastByteAt = Date.now();
       entry.lastByteAt = lastByteAt;
       for (const f of reader.push(chunk)) {
-        if (f.type === 'A') { if (bytes + f.data.length <= LIVE_MAX_BYTES) { audio.push(Buffer.from(f.data)); bytes += f.data.length; } }
-        else { last = f.type; paused = f.type === 'P' ? true : f.type === 'R' ? false : paused; pauses.frame(f.type); }
+        if (f.type === 'A') {
+          if (bytes + f.data.length <= LIVE_MAX_BYTES) { audio.push(Buffer.from(f.data)); bytes += f.data.length; }
+          heldS += adtsSeconds(f.data) || 0;
+          if (check) check.heard(heldS, () => Buffer.concat(audio));
+        } else if (f.type === 'L') {
+          if (check) check.stop('locked');
+        } else { last = f.type; paused = f.type === 'P' ? true : f.type === 'R' ? false : paused; pauses.frame(f.type); }
       }
     });
     // A finished body settles here, not on 'close': its verdict is already fixed (complete, last frame), so
@@ -1106,6 +1208,7 @@ module.exports = function (ctx) {
     const settle = () => {
       if (settled) return;
       settled = true;
+      if (check) check.stop('settled');
       entry.settledAt = Date.now();
       // The server's request limit is checked on an interval, so a stream it closes has been open at least
       // that long (this handler starts a moment after the request did, hence the second of slack).

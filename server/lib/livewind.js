@@ -15,6 +15,11 @@
 // that a reading arrived. FIVE minutes, against a station that reports every six: shorter than its
 // cadence, so the hub is never more than one reading behind it. A failed fetch waits for the next
 // tick; nothing retries.
+//
+// A FAILED FETCH IS AN OCCURRENCE, ONE PER TICK. NOAA's gateway answers 504 for stretches at a time,
+// and the hub rides it out (the next tick, then the KNRB fallback below), so each failure is counted
+// rather than raised; the responder's watch on it raises an incident when an outage runs long. Every
+// failed tick is counted, not only the first of a streak, so the count measures how long it lasted.
 
 const STATION = 'MYPF1';
 // THE FALLBACK, for when the dock goes quiet — it did for 27 hours on 17 July and five on 22
@@ -103,7 +108,7 @@ function parseFallback(json) {
 /**
  * `store(rows)` persists new readings (water_readings); `onReading()` is told whenever one arrives.
  */
-function createLiveWind({ store, onReading = () => {}, log = () => {}, error = console.error }) {
+function createLiveWind({ store, onReading = () => {}, log = () => {}, warn = console.warn, error = console.error }) {
   let readings = [];          // newest first, the last KEEP_MS
   let fallback = [];          // the same, from KNRB, only while the dock is quiet
   let lastTs = null;
@@ -125,7 +130,7 @@ function createLiveWind({ store, onReading = () => {}, log = () => {}, error = c
       // reads as stale readings, so returning on a failed fetch skips the fallback in precisely the
       // case the fallback exists for — and the wind then sits hours old with a current KNRB report
       // available the whole time.
-      if (!failing) error(`[live-wind] fetch failed: ${e.message}`);
+      warn(`[live-wind] fetch failed: ${e.message}`);
       failing = true;
     }
     const fresh = json ? parse(json).filter((r) => !lastTs || r.ts > lastTs) : [];
@@ -159,7 +164,7 @@ function createLiveWind({ store, onReading = () => {}, log = () => {}, error = c
       const r = await fetch(FALLBACK, { headers: { 'User-Agent': 'gnarcast (status-hub)' } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       rows = parseFallback(await r.json());
-    } catch (e) { return error(`[live-wind] fallback failed: ${e.message}`); }
+    } catch (e) { return warn(`[live-wind] fallback failed: ${e.message}`); }
     if (!rows.length) return;
     const added = rows.filter((r) => !lastFallbackTs || r.ts > lastFallbackTs);
     fallback = rows.slice(0, 12);
@@ -167,7 +172,8 @@ function createLiveWind({ store, onReading = () => {}, log = () => {}, error = c
     lastFallbackTs = rows[0].ts;
     try { await store(added.map((r) => ({ station: FALLBACK_STATION, ts: r.ts, wind_kts: r.kts, wind_dir_deg: r.dir, gust_kts: r.gust }))); }
     catch (e) { error(`[live-wind] fallback store failed: ${e.message}`); }
-    log(`[live-wind] dock quiet — using ${FALLBACK_STATION}, newest ${rows[0].ts}`);
+    // The fallback catching the dock's silence is counted: it means the primary source has stopped.
+    warn(`[live-wind] dock quiet — using ${FALLBACK_STATION}, newest ${rows[0].ts}`);
     onReading();
   }
 

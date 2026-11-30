@@ -671,7 +671,7 @@ It also beats app.css's `body.tv.wallportrait` block on equal specificity, by lo
   automatic minimum is its CONTENT, so a plain `1fr` sizes each ring to its svg's intrinsic width and
   the ring column stands far taller than the one it is supposed to match.
 
-Its panes are [sessions] [home] [guide], landing on home — index 1, which is what
+Its panes are [sessions] [home] [guide] [music] [elevator], landing on home — index 1, which is what
 `panes.clientWidth` means in `phone-home.js` and what the reset returns to. Everything else is a SHEET
 opened by tapping what summarises it (the calendar and the lists, the weight page, the heat maps, surf,
 the body) or from the navbar (utilities, settings). A widget's launch into the old lists pane
@@ -681,6 +681,13 @@ The guide pane is the bedroom TV's TV Guide (`cards/guide.js`, google-tv docs/GU
 `/api/tv/guide`, redrawn on the `guide` event the session stream carries (passed on as `hub:guide`), and a
 tap plays the item on the TV through `POST /api/tv/guide/open`, an ordinary `open` command, answered with the
 TV app's own answer (it waits through a wake; no answer is reported at the hub, `routes/tv.js` `command`).
+The music pane is the HomePod queue (`cards/music.js`, `routes/music.js`): the song playing and everything
+still to come, from `/api/music/queue`, redrawn on the `music` event the session stream carries whenever
+`music_plays` or `music_listens` changes. Each row's ▶ jumps there (dropping everything before it), ✕
+removes it, counted as a skip, and ♥ favorites it; `POST /api/music/queue` writes a `home_requests`
+`music_queue` row and waits for the Pi (or the Mac) to answer it (data-layer README § Editing the queue).
+Where the queue has got to is decided in `lib/musicqueue.js` by the same rule data-layer's
+`musicQueueEdit.ts` checks edits against, so a change to one is a change to both.
 
 **SESSIONS sits immediately left of home**, where the walls put their chat pane. It is the one pane
 reached by swiping rather than by tapping something, and it is the answer to the home page's session

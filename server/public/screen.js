@@ -45,6 +45,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   ov.append(stage, bar);
   mount.append(ov);
 
+  let inputsSent = 0, inputsDropped = 0;
   let alive = true, pc = null, dc = null, shareId = null, askedAt = 0, firstAt = 0, timer = null, ended = false, frozen = 0, replaced = false;
   let disp = { w: 0, h: 0 };          // the Mac display in points, from the helper
   let cmd = false, dragMode = false;
@@ -151,7 +152,13 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     const x = (cx - r.left - tx) / (s * W), y = (cy - r.top - ty) / (s * H);
     return x < 0 || x > 1 || y < 0 || y > 1 ? null : { x, y };
   };
-  const send = (m) => { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(m)); };
+  // His input goes only over the data channel. One that cannot be sent is reported once per connection
+  // and counted, and both counts go in the end report, which the Mac compares with what it received
+  // (data-layer screenAgent.ts inputsLost): a tap that shows its mark and goes nowhere is otherwise silent.
+  const send = (m) => {
+    if (dc && dc.readyState === 'open') { dc.send(JSON.stringify(m)); inputsSent++; return; }
+    if (inputsDropped++ === 0) console.error(`[screen] his ${m.t} was not sent: the input channel is ${dc ? dc.readyState : 'missing'}`);
+  };
   const showMark = (p) => {
     mark.style.left = `${p.x * 100}%`; mark.style.top = `${p.y * 100}%`;
     mark.classList.remove('on'); void mark.offsetWidth; mark.classList.add('on');
@@ -299,7 +306,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     teardown('reconnect');
     waiting(true);
     setState('');
-    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0;
+    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0; inputsSent = 0; inputsDropped = 0;
     try {
       const ice = await (await fetch('/api/screen/ice')).json();
       pc = new RTCPeerConnection({ iceServers: ice.iceServers || [] });
@@ -413,7 +420,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     if (!pc || !id) return;
     const from = Math.max(askedAt, shownAt || 0);
     const out = { why, first_picture_ms: firstAt ? Math.max(0, firstAt - from) : null, unshown_ms: shownAt > askedAt ? shownAt - askedAt : (shownAt ? 0 : null), secs: Math.round((Date.now() - askedAt) / 1000),
-      frozen_ms: froze > 0 ? froze : null };
+      frozen_ms: froze > 0 ? froze : null, inputs_sent: inputsSent, inputs_dropped: inputsDropped, input_channel: dc ? dc.readyState : null };
     try {
       const st = await pc.getStats();
       st.forEach((x) => {

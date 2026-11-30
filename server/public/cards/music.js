@@ -7,6 +7,7 @@
 // the phone already holds (cards/sessions.js passes it on as `hub:music`), and on the way back to the app.
 // No-ops where #musicpane is absent. Bare labels only.
 import { esc, reportPageOccurrence } from '../shared.js';
+// U+FE0E keeps iOS from drawing ▶ and ♥ as colour emoji.
 
 let mounted = false;
 let view = null;
@@ -14,9 +15,9 @@ let view = null;
 function row(s, i) {
   return `<div class="mq-row mq-${s.state}${s.state === 'playing' && !view.open ? ' mq-held' : ''}" data-i="${i}">` +
     (s.state === 'playing' ? '<span class="mq-btn mq-now" aria-hidden="true">♪</span>'
-      : '<button class="mq-btn" type="button" data-op="jump" aria-label="Play">▶</button>') +
+      : '<button class="mq-btn" type="button" data-op="jump" aria-label="Play">▶\uFE0E</button>') +
     `<span class="mq-text"><span class="mq-name">${esc(s.name)}</span><span class="mq-artist">${esc(s.artist)}</span></span>` +
-    `<button class="mq-btn mq-fav${s.favorite ? ' on' : ''}" type="button" data-op="favorite" aria-label="Favorite">${s.favorite ? '♥' : '♡'}</button>` +
+    `<button class="mq-btn mq-fav${s.favorite ? ' on' : ''}" type="button" data-op="favorite" aria-label="Favorite">${s.favorite ? '♥\uFE0E' : '♡'}</button>` +
     '<button class="mq-btn" type="button" data-op="remove" aria-label="Remove">✕</button>' +
   '</div>';
 }

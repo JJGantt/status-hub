@@ -795,7 +795,8 @@ ends the recording when either
   answers `done`: the user has finished and what follows is the TV or another person. Haiku is too timid
   for this: shown a 15s transcript of a command followed by plain poker commentary it answered `done` once
   in three tries, Sonnet three in three, in about 1.8s each. It runs on the subscription (`claude -p`,
-  `lib/fastmodel.js`).
+  `lib/fastmodel.js`), and once more on the `ANTHROPIC_API_KEY` secret when the subscription refuses it for
+  its usage limit.
 
 A trailing "Thank you." (up to four of thank, thanks, you, for, watching, bye) is Whisper's invention over
 quiet audio, most often right at the cut straight after the last real word, and neither rule sees it: shown

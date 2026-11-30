@@ -630,6 +630,8 @@ enum Hub {
         /// The turn's thread rows (the user's words and the reply), so the reply is shown from this
         /// answer rather than after re-reading the thread. Nil from the fallback and older hubs.
         let messages: [Message]?
+        /// The command started a session whose first reply will be relayed into the thread.
+        var dispatched: Bool? = nil
     }
 
     /// Waits for a command to finish. The hub holds each request open until it does, and answers

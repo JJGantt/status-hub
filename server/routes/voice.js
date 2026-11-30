@@ -1422,11 +1422,20 @@ module.exports = function (ctx) {
     // The turn's thread rows ride the answer, so the caller can show the reply from this response
     // instead of re-reading its whole thread first (the watch did, and on a poor link that read held a
     // reply it already had off the screen for twenty seconds).
+    // `dispatched`: the command started a session whose first reply will be relayed into the thread
+    // (data-layer startSession's `request`). A watch that sent it spoken stays awake for that reply too
+    // (docs/HUB-INTERNALS.md § Spoken commands).
     const settle = async (row) => {
-      let messages = null;
-      try { messages = await sb(`voice_messages?request_id=eq.${id}&order=created_at.asc&select=*`); }
-      catch (e) { console.error(`[voice-reply] ${id} rows not read: ${e.message || e}`); }
-      finish(() => res.json({ status: row.status, result: row.result ?? null, error: row.error ?? null, messages }));
+      let messages = null, dispatched = false;
+      const [m, d] = await Promise.allSettled([
+        sb(`voice_messages?request_id=eq.${id}&order=created_at.asc&select=*`),
+        sb(`desk_commands?payload->>request=eq.${id}&select=id&limit=1`),
+      ]);
+      if (m.status === 'fulfilled') messages = m.value;
+      else console.error(`[voice-reply] ${id} rows not read: ${m.reason?.message || m.reason}`);
+      if (d.status === 'fulfilled') dispatched = Array.isArray(d.value) && d.value.length > 0;
+      else console.error(`[voice-reply] ${id} dispatch not read: ${d.reason?.message || d.reason}`);
+      finish(() => res.json({ status: row.status, result: row.result ?? null, error: row.error ?? null, messages, dispatched }));
     };
     waiting.add(settle);
     const timer = setTimeout(() => finish(() => res.json({ status: 'pending' })), REPLY_WAIT_MS);

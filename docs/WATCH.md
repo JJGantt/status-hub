@@ -1189,12 +1189,13 @@ of those is read once (`Chat.thread`'s `didSet`, which every frame, answer and l
 queued behind one already playing and held while a recording is under way. The path end to end is
 `docs/HUB-INTERNALS.md` § Spoken commands.
 
-**The session's answer is read when the app is running to hear it.** The app stays awake for a command's
-own reply (`StayAwake`, as for any command), but a session can take many minutes and the app is frozen
-with the wrist down long before then. Its answer is read the next time home loads the thread — opening
-the app, or tapping the notification the hub sends for every finished session reply. Speak mode
-(§ Speak mode) is the way to hear replies wrist-down as they land; it costs the battery that holding the
-microphone costs.
+**It stays awake for the session's answer, wrist-down.** The hub's answer to the command says whether it
+started a session (`dispatched` on `/api/voice-reply/:id`, from the `desk_commands` row whose payload
+names the request). If it did, `SpokenCommands.awaitSession` holds the microphone (`StayAwake`, no
+one-minute cut-off) and keeps home's thread stream open on every page and with the wrist down
+(`RootView.follow`) until a row with that `reply_to` lands, which is then read aloud at once. The wait
+ends on that answer or after 15 minutes (`sessionWait`), each logged (`speak-await-session-ended`, `how`);
+a session slower than that is read the next time home loads the thread. Closing the app ends it too.
 
 Two only travel, as a page's control does (`Router.open`): `DayComplication`
 (`statushub://open?page=day`, the day page with nothing opened on it) and `SessionsComplication`

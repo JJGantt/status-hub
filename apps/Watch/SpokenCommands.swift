@@ -8,6 +8,11 @@ import Foundation
 /// The watch remembers which commands it sent that way, in `UserDefaults`, because a session's answer can
 /// land many minutes later, after the app has been suspended or relaunched: a reply that arrived while the
 /// app was away is read when the thread next loads (`Chat.load`), not lost.
+///
+/// **It stays awake for the session's answer.** When the hub says a spoken command started a session
+/// (`Hub.Outcome.dispatched`), the watch holds the microphone (`StayAwake`) and keeps the thread's stream
+/// open wrist-down (`RootView.follow`) until that answer arrives, up to `sessionWait`, so it is read the
+/// moment it lands rather than at the next raise.
 @MainActor
 final class SpokenCommands {
     static let shared = SpokenCommands()
@@ -20,6 +25,37 @@ final class SpokenCommands {
     private static let keep: TimeInterval = 3 * 60 * 60
 
     private var queue: [Message] = []
+
+    /// Commands whose session's answer has not come yet, with when the watch started waiting.
+    private(set) var awaitingSession: [String: Date] = [:]
+    /// The longest it stays awake for one session's answer. A spoken command is meant to be quick, so a
+    /// session past this is one to read later, at the next raise, rather than hold the battery for.
+    static let sessionWait: TimeInterval = 15 * 60
+    /// Re-runs the app's stream and stay-awake decisions when waiting starts or stops (`RootView.follow`).
+    var changed: (() -> Void)?
+    var isAwaitingSession: Bool { !awaitingSession.isEmpty }
+
+    /// The hub said this spoken command started a session: wait awake for its answer.
+    func awaitSession(_ requestId: String) {
+        guard live()[requestId] != nil, awaitingSession[requestId] == nil,
+              !Chat.shared.thread.contains(where: { $0.reply_to == requestId }) else { return }   // already in
+        awaitingSession[requestId] = Date()
+        Hub.log("speak-await-session", ["request": requestId])
+        changed?()
+        StayAwake.shared.refresh()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.sessionWait))
+            guard let self, self.awaitingSession[requestId] != nil else { return }
+            Hub.log("speak-await-session-ended", ["request": requestId, "how": "timeout"])
+            self.stopAwaiting(requestId)
+        }
+    }
+
+    private func stopAwaiting(_ requestId: String) {
+        guard awaitingSession.removeValue(forKey: requestId) != nil else { return }
+        changed?()
+        StayAwake.shared.refresh()
+    }
 
     private init() {
         Speaker.shared.onFinished = { [weak self] in self?.next() }
@@ -45,6 +81,11 @@ final class SpokenCommands {
             queue.append(m)
             added = true
         }
+        // The session's answer is in: nothing more to stay awake for.
+        for m in thread { if let r = m.reply_to, awaitingSession[r] != nil {
+            Hub.log("speak-await-session-ended", ["request": r, "how": "answered"])
+            stopAwaiting(r)
+        } }
         guard added else { next(); return }
         defaults.set(Array(said.suffix(50)), forKey: Self.saidKey)
         next()

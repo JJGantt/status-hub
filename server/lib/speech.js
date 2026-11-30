@@ -71,8 +71,7 @@ const CACHE_MAX = 400;
 // SPEED is applied after rendering, not asked of Groq: Orpheus ignores the `speed` field and returns the same
 // clip. ffmpeg's atempo stretches time without raising the pitch. Through files, not pipes: a WAV
 // written to a pipe has no length in its header, which AVAudioFile on the watch will not read.
-// `tts_speed` on the Settings page; the free tier's 1200 characters a minute is about 1.3x of how fast
-// this voice speaks, so a long reply above that runs out of audio and pauses for the rate limit.
+// `tts_speed` on the Settings page.
 const DEFAULT_SPEED = 1.2;
 function speedOf(v) {
   const n = Number(v);
@@ -119,9 +118,8 @@ async function render(input, key, voice) {
   const id = crypto.createHash('sha1').update(MODEL + VOICE + input).digest('hex');
   const hit = cache.get(id);
   if (hit) { cache.delete(id); cache.set(id, hit); return hit; }
-  // The free tier allows 1200 characters a minute, more than a voice speaks in one, so a long reply
-  // fits if its chunks are paced rather than burst: a 429 says how long to wait, and the client is
-  // chunks ahead of the voice, so waiting it out costs nothing audible.
+  // A 429 says how long to wait, and the client is chunks ahead of the voice, so waiting out a short
+  // one costs nothing audible. The account's limits are on every response (docs/HUB-INTERNALS.md).
   let r;
   for (let attempt = 0; ; attempt++) {
     r = await fetch(URL, {
@@ -131,8 +129,7 @@ async function render(input, key, voice) {
     });
     if (r.status !== 429 || attempt >= 6) break;
     const body = await r.text();
-    // The per-minute cap names a wait of seconds; the DAILY cap (3600 characters, 100 requests on the
-    // free tier) names one of minutes or hours, which is not worth holding a play open for.
+    // A wait of minutes or more is not worth holding a play open for.
     const m = /try again in (?:(\d+)m)?([\d.]+)s/.exec(body);
     const named = m ? Number(m[1] || 0) * 60 + Number(m[2]) : 2;
     if (named > 20) { r = new Response(body, { status: 429 }); break; }

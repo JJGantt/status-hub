@@ -287,6 +287,7 @@ struct RootView: View {
         .onAppear {
             if !sessions.path.isEmpty { page = .sessions }
             sessions.speakModeChanged = { follow() }
+            SpokenCommands.shared.changed = { follow() }
             if phase == .active { alarm.activate() }
             follow()
             Task { await WatchSettings.refresh() }
@@ -371,7 +372,9 @@ struct RootView: View {
         // Home follows its thread whenever it is the page and the app is not in the background, INACTIVE
         // included: a raise can sit inactive for its whole length (a banner, the watch still waking), and
         // a reply that arrives then must land on the screen being looked at.
-        if phase != .background && page == .home { first.append(chat.activate()) } else { chat.deactivate() }
+        // A spoken command's session still to answer keeps it too, wrist-down, on any page: an answer it
+        // does not hear is one it cannot read aloud (`SpokenCommands`).
+        if (phase != .background && page == .home) || SpokenCommands.shared.isAwaitingSession { first.append(chat.activate()) } else { chat.deactivate() }
         // The day page draws food and training live, so it follows both or neither. The health page
         // is weeks, loaded when it appears (`loadHistory`), and needs neither stream.
         if live && page == .day { first.append(nutrition.activate()) } else { nutrition.deactivate() }

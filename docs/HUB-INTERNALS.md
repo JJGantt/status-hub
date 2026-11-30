@@ -2044,12 +2044,11 @@ the server, after the cache, because Orpheus ignores the API's `speed` field; ch
 nothing. The same ffmpeg pass shapes loudness (`shape`): a compressor, dynaudnorm and a limiter take
 every chunk to about -14 LUFS at -0.3 dBFS peak, roughly 11 dB louder than Orpheus renders it, because
 the watch's speaker is already at full volume and the audio is the only headroom left. A request with
-`surface: 'watch'` (the watch sends it) also cuts below 250 Hz and lifts 3 kHz for that speaker. The account is on Groq's free tier,
-1200 characters a minute — more than this voice speaks below about 1.3x (it speaks ~900 a minute at
-1x), so a 429 is waited out on the server (it names the
-wait) rather than failed, and the client's lead absorbs it. The free tier ALSO caps a day at 3600 characters and 100
-requests — two or three replies — and a 429 for that names a wait of minutes or more, so it fails at
-once rather than holding the play open. The first-sound delay and any stall
+`surface: 'watch'` (the watch sends it) also cuts below 250 Hz and lifts 3 kHz for that speaker. The Groq account's limits come back as headers on every
+response (`x-ratelimit-*`; read 2026-11-30: 100,000 requests and 50,000 tokens a minute), far above
+what spoken replies use. A 429 is still waited out on the server (it names the wait) rather than
+failed, and the client's lead absorbs it; one naming a wait over 20 seconds fails at once rather than
+holding the play open. The first-sound delay and any stall
 between chunks land in the hub log as `[tts-timing]`.
 
 The model needs its terms accepted once on the Groq account
@@ -2085,7 +2084,9 @@ button. The path, end to end:
 - Each device reads aloud every assistant row whose `request_id` or `reply_to` it remembers, once per row
   (the spoken ids are kept beside them), queued when one is already playing. A row that landed while the
   device was asleep is read when it next catches up: the phone on the thread's resync, the watch on its
-  thread load. Every one read is logged (`speak-auto`), and a failed TTS fetch is reported as a page error
+  thread load. The watch does not sleep through it: `/api/voice-reply/:id` answers `dispatched` when the
+  command started a session, and the watch stays awake for that session's answer (docs/WATCH.md § Hub
+  Speak). Every one read is logged (`speak-auto`), and a failed TTS fetch is reported as a page error
   (phone) or a client error (watch).
 
 Only the device that sent it speaks, because only it remembers the id: no device id is involved, and a

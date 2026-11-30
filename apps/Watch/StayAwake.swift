@@ -23,7 +23,9 @@ import AVFoundation
 /// **Home commands, not session follow-ups**: a session can work for many minutes, and holding the
 /// microphone that long costs battery for no benefit. The hub answers in seconds. The one
 /// exception is **speak mode** (`Sessions.speakMode`), which exists precisely so replies are read
-/// out wrist-down: while it is on this holds for as long as it is on, with no cut-off.
+/// out wrist-down: while it is on this holds for as long as it is on, with no cut-off. The other is a
+/// spoken command that started a session (`SpokenCommands.awaitingSession`): held until that session's
+/// answer lands, up to `SpokenCommands.sessionWait`.
 ///
 /// `refresh()` is called whenever what is waiting changes, and after anything that hands the audio
 /// session back (a recording ending, a spoken reply finishing), since that stops this too.
@@ -48,7 +50,8 @@ final class StayAwake {
 
     /// Holds or lets go to match what is waiting now.
     func refresh() {
-        if Sessions.shared.speakMode { start() }
+        // Speak mode, and a spoken command's session still to answer (`SpokenCommands`): no cut-off.
+        if Sessions.shared.speakMode || SpokenCommands.shared.isAwaitingSession { start() }
         else if !Chat.shared.waiting { spent = false; stop() }
         else if !spent { start(); armCutOff() }
     }
@@ -102,7 +105,8 @@ final class StayAwake {
         let this = hold
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.longest))
-            guard let self, self.holding, self.hold == this, !Sessions.shared.speakMode else { return }
+            guard let self, self.holding, self.hold == this, !Sessions.shared.speakMode,
+                  !SpokenCommands.shared.isAwaitingSession else { return }
             self.spent = true
             self.stop()
         }

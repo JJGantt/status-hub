@@ -622,6 +622,7 @@ final class Chat: ObservableObject {
                     tasks[msgId] = nil
                 } else {
                     Hub.log("answered", ["view": "chat", "id": requestId ?? ""])
+                    if outcome.dispatched == true, let id = requestId { SpokenCommands.shared.awaitSession(id) }
                     // The reply IS the end of the run, whether or not its `done` frame got here.
                     activity = []
                     // Shown from the answer itself. The thread is read again only when the answer did

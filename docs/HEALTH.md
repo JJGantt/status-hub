@@ -69,7 +69,11 @@ types, and sleep only after waking — so nothing here can react to heart rate a
 
 The same as sleep: the App ID's `HEALTHKIT` capability, and the user's grant on the Health sheet the app
 shows at the first launch after an update that asks for new types. Denied, queries return nothing
-and nothing errors; Health → Sharing → Apps → Status Hub is where it is changed.
+and nothing errors; Health → Sharing → Apps → Status Hub is where it is changed. HealthKit never says
+whether read access was granted, so what is reported (`ClientLog.fail`) is the request itself failing
+(`health-auth-failed`, `sleep-auth-failed`), an observer query's error (`health-sync-failed` /
+`sleep-sync-failed`, step `observer`), and every type whose background delivery was refused, in one line
+(`health-background-delivery-failed`, `sleep-background-delivery-failed`).
 
 ## Checking it
 

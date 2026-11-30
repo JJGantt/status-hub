@@ -89,16 +89,49 @@ final class HealthSync {
         let types = Self.allTypes
         // Sleep is asked for in the same sheet, and SleepSync starts only once it has been answered, so
         // its own request finds the question settled instead of putting a second sheet up beside this one.
-        store.requestAuthorization(toShare: [], read: Set(types).union([HKCategoryType(.sleepAnalysis)])) { [weak self] _, _ in
+        // HealthKit never says whether READ access was granted (a refusal looks like no data), so what is
+        // reported is the request itself failing, and every type whose background delivery was refused.
+        store.requestAuthorization(toShare: [], read: Set(types).union([HKCategoryType(.sleepAnalysis)])) { [weak self] ok, error in
+            if !ok || error != nil {
+                ClientLog.fail("health-auth-failed", ["error": error.map(ClientLog.describe) ?? "not authorized"])
+            }
             SleepSync.shared.start()
             guard let self else { return }
             self.loadUnits {
                 let observer = HKObserverQuery(queryDescriptors: types.map { HKQueryDescriptor(sampleType: $0, predicate: nil) }) { [weak self] _, _, done, error in
-                    guard error == nil, let self else { return done() }
+                    guard let self else { return done() }
+                    if let error {
+                        if !self.locked(error, "health-sync-failed") {
+                            ClientLog.fail("health-sync-failed", ["step": "observer", "error": ClientLog.describe(error)])
+                        }
+                        return done()
+                    }
                     self.sync(then: done)
                 }
                 self.store.execute(observer)
-                for t in types { self.store.enableBackgroundDelivery(for: t, frequency: .immediate) { _, _ in } }
+                // One line for every type refused, not one per type.
+                let group = DispatchGroup()
+                let lock = NSLock()
+                var refused: [String] = []
+                var firstError: String?
+                for t in types {
+                    group.enter()
+                    self.store.enableBackgroundDelivery(for: t, frequency: .immediate) { ok, error in
+                        if !ok || error != nil {
+                            lock.lock()
+                            refused.append(t.identifier.replacingOccurrences(of: "HKQuantityTypeIdentifier", with: "")
+                                .replacingOccurrences(of: "HKCategoryTypeIdentifier", with: ""))
+                            if firstError == nil { firstError = error.map(ClientLog.describe) }
+                            lock.unlock()
+                        }
+                        group.leave()
+                    }
+                }
+                group.notify(queue: self.queue) {
+                    guard !refused.isEmpty else { return }
+                    ClientLog.fail("health-background-delivery-failed", ["types": refused.sorted().joined(separator: ","),
+                                                                          "of": types.count, "error": firstError ?? "refused"])
+                }
             }
         }
     }

@@ -23,14 +23,29 @@ final class SleepSync {
 
     func start() {
         guard HKHealthStore.isHealthDataAvailable() else { return }
-        store.requestAuthorization(toShare: [], read: [type]) { [weak self] _, _ in
+        // HealthKit never says whether read access was granted, so the request failing is what is reported
+        // (HealthSync.start), with the observer's errors and a refused background delivery.
+        store.requestAuthorization(toShare: [], read: [type]) { [weak self] ok, error in
+            if !ok || error != nil {
+                ClientLog.fail("sleep-auth-failed", ["error": error.map(ClientLog.describe) ?? "not authorized"])
+            }
             guard let self else { return }
             let observer = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, done, error in
-                guard error == nil, let self else { return done() }
+                guard let self else { return done() }
+                if let error {
+                    if !self.locked(error, "sleep-sync-failed") {
+                        ClientLog.fail("sleep-sync-failed", ["step": "observer", "error": ClientLog.describe(error)])
+                    }
+                    return done()
+                }
                 self.sync(then: done)
             }
             store.execute(observer)
-            store.enableBackgroundDelivery(for: type, frequency: .immediate) { _, _ in }
+            store.enableBackgroundDelivery(for: type, frequency: .immediate) { ok, error in
+                if !ok || error != nil {
+                    ClientLog.fail("sleep-background-delivery-failed", ["error": error.map(ClientLog.describe) ?? "refused"])
+                }
+            }
         }
     }
 

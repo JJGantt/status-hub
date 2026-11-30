@@ -52,9 +52,10 @@ cat > "$OUT/ExportOptions.plist" <<PLIST
 </dict></plist>
 PLIST
 xcodebuild -exportArchive -archivePath "$OUT/StatusHub.xcarchive" -exportPath "$OUT/export" \
-  -exportOptionsPlist "$OUT/ExportOptions.plist" "${AUTH[@]}" 2>&1 | grep -E "error:|EXPORT" || true
-IPA="$(ls "$OUT"/export/*.ipa 2>/dev/null | head -1)"
-[ -n "$IPA" ] || { echo "export failed"; exit 1; }
+  -exportOptionsPlist "$OUT/ExportOptions.plist" "${AUTH[@]}" > "$OUT/export.log" 2>&1 || true
+grep -E "error:|EXPORT" "$OUT/export.log" || true
+IPA="$(ls "$OUT"/export/*.ipa 2>/dev/null | head -1 || true)"
+[ -n "$IPA" ] || { echo "export failed"; tail -30 "$OUT/export.log"; exit 1; }
 
 echo "uploading build $BUILD"
 xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER" 2>&1 | tail -4

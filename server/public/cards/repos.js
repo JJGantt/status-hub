@@ -1,15 +1,8 @@
-// Project picker — start a Claude session on the Mac from the phone.
+// The sessions pane: every session running or parked, and a row of it opens that session in place of
+// the list: its conversation, the turn in flight, and a composer that answers it (openSession, below).
 //
-// Tapping one enqueues a desk command; the Mac's orchestrator opens a Terminal running
-// `claude --remote-control <name>` and the session shows up in the Claude app, where the actual
-// work happens. The launcher only starts it — a clean session in the right directory, from anywhere.
-//
-// Above the projects is the list of sessions already running or parked, and a row of it opens that
-// session in place of the list: its last prompt and reply, the turn in flight, and a composer that
-// answers it (openSession, below).
-//
-// Everything in ~/repos is listed, git checkout or not: the branch chip and dirty dot simply don't
-// render for a plain directory.
+// Incident runs (the ops responder's agents) are their own tab, so the list he works from is only his
+// own sessions; the Incidents tab carries the working sweep while any of them is mid-turn.
 //
 // Self-fetching (NOT part of the status stream), like the todo pane. No-ops where #repospane is
 // absent (/page). Every wall's markup carries it, hidden on the kiosk, so it mounts there too.
@@ -21,21 +14,17 @@ import { openScreen } from '../screen.js';
 import { mountContent, mountLive } from '../sessiontabs.js';
 
 let mounted = false;
-let desk = { online: false };
-let machines = { mac: false, pi: false };
-let recorder = null;      // one shared recorder; only ever one repo is being dictated to
-let armed = null;         // the <li> currently listening
 let rows = [];            // every row of the last /api/sessions payload, running and parked
 let last = null;          // the last list payload load() drew, so showList can paint before refetching
 let cur = null;           // the session open in place of the list (openSession), or null for the list
 let opening = 0;          // counts openSession calls, so only the latest one paints
+let tab = 'main';        // which tab of the list is showing: 'main', or 'inc' for incident runs
 let allParked = false;    // the list was scrolled to its end, so it lists every parked session, not the recent ones
 // Pictures queued for the next message, as {url, name}: a local object URL to show, and the hub's
 // object name once it has landed. Cleared when they go, so a failed send keeps them.
 let shots = [];
 
-// 'now' / '20m' / '3h' / '5d' — how long ago this was last touched (HEAD commit for a repo, the
-// directory's mtime otherwise).
+// 'now' / '20m' / '3h' / '5d' — how long ago a session was last active.
 function ago(iso) {
   if (!iso) return '';
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -45,13 +34,7 @@ function ago(iso) {
   return Math.round(s / 86400) + 'd';
 }
 
-// Nearly everything sits on main, so that chip would just be a column of identical noise — show
-// the branch only when it's something you'd want to know before opening a session there. A
-// non-repo directory has no branch at all and renders the same as a plain `main`.
-const notable = (b) => !!b && b !== 'main' && b !== 'master';
-
-// Live and parked sessions, above the project list. This is the "is something being worked on"
-// question, and it belongs here because the answer is always about a repo.
+// Live and parked sessions, split into two tabs: his own and the incident runs.
 //
 // Running and parked rows are drawn alike: words sent to a parked session resume it wherever it
 // lives (`/api/sessions/followup`), and moving one is asked of the session itself, so neither state
@@ -76,38 +59,22 @@ function sessionsHtml(s) {
       `<button class="sess-x" data-act="hide" aria-label="Hide">\u00d7</button>` +
     '</li>';
 
-  let out = '<div class="sessions"><h3>Sessions</h3><ul>';
   // In the server's `n` order, running and parked interleaved: pins first, then by activity alone
   // (buildSessions), the same order every other surface lists them in.
-  out += [...res, ...ev].sort((a, b) => (a.n || 1e9) - (b.n || 1e9))
-    .map((x) => line(x, x.status === 'resident')).join('');
-  return out + '</ul></div>';
+  const all = [...res, ...ev].sort((a, b) => (a.n || 1e9) - (b.n || 1e9));
+  const inc = all.filter((x) => x.incident), own = all.filter((x) => !x.incident);
+  const busy = inc.some((x) => x.working), unread = inc.some((x) => x.unread);
+  const tabBtn = (key, label, cls) =>
+    `<button class="sess-tab${tab === key ? ' on' : ''}${cls}" data-tab="${key}">${label}</button>`;
+  const shownRows = tab === 'inc' ? inc : own;
+  return '<div class="sessions"><div class="sess-tabs">' +
+    tabBtn('main', 'Sessions', '') +
+    tabBtn('inc', `Incidents${inc.length ? ` <span class="sess-tab-n">${inc.length}</span>` : ''}`,
+      `${busy ? ' working' : ''}${unread ? ' unread' : ''}${inc.length ? '' : ' none'}`) +
+    '</div><ul>' + shownRows.map((x) => line(x, x.status === 'resident')).join('') + '</ul></div>';
 }
 
-function html(d) {
-  // Two targets, revealed on tap rather than shown always: the row is a list of projects first, and a
-  // launcher second. Tapping picks the project; the second tap picks the machine AND starts recording,
-  // so choosing a machine is never a separate decision from saying what you want done.
-  const targets =
-    `<span class="rp-go">` +
-      `<button class="rp-t" data-target="pi" title="Run on the Pi">\u{1F353}</button>` +
-      `<button class="rp-t" data-target="mac" title="Run on the Mac">\u{1F34E}</button>` +
-    `</span>`;
-  const rows = (d.repos || []).map((r) =>
-    `<li data-path="${esc(r.path)}">` +
-      `<div class="rp-main"><span class="rp-name">${esc(r.name)}</span>` +
-      `<span class="rp-meta">${notable(r.branch) ? `<span class="rp-branch">${esc(r.branch)}</span>` : ''}` +
-      `${r.dirty ? '<span class="rp-dirty" title="uncommitted changes"></span>' : ''}</span></div>` +
-      `<span class="rp-age">${esc(ago(r.last_active))}</span>` + targets +
-    '</li>').join('');
-  // Both buttons always launch: a machine that cannot take the work hands it to the next one, and Fly is
-  // always there to be woken (server lib/failover.js). Only the dimming says which machine is down.
-  const m = d.machines || {};
-  return sessionsHtml(d.sessions) +
-    `<div class="repos${m.pi ? '' : ' no-pi'}${m.mac ? '' : ' no-mac'}">` +
-    `<h3>Start a session</h3>` +
-    `<ul>${rows || '<li class="empty">No repos published</li>'}</ul></div>`;
-}
+const html = (d) => sessionsHtml(d.sessions);
 
 async function load() {
   const el = document.getElementById('repospane');
@@ -115,104 +82,14 @@ async function load() {
   let d;
   // A failure leaves whatever is drawn and is reported; the next look at the pane (it swiped into view,
   // the app back in front) tries again.
-  try { d = await (await fetch('/api/repos')).json(); } catch (e) { console.error('sessions pane: /api/repos failed', e); return; }
-  if (!d || d.error) { console.error('sessions pane: /api/repos answered', d && d.error); return; }
-  // Fetched alongside rather than folded into /api/repos: sessions change on their own schedule and
-  // a failure to read them must not blank the project list, which is the pane's primary job.
-  try { d.sessions = await (await fetch('/api/sessions' + (allParked ? '?parked=all' : ''))).json(); } catch (_) { d.sessions = null; }
-  if (d.sessions) keep(d.sessions);
-  desk = d.desk || { online: false };
-  machines = d.machines || { mac: desk.online, pi: false };
+  try { d = { sessions: await (await fetch('/api/sessions' + (allParked ? '?parked=all' : ''))).json() }; }
+  catch (e) { console.error('sessions pane: /api/sessions failed', e); return; }
+  if (!d.sessions || d.sessions.error) { console.error('sessions pane: /api/sessions answered', d.sessions && d.sessions.error); return; }
+  keep(d.sessions);
   last = d;
   if (cur) return;   // a session was opened while this was in flight; the list must not replace it
-  // Nor while a row is being dictated to: redrawing detaches that row, and the recording then has no
-  // row left to tap for sending or to show its status.
-  if (armed) return;
   el.innerHTML = html(d);
   wire(el);
-}
-
-// The hub answers once a machine has taken it — the one asked for, or the next one that would — and names
-// the machine; a launch it took but has not confirmed is then watched on its command row. The ceiling
-// only exists so a wedged daemon can't leave the row spinning forever.
-const MACHINE = { mac: 'the Mac', pi: 'the Pi', fly: 'Fly' };
-async function launch(li, prompt, target) {
-  if (li.dataset.say) return;   // a launch is in flight, or its result is still on screen
-  const say = (cls, text) => { li.className = cls; li.dataset.say = text; };
-  say('busy', `Opening on ${MACHINE[target]}…`);
-  try {
-    const r = await (await fetch('/api/repos/open', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: li.dataset.path, target, ...(prompt ? { prompt } : {}) }),
-    })).json();
-    if (!r.id) throw new Error(r.error || 'failed');
-    const on = MACHINE[r.machine] || MACHINE[target];
-    for (let i = 0; i < 20 && !r.confirmed; i++) {       // ~20s ceiling
-      await new Promise((res) => setTimeout(res, 1000));
-      const c = await (await fetch('/api/repos/cmd/' + encodeURIComponent(r.id))).json();
-      if (c.status === 'done') { r.confirmed = true; break; }
-      if (c.status === 'error' || c.status === 'expired') { say('bad', c.detail || c.status); break; }
-      if (i === 19) say('bad', `No response from ${on}`);
-    }
-    if (r.confirmed) say('ok', `Open on ${on}`);
-  } catch (e) {
-    say('bad', String(e.message || e));
-  }
-  setTimeout(() => { li.className = ''; delete li.dataset.say; }, 4000);
-}
-
-// Tapping a repo DICTATES the session's opening message rather than launching bare. The session is
-// going to want to know what you came for, and saying it while the terminal is still opening beats
-// typing it into a fresh prompt on the Mac afterwards.
-//
-// PRESS TO START, PRESS TO SEND, like every press-to-talk button here: the machine's button starts it,
-// and tapping the row (or that button) again sends it. Leaving for something else (another row, a
-// session, the reset) CANCELS: that recording has lost what it was for.
-//
-// `dryWhen: () => true` is the whole trick: the recorder then posts to /api/voice-command?dry=1, which
-// transcribes and returns the text INSTEAD of enqueueing it as a voice command — this is a prompt for
-// a session, not something the voice worker should act on.
-function beginDictation(li, target) {
-  if (armed === li) { finishDictation(); return; }
-  if (armed) cancelDictation();
-  armed = li;
-  li.className = 'rec';
-  li.dataset.say = target === 'mac' ? 'Listening… → Mac' : 'Listening… → Pi';
-  const rec = recorder = makeRecorder({
-    dryWhen: () => true,
-    onStatus: (t) => { if (armed === li && t) li.dataset.say = t; },
-    // The recorder is idle again. If no transcript took the row first, the clip failed or was
-    // refused: its status stays on the row briefly, and the row is let go so it can be used again.
-    onState: (s) => {
-      if (s !== 'idle' || armed !== li || recorder !== rec) return;
-      armed = null; recorder = null;
-      li.className = 'bad';
-      setTimeout(() => { if (armed !== li) { li.className = ''; delete li.dataset.say; } }, 2500);
-    },
-    onTranscript: (text) => {
-      const prompt = String(text || '').trim();
-      armed = null; recorder = null;
-      li.className = ''; delete li.dataset.say;
-      // Nothing said → don't silently open a bare session; the tap was probably a mistake.
-      if (!prompt) { li.className = 'bad'; li.dataset.say = 'Nothing heard';
-        setTimeout(() => { li.className = ''; delete li.dataset.say; }, 2500); return; }
-      launch(li, prompt, target);
-    },
-  });
-  rec.start();
-}
-
-// The second press: end the recording and send it. The row keeps `armed` until the transcript (or
-// the failure) arrives, so its status line shows the upload.
-function finishDictation() {
-  if (recorder) recorder.stop();
-}
-
-function cancelDictation() {
-  if (!armed) return;
-  try { recorder && recorder.cancel(); } catch (_) {}
-  armed.className = ''; delete armed.dataset.say;
-  armed = null; recorder = null;
 }
 
 async function sessionAction(li, act) {
@@ -236,23 +113,13 @@ function wire(el) {
   // The row itself opens the session; its buttons act on it without opening it.
   el.querySelectorAll('li.sess[data-id]').forEach((li) =>
     li.addEventListener('click', () => openSession(li.dataset.id)));
-  el.querySelectorAll('li[data-path]').forEach((li) => {
-    li.addEventListener('click', () => {
-      if (armed === li) { finishDictation(); return; }   // recording into this row: the tap sends it
-      // First tap opens the machine choice; tapping the row again closes it. Only one row at a time,
-      // so the pane never shows two half-made decisions.
-      const open = li.classList.contains('pick');
-      el.querySelectorAll('li[data-path].pick').forEach((o) => o.classList.remove('pick'));
-      if (!open) li.classList.add('pick');
-    });
-    li.querySelectorAll('.rp-t').forEach((b) =>
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const target = b.dataset.target;
-        li.classList.remove('pick');
-        beginDictation(li, target);
-      }));
-  });
+  // A tab redraws from the payload already in hand; the next load brings it current anyway.
+  el.querySelectorAll('.sess-tab').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (tab === b.dataset.tab) return;
+      tab = b.dataset.tab;
+      if (last) { el.innerHTML = html(last); wire(el); }
+    }));
 }
 
 // ---- one session, opened in place of the list -------------------------------------------------
@@ -746,7 +613,6 @@ const PLAY_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentC
 async function openSession(id) {
   const el = document.getElementById('repospane');
   if (!el || !id) return false;
-  cancelDictation();
   follow();
   // A parked row whose conversation is running again under a newer row opens as that one.
   const tapped = rows.find((r) => r.id === id);
@@ -889,8 +755,7 @@ async function openSession(id) {
   const fromBox = () => sendWords(box.value, cur, cur && cur.boxDictated ? 'dictated' : 'typed');
   el.querySelector('.sv-send').addEventListener('click', fromBox);
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fromBox(); } });
-  // Spoken words go straight in, as they do on the watch and as this pane's launcher sends a dictated
-  // prompt: `dryWhen` has the hub transcribe without enqueueing a voice command, and the transcript
+  // Spoken words go straight in, as they do on the watch: `dryWhen` has the hub transcribe without enqueueing a voice command, and the transcript
   // is sent as the follow-up. PRESS TO START, PRESS TO SEND, the same as every mic button (makeRecorder).
   at.rec = makeRecorder({
     dryWhen: () => true,
@@ -979,7 +844,7 @@ async function showList() {
   const pane = el && el.closest('.pane');
   if (pane) pane.classList.remove('sv-open');
   // The list as it was last drawn goes up in the same frame, and the fetch then brings it current:
-  // waiting on /api/repos and /api/sessions back to back left the pane black for most of a second.
+  // waiting on /api/sessions left the pane black for most of a second.
   if (el && last) { el.innerHTML = html(last); wire(el); }
   await load();
 }
@@ -995,19 +860,18 @@ function remember(id) {
 function remembered() { try { return sessionStorage.getItem(SV_KEY); } catch (_) { return null; } }
 
 // Back to now: the pane shows the list again, which is what a fresh load shows.
-window.addEventListener('hubreset', () => { if (cur) showList(); });
+window.addEventListener('hubreset', () => {
+  const back = tab !== 'main';
+  tab = 'main';
+  if (cur) showList();
+  else if (back && last) { const el = document.getElementById('repospane'); if (el) { el.innerHTML = html(last); wire(el); } }
+});
 
-// Called by the native app when a repo widget row is tapped (statushub://repo/<path>). The widget
-// can't reach a microphone, so it hands the choice over and the recording happens here.
-window.__startRepoSession = async (path) => {
-  const el = document.getElementById('repospane');
-  if (!el) return;
+// Called by the native app when a repo widget row is tapped (statushub://repo/<path>). Sessions are no
+// longer started from the phone, so it lands on the session list.
+window.__startRepoSession = async () => {
   try { window.__showPane && window.__showPane('repos'); } catch (_) {}
   await showList();
-  const li = el.querySelector(`li[data-path="${CSS.escape(String(path))}"]`);
-  if (!li) return;
-  li.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  beginDictation(li, machines.pi ? 'pi' : 'mac');
 };
 
 // Called by the native app when a session's reply notification is tapped: opens that session, so

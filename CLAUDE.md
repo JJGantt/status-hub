@@ -692,7 +692,9 @@ Where the queue has got to is decided in `lib/musicqueue.js` by the same rule da
 **SESSIONS sits immediately left of home**, where the walls put their chat pane. It is the one pane
 reached by swiping rather than by tapping something, and it is the answer to the home page's session
 block, which is deliberately only a list. Tapping a row there lands here with that session's whole
-conversation and a composer.
+conversation and a composer. Its list is two tabs, Sessions and Incidents: incident runs are listed
+only under Incidents, whose tab carries the working sweep while any of them is mid-turn and the amber
+edge while one has an unread answer. It does not start sessions.
 
 **A session row carries marks that answer different questions.** A PIN beside the name is a session the
 user pinned — pins are a set, and they head every list, most recently pinned first. `on` is the SHOWN

@@ -195,9 +195,8 @@ them into `veg_g` / `dark_green_g` / `fruit_g` (dark green ⊂ veg).
   - **Due** — everything with a due date, across every list, from `/api/due-widget`, and
     **interactive**: tap a row for its two options — open it in the app, or clear it through the same
     `/api/todos/clear` every other surface uses.
-  - **Projects** — the Mac's repos from `/api/repos-widget`. Tapping a row and confirming hands the
-    path to the app (`statushub://repo/<path>`), which lands on the repos pane and starts dictating
-    the session's first message — a widget extension has no microphone of its own.
+  - **Projects** — the Mac's repos from `/api/repos-widget`. Tapping a row and confirming opens the
+    app on the sessions pane (`statushub://repo/<path>`); the phone does not start sessions.
   - See [docs/HUB-INTERNALS.md](docs/HUB-INTERNALS.md) §9b.
 - **Apple Watch** — `status-hub/apps/Watch/`, native (watchOS has no web view) and embedded in the
   iOS app. Five pages: the sessions, each opening to its last reply and live tool calls (with what it

@@ -62,13 +62,4 @@ module.exports = function (ctx) {
       res.json({ ok: true });
     } catch (e) { fail(res, e); }
   });
-
-  // Poll target for the launch button: pending -> running -> done | error | expired.
-  gated.get('/api/repos/cmd/:id', async (req, res) => {
-    try {
-      const rows = await sb(`desk_commands?id=eq.${encodeURIComponent(req.params.id)}&select=status,detail`);
-      if (!rows.length) return res.status(404).json({ error: 'not found' });
-      res.json(rows[0]);
-    } catch (e) { fail(res, e); }
-  });
 };

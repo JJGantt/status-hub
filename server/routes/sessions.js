@@ -77,24 +77,6 @@ module.exports = function (ctx) {
                        source === 'mac' ? 'pi' : 'mac', agent, routeDeps || desk.deps(agent));
   }
 
-  gated.get('/api/repos', async (req, res) => {
-    try {
-      const [repos, presence] = await Promise.all([
-        sb('repos?select=path,name,branch,dirty,last_active&order=last_active.desc.nullslast'),
-        sb('worker_presence?worker=in.(desk,pi-desk)&select=worker,last_seen'),
-      ]);
-      const fresh = (w) => {
-        const row = (presence || []).find((p) => p.worker === w);
-        const t = row && row.last_seen;
-        return !!t && (Date.now() - new Date(t).getTime()) / 1000 <= DESK_STALE_S;
-      };
-      // Reported per machine so each button can be enabled on its own: the Pi is nearly always up while
-      // the Mac sleeps, and one `online` flag could not express that.
-      const desk = { online: fresh('desk'), seen: ((presence || []).find((p) => p.worker === 'desk') || {}).last_seen || null };
-      res.json({ repos: repos || [], desk, machines: { mac: fresh('desk'), pi: fresh('pi-desk') } });
-    } catch (e) { fail(res, e); }
-  });
-
   // Live and parked Claude sessions on the Pi. This is the ambient indicator: what is being worked on,
   // and on which repo — answered by selecting rows rather than by any separate bookkeeping.
   // When a session last did something: its last turn boundary (`active_at` — a prompt sent or a turn

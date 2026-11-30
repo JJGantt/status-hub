@@ -667,7 +667,7 @@ surface pointing the rings at a selected day moves all seven of them together ·
 dated item — every occurrence is a real row, so nothing is projected; `?month=` pages, `?wall=1` adds
 the day timeline and reads `calendar_months` for the spread, `?day=1` is the timeline alone and
 `&full=1` makes it a rolling ±12h window instead of a calendar day — see the dial below, and
-`&ahead=N` adds the N days after today as `ahead`) · `/api/badge` · `/api/repos` ·
+`&ahead=N` adds the N days after today as `ahead`) · `/api/badge` ·
 **A session reply's notification is a SUMMARY**, written by the machine that produced the reply, not
 by the hub. The orchestrator (voice-pipeline `sessionWatch.js`, `summarise`) runs the answer through
 `claude -p --model haiku` on its own subscription, posts `done` at once with `summary_coming`, then a
@@ -682,7 +682,7 @@ prompt's id and, when the host typed them for a command, that command's id; `too
 it says between calls; `done` with the whole reply and its prompt. **Each becomes one event of the
 conversation's list** — `logFrame` — and goes out as an `ev` frame with its seq; see the event log
 below) ·
-`/api/repos/cmd/:id` · `/api/sessions` (live desk sessions + the follow-up `focus`; `?brief=1`, the watch's, drops every row's `last_reply`; each row carries
+`/api/sessions` (live desk sessions + the follow-up `focus`; `?brief=1`, the watch's, drops every row's `last_reply`; each row carries
 `unread`, a finished reply nobody has opened) · `/api/sessions/seen` (opening one stamps
 `desk_sessions.seen_at`, which is what clears it on every surface) ·
 `/api/session-stream` (SSE: `ev` — one event of a conversation's list, with its seq and the hub's
@@ -1118,36 +1118,23 @@ Voice/MCP writes them (data-layer tools); the hub surfaces them:
 
 ---
 
-## 6b. Desk control — the repo picker
+## 6b. Desk control — launching and routing sessions
 
-Start a Claude session on the Mac from the phone: tap a project, a Terminal opens there running
-`claude --remote-control <name>`, and the session is waiting in the Claude app. The hub only starts
-it; the work happens over Remote Control.
-
-**Every directory in `~/repos` is listed, git checkout or not** — filtering on `.git` would hide
-active work in a directory that is deliberately not a repo. Git is decoration: the
-branch chip and dirty dot render only when the directory happens to be a checkout, and `last_active`
-falls back to the directory's mtime.
+The phone does not start sessions: they are started by voice (the data MCP's `start_session`) or
+opened by hand in a Terminal. What the hub keeps is the routing behind `POST /api/repos/open` and the
+session verbs, and the sessions pane (`public/cards/repos.js`), which lists what is running and parked
+in two tabs — his own sessions and the ops responder's incident runs (`incident` on the row), the
+Incidents tab carrying the working sweep while any of them is mid-turn.
 
 This server is on Fly — it can't see the Mac's filesystem or reach it over the LAN — so Supabase
 carries both directions and a daemon on the target machine owns everything local: the Mac's
 **voice-orchestrator** (Terminal tabs) and the Pi's **pi-desk** (tmux, so a session outlives the
-laptop closing). The phone picks the Pi or the Mac; when that one cannot take it, the hub sends it to
-the other, then to the Fly session machine (`pi-desk` on `jared-desk-fly`) — SESSIONS.md § 5.
+laptop closing).
 
-```
-orchestrator ──scan ~/repos (60s)──▶ repos table ──▶ GET /api/repos ──▶ cards/repos.js
-cards/repos.js ──POST /api/repos/open──▶ desk_commands ──realtime──▶ orchestrator ──▶ Terminal
-orchestrator ──beat(30s)──▶ worker_presence(worker='desk') ──▶ the Mac's button dims while it sleeps
-```
-
-- **Card:** `public/cards/repos.js` — the phone's sessions swipe pane, self-fetching. The age column doubles as
-  launch feedback (blue → green/red), naming the machine the launch landed on; a launch a machine took
-  but has not confirmed is watched on `/api/repos/cmd/:id`.
-- **Endpoints:** `GET /api/repos` (repos + desk presence) · `POST /api/repos/open` (route and launch;
-  answers `{id, machine, confirmed, rerouted}`) · `GET /api/repos/cmd/:id` (pending → running → done |
-  error | expired) · `GET /api/failures` + `POST /api/failures/:id/{retry,dismiss}` (commands that never
-  ran; a retry goes through the same routing as a new one).
+- **Endpoints:** `POST /api/repos/open` (route and launch a published `repos` row; answers
+  `{id, machine, confirmed, rerouted}`; no client calls it now, and `desk-routes.test.js` drives the
+  routing through it) · `GET /api/failures` + `POST /api/failures/:id/{retry,dismiss}` (commands that
+  never ran; a retry goes through the same routing as a new one).
 - **A launch goes to the next machine, not to a dead letter, when its machine cannot take it.**
   `server/lib/failover.js` is data-layer desk.ts's routing restated (the hub has no dependency on
   data-layer, and the two must agree): the machine asked for if it is beating and signed in, else the
@@ -1252,7 +1239,7 @@ projection, for a surface showing a single session rather than the list.
 
 ### One session, open on the phone
 
-Tapping a row of the repos pane's sessions list opens that session in place of the list
+Tapping a row of the sessions pane's list opens that session in place of the list
 (`openSession` in `cards/repos.js`), and `‹ Sessions` goes back — so does a rightward swipe
 anywhere on the view (`swipeBack`), which this pane can take because it is the leftmost and the panes
 scroller has nothing to do with a drag that way. It is claimed only once the drag is clearly

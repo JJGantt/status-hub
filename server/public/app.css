@@ -576,26 +576,27 @@ body.tv.phonewall .pane-reports{padding:12px 12px 70px;overflow:hidden;display:f
 body.tv.phonewall .pane-reports .card{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
   background:#151a20!important;border:1px solid #222a33;border-radius:12px;overflow:hidden}
 body.tv.phonewall .pane-reports .reportscard>div{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow-y:auto}
-/* Repo picker — tap a repo to open a remote-controlled Claude session on the Mac. */
 .reposcard{padding:14px}
-.repos h3{margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#8b96a5}
-.repos ul{list-style:none;margin:0;padding:0}
-.repos li{display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid #1c232b}
-.repos li:last-child{border-bottom:none}
-.repos li[data-path]{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.repos li[data-path]:active{background:#0e1318}
-.repos .rp-main{flex:1 1 auto;min-width:0;display:flex;align-items:baseline;gap:9px}
-.repos .rp-name{font-size:16px;color:#e6ebf2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.repos .rp-meta{flex:0 0 auto;display:flex;align-items:center;gap:6px}
-.repos .rp-branch{font-size:12px;color:#8b96a5}
-.repos .rp-dirty{width:7px;height:7px;border-radius:50%;background:#e6b93d}
-/* Sessions panel — live and parked Claude sessions on the Pi, above the project list.
+/* Sessions panel — live and parked Claude sessions.
    A live row is marked by a green dot; a parked one offers `resume` instead. The two are drawn
    differently on purpose: tapping something expecting it to be live and finding it isn't is the
    confusion this avoids. */
 .sessions{margin:0 0 16px}
-.sessions h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:13px;font-weight:700;
-  letter-spacing:.4px;text-transform:uppercase;color:#8b96a5}
+/* Two tabs: his own sessions, and the ops responder's incident runs (cards/repos.js sessionsHtml). The
+   Incidents tab carries the working sweep while any incident is mid-turn, and the amber edge while one
+   has an answer nobody has opened, so activity there shows from the other tab. */
+.sess-tabs{display:flex;gap:6px;margin:0 0 8px}
+.sess-tab{position:relative;clip-path:inset(0);flex:0 0 auto;background:#10151b;border:1px solid #222a33;border-radius:8px;
+  padding:6px 12px;font-size:13px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:#8b96a5;
+  cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sess-tab.on{background:#1f2731;color:#e6ebf2;border-color:#3a4450}
+.sess-tab[data-tab=inc].on{background:#381614;border-color:#5a2420}
+.sess-tab.none{opacity:.45}
+.sess-tab.unread{box-shadow:inset 2px 0 0 #e0a03a}
+.sess-tab-n{margin-left:4px;color:#c7cdd6;font-variant-numeric:tabular-nums}
+.sess-tab.working::before{content:'';position:absolute;left:0;width:40%;bottom:0;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,#4fd1c5,transparent);will-change:transform;
+  animation:sessSweep 1.8s steps(27) infinite}
 .sessions ul{list-style:none;margin:0;padding:0}
 .sessions li.sess{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid #1c232b}
 .sessions .sess-main{flex:1 1 auto;min-width:0}
@@ -698,29 +699,6 @@ body.tv.phonewall .pane-repos.sv-open #repospane{flex:1 1 auto;min-height:0;disp
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sv-status:empty{display:none}
 .sv.sending .sv-send{opacity:.5;pointer-events:none}
-.repos .rp-age{flex:0 0 auto;font-size:12px;color:#8b96a5}
-/* Launch feedback replaces the age column: blue while the Mac works, then green or red. */
-.repos li[data-say] .rp-age{display:none}
-.repos li[data-say]::after{content:attr(data-say);flex:0 0 auto;font-size:12px;text-align:right}
-.repos li.busy::after{color:#3b82f6}
-.repos li.ok::after{color:#39d353}
-.repos li.bad::after{color:#f85149;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Listening for the session's opening message. Red and pulsing like the voice FAB, so a live mic
-   is never ambiguous — the row is recording until it stops on its own or you tap again. */
-/* Machine picker: hidden until the row is tapped. Showing both on every row turns a project list
-   into a wall of buttons; revealing them on tap keeps the list readable and makes choosing a machine
-   part of the same gesture as saying what you want done. */
-.repos .rp-go{flex:0 0 auto;display:none;gap:6px;margin-left:8px}
-.repos li.pick .rp-go{display:flex}
-.repos li.pick .rp-age{display:none}
-.repos .rp-t{background:#1a222c;border:1px solid #2a333f;border-radius:8px;font-size:16px;
-  line-height:1;padding:6px 9px;cursor:pointer}
-.repos .rp-t:active{background:#2a333f}
-/* A machine that isn't reachable is dimmed rather than hidden — its absence is information. */
-.repos.no-pi .rp-t[data-target=pi],.repos.no-mac .rp-t[data-target=mac]{opacity:.28}
-.repos li.rec::after{color:#e5484d}
-.repos li.rec{animation:wallpttPulse 1s ease-in-out infinite}
-.repos li.empty{color:#5d6672;font-size:14px}
 .todocard{padding:14px}
 .todo section{margin:0 0 20px}
 .todo .sublists{margin:12px 0 0 4px;padding-left:12px;border-left:2px solid #222a33}

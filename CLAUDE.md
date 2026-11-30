@@ -510,6 +510,11 @@ It also beats app.css's `body.tv.wallportrait` block on equal specificity, by lo
   `innerHTML` over the whole thread loses the browser's scroll memory, and restoring it by hand is how
   a dozen special cases (a "came back" flag, a settling window, a reading test) accumulated before.
   A view that wants a new way to move is adding a fourth rule; that is a decision for Jared, not a fix.
+  **THE JUMP CHEVRON** is the one user-asked move on top of the three: whenever a thread is not at its
+  very end, a small chevron sits over the bottom of the box, and a tap lands on the newest message the
+  way opening does (following again) — or, already past that message's top, goes to the end. It lives in
+  `threadScroll` as a SIBLING of the box (`syncKeyed` deletes keyless children), so every thread has it;
+  the watch's home and session pages draw the same (`JumpChevron`, docs/WATCH.md).
   **A SPOKEN COMMAND APPEARS BEFORE THE REPLY DOES.** The worker writes the user bubble only
   once a run is over — deliberately, so a wake-word false positive never lands in the thread — so
   nothing in the thread itself marks the gap between speaking and answering. `onPending` in

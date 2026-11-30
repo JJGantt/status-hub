@@ -86,6 +86,9 @@ struct Message: Decodable, Identifiable, Equatable {
     var mode: String? = nil
     /// Set by the hub on a live row that opens a new context (a gap, or the day's start).
     var ctx_break: Bool? = nil
+    /// When the row was written: where a row arriving live goes in the thread (`Chat.take`). Postgres's
+    /// own format, the same width on every row, so the strings compare in time order.
+    var created_at: String? = nil
 }
 
 enum HubError: LocalizedError {

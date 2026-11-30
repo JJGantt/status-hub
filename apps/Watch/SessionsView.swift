@@ -202,6 +202,9 @@ struct SessionView: View {
     @State private var landed = false
     /// The item the page landed on, re-applied while the turns lay out.
     @State private var spot: String?
+    /// Rows with any part on screen, and rows with their top on screen, for the jump chevron (`edgesSeen`).
+    @State private var rowSeen: Set<String> = []
+    @State private var topSeen: Set<String> = []
     @Environment(\.onScreen) private var onScreen
 
     @ObservedObject private var speaker = Speaker.shared
@@ -287,6 +290,17 @@ struct SessionView: View {
             // transcribed, then each tool call as it comes, then the reply — whichever is last, while
             // following. Never an older one: the tool calls and the user's words stay until the reply that
             // replaces them is in hand (`Sessions.sessionFrame`).
+            // **The jump chevron**, while the end is off screen and no dialog holds the bottom of the glass.
+            // After the tap gesture, so a tap on it does not also record.
+            .overlay {
+                Color.clear
+                    .overlay(alignment: .bottom) {
+                        if !atEnd && ask == nil && handoff == nil && newest != nil {
+                            JumpChevron { jumpToNewest(proxy) }
+                        }
+                    }
+                    .ignoresSafeArea(.container, edges: .bottom)
+            }
             .onChange(of: newest) { _, _ in if following { toNewest(proxy) } }
             // Off screen while following the newest: the earlier turns the user asked for go again, so the
             // next swipe back lays out only the default.
@@ -528,6 +542,20 @@ struct SessionView: View {
         toSpot(proxy)
     }
 
+    /// The jump chevron: following again, onto the newest item, or to the end when already past its top.
+    private func jumpToNewest(_ proxy: ScrollViewProxy) {
+        let past = newest.map { rowSeen.contains($0) && !topSeen.contains($0) } ?? false
+        Hub.log("session-jump", ["row": key, "past": past])
+        refollow("chevron")
+        if past {
+            atBottom = true
+            jumping = true
+            proxy.scrollTo(PagedScroll<EmptyView>.endId, anchor: .bottom)
+        } else {
+            toNewest(proxy)
+        }
+    }
+
     /// Back onto the item the page is on, as the content re-lays out under it.
     private func toSpot(_ proxy: ScrollViewProxy) {
         guard let id = spot ?? newest else { return }
@@ -589,6 +617,7 @@ struct SessionView: View {
             }
             ForEach(shown, id: \.seq) { e in
                 row(e).id("ev\(e.seq)")
+                    .edgesSeen("ev\(e.seq)", any: $rowSeen, top: $topSeen)
             }
             // The user's words on their way from this watch, dimmed until the hub has them.
             ForEach(placeholders, id: \.msgId) { p in

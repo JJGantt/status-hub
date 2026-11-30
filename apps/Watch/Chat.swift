@@ -396,12 +396,12 @@ final class Chat: ObservableObject {
         }
     }
 
-    /// Rows the hub has written, put into the thread in place (an update) or at its end (a new row).
+    /// Rows the hub has written, put into the thread in place (an update) or where they belong (a new row).
     /// What a voice frame and an answer bring: nothing here waits on reading the thread again.
     private func take(_ rows: [Message]) {
         var next = thread
         for row in rows {
-            if let i = next.firstIndex(where: { $0.id == row.id }) { next[i] = row } else { next.append(row) }
+            if let i = next.firstIndex(where: { $0.id == row.id }) { next[i] = row } else { next.insert(row, at: Self.place(row, in: next)) }
         }
         if next.count > Self.threadCap { next.removeFirst(next.count - Self.threadCap) }
         guard next != thread else { return }
@@ -410,6 +410,38 @@ final class Chat: ObservableObject {
         hold()
         noteShown()
     }
+    /// **Where a new row goes: by when it was written, never by when it got here.** The worker writes a
+    /// command's words and its reply in one transaction, but they reach the watch separately (two message
+    /// frames, the answer's own rows, a reload), and in no promised order. Appended on arrival, a reply
+    /// that came first put its own command under it. A row with no time (the fallback's) goes at the end,
+    /// and a command's words always go above a reply to them already in the thread.
+    static func place(_ row: Message, in rows: [Message]) -> Int {
+        var at = rows.count
+        if let t = row.created_at, let i = rows.firstIndex(where: { ($0.created_at ?? "") > t }) { at = i }
+        if row.role == "user", let rid = row.request_id,
+           let i = rows.firstIndex(where: { $0.role == "assistant" && $0.request_id == rid }) { at = min(at, i) }
+        return at
+    }
+
+    /// **A reply drawn above the words that asked for it is a failure**, reported once per command so the
+    /// responder opens an incident: the store has them in order, so it is this view that put them wrong.
+    /// Checked on what home draws (`recent`) at the end of `hold()`, which every change to the thread ends in.
+    private func checkOrder() {
+        let rows = recent
+        var replyAt: [String: Int] = [:]
+        var seen: Set<String> = []
+        for (i, m) in rows.enumerated() {
+            guard seen.insert(m.id).inserted, let rid = m.request_id else { continue }
+            if m.role == "assistant" { if replyAt[rid] == nil { replyAt[rid] = i }; continue }
+            guard m.role == "user", let r = replyAt[rid], !misordered.contains(rid) else { continue }
+            misordered.insert(rid)
+            Hub.fail("thread-misordered", ["id": rid, "why": "a reply is drawn above the command that asked for it",
+                                            "reply_at": r, "words_at": i, "rows": rows.count, "held": held.count,
+                                            "words": String((m.text ?? "").prefix(80))])
+        }
+    }
+    private var misordered: Set<String> = []
+
     /// Another device's command whose row is in the thread has landed.
     private func dropAnswered() {
         let answered = Set(thread.compactMap(\.request_id))
@@ -460,6 +492,11 @@ final class Chat: ObservableObject {
             held.append(m)
         }
         held.removeAll { tail.contains($0.id) }
+        // In the thread's order, since they were added in the order they came to be held.
+        let at = Dictionary(thread.enumerated().map { ($1.id, $0) }) { a, _ in a }
+        let sorted = held.sorted { (at[$0.id] ?? .max) < (at[$1.id] ?? .max) }
+        if sorted != held { held = sorted }
+        checkOrder()
     }
 
     /// An answer has been read: on screen with the wrist up long enough, or its notification swiped

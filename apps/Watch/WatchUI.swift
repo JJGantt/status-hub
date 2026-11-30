@@ -387,6 +387,48 @@ enum Landing {
 /// How far a page's content stops short of the bottom of the glass, so its last line clears the curved
 /// bottom corners when scrolled to the end. The bar that used to live there is gone; this is only the
 /// curve.
+/// **The jump chevron** at the bottom of a thread (home, a session), shown while the very end is not on
+/// screen. A tap lands on the newest item as opening the page does, or, already past that item's top, goes
+/// to the end. The phone's threads draw the same (`threadScroll` in public/shared.js).
+struct JumpChevron: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(Color(hex: "#d5dde6"))
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Color(hex: "#161c22")))
+                .overlay(Circle().stroke(Color(hex: "#3a434d"), lineWidth: 1))
+                .frame(width: 44, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension View {
+    /// Records whether any part of this row is on screen (`any`) and whether its top edge is (`top`), by
+    /// `id`. A row partly on screen with its top not is a row scrolled past its top, which is what the
+    /// jump chevron asks. Visibility, not offsets, which this app does not trust (docs/WATCH.md).
+    func edgesSeen(_ id: String, any: Binding<Set<String>>, top: Binding<Set<String>>) -> some View {
+        self
+            .overlay(alignment: .top) {
+                Color.clear.frame(height: 1)
+                    .onScrollVisibilityChange(threshold: 1) { s in
+                        if s { top.wrappedValue.insert(id) } else { top.wrappedValue.remove(id) }
+                    }
+            }
+            .background {
+                Color.clear
+                    .onScrollVisibilityChange(threshold: 0.01) { s in
+                        if s { any.wrappedValue.insert(id) } else { any.wrappedValue.remove(id) }
+                    }
+            }
+    }
+}
+
 enum PageInset {
     static let bottom: CGFloat = 12
 }

@@ -149,6 +149,12 @@ the crown is not trusted to report a scroll phase. The read rule (`looking`: the
 scene not in the background, so a notification banner over the app is not the look ending) decides only
 what counts as read, never where the view is.
 
+**The jump chevron** (`JumpChevron` in `WatchUI.swift`) sits at the bottom of home and of a session page
+whenever the end marker is off screen (not on a session while its ask or handoff card holds the bottom).
+A tap lands on the newest item as opening does, following again; when that item is already scrolled past
+its top — partly on screen with its top edge not (`edgesSeen`, two visibility markers per row) — it goes to
+the end instead. An overlay applied after the page's tap gesture, so pressing it never records.
+
 **Staying put takes two things SwiftUI does not do by itself.** Following, the landing is re-applied as
 the thread lays out over several passes, because one jump lands short (`layout`); let go at the end, the
 end is kept on screen instead (`atBottom`). Not following, nothing re-lands, and **nothing drops off the

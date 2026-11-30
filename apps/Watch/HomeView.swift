@@ -54,6 +54,9 @@ struct HomeView: View {
     /// placing itself as it opens. After it, any move that is not a change of content height is the user's
     /// (`userScrolled`), which is how the crown counts: it is not trusted to report a scroll phase.
     @State private var ownMoveUntil = Date.distantPast
+    /// Rows with any part on screen, and rows with their top on screen, for the jump chevron (`edgesSeen`).
+    @State private var rowSeen: Set<String> = []
+    @State private var topSeen: Set<String> = []
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -78,6 +81,7 @@ struct HomeView: View {
                                   engine: m.role == "assistant" ? m.engine : nil)
                             .id("msg\(m.id)")
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights["msg\(m.id)"] = $0 }
+                            .edgesSeen("msg\(m.id)", any: $rowSeen, top: $topSeen)
                             .onScrollVisibilityChange(threshold: shownAt(m)) { shown in
                                 if shown { visible.insert(m.id) } else { visible.remove(m.id) }
                                 attend()
@@ -86,6 +90,7 @@ struct HomeView: View {
                     // What the hub heard, until the turn itself lands in the thread.
                     ForEach(Array(chat.pending.enumerated()), id: \.offset) { i, words in
                         ThreadRow(text: words, user: true).id("pending\(i)")
+                            .edgesSeen("pending\(i)", any: $rowSeen, top: $topSeen)
                     }
                     if !chat.activity.isEmpty {
                         ActivityLines(lines: chat.activity)
@@ -112,6 +117,14 @@ struct HomeView: View {
             .scrollIndicators(.never)
             .topOfTheScreen(scrollTop: Landing.top)
             .background(Color.black.ignoresSafeArea())
+            // After the tap gesture, so a tap on it does not also record.
+            .overlay {
+                Color.clear
+                    .overlay(alignment: .bottom) {
+                        if !atEnd && !chat.recent.isEmpty { JumpChevron { jumpToNewest(proxy) } }
+                    }
+                    .ignoresSafeArea(.container, edges: .bottom)
+            }
             .onChange(of: target) { _, _ in if following { land(proxy, "target") } }
             // Asked to land (the unread dot, an answer's notification): always, even on the same answer.
             .onChange(of: chat.landings) { _, _ in land(proxy, "asked") }
@@ -221,6 +234,19 @@ struct HomeView: View {
         following = true
         atBottom = bottom
         chat.following = true
+    }
+
+    /// The jump chevron: onto the newest message, or to the end when already past its top.
+    private func jumpToNewest(_ proxy: ScrollViewProxy) {
+        if let t = target, rowSeen.contains(t), !topSeen.contains(t) {
+            follow(atBottom: true)
+            keepAtTop = nil
+            scrollLog("chevron-end", nil)
+            ownMoveUntil = Date() + 0.4
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.endId, anchor: .bottom) }
+        } else {
+            land(proxy, "chevron")
+        }
     }
 
     private func land(_ proxy: ScrollViewProxy, _ why: String) {

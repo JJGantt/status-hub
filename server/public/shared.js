@@ -131,11 +131,28 @@ export const heatPick = (s, key) =>
 // rows are inserted, edited or removed above it. Items are elements carrying `data-key`; `lands(el)` says
 // which of them are messages (a rule or a "working" line is an item but never lands). Rows are updated in
 // place by key (`syncKeyed`), never rebuilt wholesale, so a stable key is what makes an update an update.
+//
+// THE JUMP CHEVRON sits over the bottom of the box whenever it is not at the very end, and a tap lands on
+// the newest message (rule 1's landing, so the view is following again). Already at or past that
+// message's top, there is nothing above the end to land on, so the tap goes to the end instead. It is a
+// sibling of the box, not a child, because `syncKeyed` removes every child without a key. None on the
+// kiosk, which nobody touches.
 export function threadScroll(el, { lands = () => true } = {}) {
   let following = true, own = null, depth = 0, end = true;
   const atEnd = () => el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+  const jump = KIOSK || !el.parentElement ? null : document.createElement('button');
+  const showJump = () => {
+    if (!jump) return;
+    const want = !end && el.scrollHeight > el.clientHeight + 8;
+    if (want) {
+      jump.style.top = (el.offsetTop + el.offsetHeight - 38) + 'px';
+      jump.style.left = (el.offsetLeft + el.offsetWidth / 2) + 'px';
+    }
+    if (jump.hidden === want) jump.hidden = !want;
+  };
   el.addEventListener('scroll', () => {
     end = atEnd();
+    showJump();
     if (own !== null && Math.abs(el.scrollTop - own) < 2) return;   // the page's own move, not the user's
     own = null;
     following = end;
@@ -144,11 +161,33 @@ export function threadScroll(el, { lands = () => true } = {}) {
     el.scrollTop = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, Math.round(top)));
     own = el.scrollTop;
     end = atEnd();
+    showJump();
   };
+  if (jump) {
+    const host = el.parentElement;
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    jump.type = 'button';
+    jump.className = 'ts-jump';
+    jump.hidden = true;
+    jump.setAttribute('aria-label', 'Latest');
+    jump.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>';
+    // The box under it may open something on a tap (the home page's conversation opens the chat sheet).
+    jump.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const n = newest();
+      if (n && n.getBoundingClientRect().top - el.getBoundingClientRect().top > 2) land(n);
+      else { following = true; set(el.scrollHeight); }
+    });
+    jump.addEventListener('pointerdown', (e) => e.stopPropagation());
+    el.after(jump);
+  }
   // The box's own height can change under it (the page's layout settling, the keyboard). Following, the
   // view stays on what it was showing: the end if it was at the end, otherwise the newest message.
   try {
-    new ResizeObserver(() => { if (following) { if (end) set(el.scrollHeight); else land(); } }).observe(el);
+    new ResizeObserver(() => {
+      if (following) { if (end) set(el.scrollHeight); else land(); }
+      else { end = atEnd(); showJump(); }
+    }).observe(el);
   } catch (_) { /* no ResizeObserver: a resize leaves the scroll where it was */ }
   const newest = () => {
     const all = el.querySelectorAll('[data-key]');
@@ -176,6 +215,8 @@ export function threadScroll(el, { lands = () => true } = {}) {
     if (force || (following && after && after.dataset.key !== beforeKey)) { land(after); return out; }
     const now = anchor != null && el.querySelector('[data-key="' + CSS.escape(anchor) + '"]');
     if (now) { const d = now.getBoundingClientRect().top - was; if (Math.abs(d) >= 1) set(el.scrollTop + d); }
+    end = atEnd();
+    showJump();
     return out;
   }
   return { change, land };

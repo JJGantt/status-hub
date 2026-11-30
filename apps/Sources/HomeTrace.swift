@@ -20,6 +20,8 @@ final class HomeTrace {
     private static let chunkEvery: TimeInterval = 30
 
     private let activityManager = CMMotionActivityManager()
+    /// Its own instance: event updates on ElevatorUnlock's would share its lifetime for no reason.
+    private let walkEvents = CMPedometer()
     private weak var locationManager: CLLocationManager?
     private var timer: Timer?
 
@@ -29,6 +31,8 @@ final class HomeTrace {
     private var fixes: [[Any]] = []
     private var activity: [[Any]] = []
     private var modes: [[Any]] = []
+    /// The step counter's walking start/stop signal: [t received, t it happened, resume|pause].
+    private var pedev: [[Any]] = []
     private var unsent: [[String: Any]] = []
     private var failing = false
 
@@ -52,6 +56,16 @@ final class HomeTrace {
         } else {
             ClientLog.fail("home-trace-failed", ["error": "motion activity not available on this phone"])
         }
+        if CMPedometer.isPedometerEventTrackingAvailable() {
+            walkEvents.startEventUpdates { [weak self] e, err in
+                DispatchQueue.main.async {
+                    guard let self, self.running else { return }
+                    if let err { ClientLog.fail("home-trace-failed", ["error": "pedometer events: \(err.localizedDescription)"]); return }
+                    guard let e else { return }
+                    self.pedev.append([self.t(), self.t(e.date), e.type == .resume ? "resume" : "pause"])
+                }
+            }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: Self.chunkEvery, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -62,6 +76,7 @@ final class HomeTrace {
         guard running else { return }
         running = false
         activityManager.stopActivityUpdates()
+        walkEvents.stopEventUpdates()
         timer?.invalidate(); timer = nil
         cut()
     }
@@ -121,13 +136,13 @@ final class HomeTrace {
     /// Closes the current chunk and sends every chunk not yet accepted.
     private func cut() {
         let end = Date()
-        if !(alt.isEmpty && steps.isEmpty && fixes.isEmpty && activity.isEmpty && modes.isEmpty) {
+        if !(alt.isEmpty && steps.isEmpty && fixes.isEmpty && activity.isEmpty && modes.isEmpty && pedev.isEmpty) {
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             unsent.append(["device": "phone", "started_at": iso.string(from: chunkStart), "ended_at": iso.string(from: end),
-                           "alt": alt, "steps": steps, "fixes": fixes, "activity": activity, "modes": modes])
+                           "alt": alt, "steps": steps, "fixes": fixes, "activity": activity, "modes": modes, "pedev": pedev])
         }
-        alt = []; steps = []; fixes = []; activity = []; modes = []
+        alt = []; steps = []; fixes = []; activity = []; modes = []; pedev = []
         chunkStart = end
         guard !unsent.isEmpty else { return }
         let batch = unsent

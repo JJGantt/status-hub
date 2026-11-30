@@ -51,10 +51,11 @@ function sessionsHtml(s) {
     `<li class="sess${live ? ' live' : ''}${x.unread ? ' unread' : ''}${x.working ? ' working' : ''}${!x.working && x.background ? ' bg' : ''}${x.incident ? ' incident' : ''}${x.codex ? ' codex' : ''}${x.prompt ? ' asking' : ''}" data-id="${esc(x.id)}"${x.machine_color ? ` style="--mc:${esc(x.machine_color)}"` : ''}>` +
       `<div class="sess-main">` +
         `<span class="sess-repo">` +
-        (x.pinned ? PIN_SVG : '') + `${esc(x.label || x.repo)}` +
-        (x.label && x.repo && x.label !== x.repo ? `<span class="sess-in">${esc(x.repo)}</span>` : '') +
+        (x.pinned ? PIN_SVG : '') + (x.incident ? 'Incident' : `${esc(x.label || x.repo)}` +
+        (x.label && x.repo && x.label !== x.repo ? `<span class="sess-in">${esc(x.repo)}</span>` : '')) +
         `</span>` +
-        `<span class="sess-say">${x.at ? `<span class="sess-at">${esc(ago(x.at))}</span>` : ''}${esc((x.prompt ? x.prompt.line : (x.say || '')).slice(0, 90))}</span>` +
+        // An incident's line is the summary of what broke (the hub's `say` for it), given two lines.
+        `<span class="sess-say">${x.at ? `<span class="sess-at">${esc(ago(x.at))}</span>` : ''}${esc(x.prompt ? x.prompt.line.slice(0, 90) : x.incident ? (x.say || '') : (x.say || '').slice(0, 90))}</span>` +
       `</div>` +
       `<button class="sess-x" data-act="hide" aria-label="Hide">\u00d7</button>` +
     '</li>';

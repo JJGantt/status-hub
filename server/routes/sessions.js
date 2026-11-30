@@ -185,8 +185,15 @@ module.exports = function (ctx) {
     // what a phone downloads on a cold load.
     const SAY = 120;
     const say = (s) => cleanSaid(s.last_reply || s.last_prompt || '').replace(/\s+/g, ' ').slice(0, SAY);
+    // An INCIDENT row says what is broken, never what the agent last said: the summary its agent recorded
+    // (health responder `ops summary`, `desk_sessions.summary`), else the incident's own title. Its replies
+    // all open "I fixed incident #N", which in one line says nothing about which incident it was.
+    const incidentSay = (s) => (s.summary || String(s.label || '').replace(/^Incident: /, '')).replace(/\s+/g, ' ').slice(0, 300);
     // A turn in flight says what it is on now (`live`), the same line the phone's rows draw.
-    const brief = (s) => { const w = withN(s); return { ...w, say: w.live ? w.live.text.slice(0, SAY) : say(s) }; };
+    const brief = (s) => {
+      const w = withN(s);
+      return { ...w, say: w.incident ? incidentSay(s) : w.live ? w.live.text.slice(0, SAY) : say(s) };
+    };
     // The whole reply goes only to rows something can render in full: everything resident, plus the
     // most recently active parked one, which is what the home wall falls back to when nothing runs.
     // Cleaned the same way `say` is: the two are the same field, and a reply is not where the two

@@ -694,7 +694,9 @@ reached by swiping rather than by tapping something, and it is the answer to the
 block, which is deliberately only a list. Tapping a row there lands here with that session's whole
 conversation and a composer. Its list is two tabs, Sessions and Incidents: incident runs are listed
 only under Incidents, whose tab carries the working sweep while any of them is mid-turn and the amber
-edge while one has an unread answer. It does not start sessions.
+edge while one has an unread answer. An incident row reads `Incident` over the summary its agent
+recorded (`ops summary`, `desk_sessions.summary`; the hub ships it as that row's `say`, else the
+incident's title), never the agent's last reply. It does not start sessions.
 
 **A session row carries marks that answer different questions.** A PIN beside the name is a session the
 user pinned — pins are a set, and they head every list, most recently pinned first. `on` is the SHOWN

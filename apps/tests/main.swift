@@ -139,5 +139,31 @@ check(ea.distances(ll(0, 0)) == nil, "a fix inside the building is ignored")
 if let d = ea.distances(ll(0, -40)), let n = d["north"] { check(n > 80 && n < 95, "the walk from the south lot to the north door goes round the building (\(Int(n)) m)") }
 if let d = EA(doors: doorPins, blocks: [], leadS: 25).distances(ll(0, -40)), let n = d["north"] { check(n < 70, "with no blocks it is a straight line") }
 
+// The walkway block he drew the case for: the building and its planted border out to the walkway, with a
+// corridor in to each door, so it is notched (inward corners).
+let walkway = [
+    EA.LatLng(lat: 30.3264141, lng: -81.5761538),
+    EA.LatLng(lat: 30.3264141, lng: -81.5758909),
+    EA.LatLng(lat: 30.3263649, lng: -81.5758909),
+    EA.LatLng(lat: 30.3263649, lng: -81.5758574),
+    EA.LatLng(lat: 30.3264141, lng: -81.5758574),
+    EA.LatLng(lat: 30.3264141, lng: -81.575624),
+    EA.LatLng(lat: 30.326178, lng: -81.575624),
+    EA.LatLng(lat: 30.326178, lng: -81.5756945),
+    EA.LatLng(lat: 30.326149, lng: -81.5756945),
+    EA.LatLng(lat: 30.326149, lng: -81.575624),
+    EA.LatLng(lat: 30.3259742, lng: -81.575624),
+    EA.LatLng(lat: 30.3259742, lng: -81.5758473),
+    EA.LatLng(lat: 30.3260205, lng: -81.5758473),
+    EA.LatLng(lat: 30.3260205, lng: -81.5758809),
+    EA.LatLng(lat: 30.3259742, lng: -81.5758809),
+    EA.LatLng(lat: 30.3259742, lng: -81.5761538)]
+let wa = EA(doors: doorPins, blocks: [walkway], leadS: 25)
+check(EA.bends(walkway.map { EA.project($0, c0) }).count == 10, "a notched block bends only at its ten outer corners")
+if let d = wa.distances(ll(mainXY.x + 20, mainXY.y)), let m = d["main"] { check(abs(m - 20) < 0.5, "straight down the main corridor is a straight line") }
+if let d = wa.distances(ll(mainXY.x + 20, mainXY.y + 20)), let m = d["main"] { check(m > 28.5, "from off to the side, the way in to the main door goes through its corridor (\(Int(m)) m)") }
+let wm = walk([(mainXY.x + 80, mainXY.y - 40), (mainXY.x + 6, mainXY.y - 10), (mainXY.x + 6, mainXY.y), (mainXY.x + 1, mainXY.y)], blocks: [walkway])
+check(wm.fires.map(\.f.door) == ["main"], "with the walkway block, walking in to the main door fires main")
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 if failures > 0 { exit(1) }

@@ -52,7 +52,7 @@ struct EntranceApproach {
     private let origin: LatLng
     private let doors: [String: P]
     private let blocks: [[P]]
-    /// Block corners pushed half a metre out, the points a path may bend at.
+    /// The blocks' convex corners pushed half a metre out (`bends`), the points a path may bend at.
     private let corners: [P]
     private var history: [String: [(t: TimeInterval, d: Double)]] = [:]
     private var fired: [String: TimeInterval] = [:]
@@ -68,13 +68,33 @@ struct EntranceApproach {
         self.doors = doors.mapValues(proj)
         let bl = blocks.map { $0.map(proj) }
         self.blocks = bl
-        corners = bl.flatMap { poly -> [P] in
-            let cx = poly.map(\.x).reduce(0, +) / Double(poly.count), cy = poly.map(\.y).reduce(0, +) / Double(poly.count)
-            return poly.map { p in
-                let dx = p.x - cx, dy = p.y - cy, n = max(hypot(dx, dy), 1e-9)
-                return P(x: p.x + dx / n * 0.5, y: p.y + dy / n * 0.5)
+        corners = bl.flatMap(Self.bends)
+    }
+
+    /// The points a shortest path can bend at round `poly`: its convex corners (a block may be notched, as
+    /// with a corridor to a door, and a path never bends at an inward corner), each pushed half a metre out
+    /// along the bisector of its two edges' outward normals.
+    static func bends(_ poly: [P]) -> [P] {
+        let n = poly.count
+        guard n >= 3 else { return [] }
+        var area = 0.0
+        for i in 0..<n { let a = poly[i], b = poly[(i + 1) % n]; area += a.x * b.y - b.x * a.y }
+        let ccw = area > 0
+        var out: [P] = []
+        for i in 0..<n {
+            let a = poly[(i + n - 1) % n], v = poly[i], b = poly[(i + 1) % n]
+            let turn = cross(a, v, b)
+            guard ccw ? turn > 0 : turn < 0 else { continue }
+            // Outward normal of an edge from p to q: right of the direction for a CCW polygon, left for CW.
+            func normal(_ p: P, _ q: P) -> P {
+                let dx = q.x - p.x, dy = q.y - p.y, l = max(hypot(dx, dy), 1e-9)
+                return ccw ? P(x: dy / l, y: -dx / l) : P(x: -dy / l, y: dx / l)
             }
+            let n1 = normal(a, v), n2 = normal(v, b)
+            let bx = n1.x + n2.x, by = n1.y + n2.y, bl = max(hypot(bx, by), 1e-9)
+            out.append(P(x: v.x + bx / bl * 0.5, y: v.y + by / bl * 0.5))
         }
+        return out
     }
 
     static func project(_ p: LatLng, _ o: LatLng) -> P {

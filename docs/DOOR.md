@@ -186,7 +186,8 @@ geofence; tested in `apps/tests/main.swift`).
   `opened` report over the last 10 races (25 s until a race has reported), plus 5 s of leeway
   (`LEEWAY_S` in `routes/lobby.js`) so the door is open about 5 s before he reaches it.
 - **The rule**: the walking distance to each door is a straight line, bent only round the blocks'
-  corners; its closing speed is a straight-line fit over the last 8 s. A door fires when he is walking
+  outward corners (a block may be notched: the saved one is the building and its planted border out to
+  the walkway, with a corridor in to each door); its closing speed is a straight-line fit over the last 8 s. A door fires when he is walking
   (a step counted in the last 20 s), closing at 0.4 to 2.5 m/s, within 80 m, and the time left is at most
   the lead time. Each door fires on its own, so walking past north to main fires both (a side door that
   is off overnight costs nothing). A door fires again only once he has been 100 m from it or 10 minutes

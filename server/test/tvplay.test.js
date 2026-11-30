@@ -29,3 +29,12 @@ test('no open in the window means no link', () => {
   assert.strictEqual(playLink(YT, undefined).command_id, null);
   assert.strictEqual(playLink(YT, { id: 'c5', args: {} }).command_id, null);
 });
+
+test("a play's time is the app's own stamp, unless it is missing or ahead of the hub", () => {
+  const { playTime } = require('../lib/tvplay');
+  const now = Date.parse('2026-11-29T12:00:00.000Z');
+  assert.strictEqual(playTime('2026-11-29T11:40:00.123Z', now), '2026-11-29T11:40:00.123Z');
+  assert.strictEqual(playTime(undefined, now), '2026-11-29T12:00:00.000Z');
+  assert.strictEqual(playTime('garbage', now), '2026-11-29T12:00:00.000Z');
+  assert.strictEqual(playTime('2026-11-29T12:05:00.000Z', now), '2026-11-29T12:00:00.000Z');
+});

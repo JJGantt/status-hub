@@ -2,7 +2,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const { fail, logged } = require('../lib/httpfail');
-const { playLink } = require('../lib/tvplay');
+const { playLink, playTime } = require('../lib/tvplay');
 
 module.exports = function (ctx) {
   const { PING, gated, putSetting, sb, sbUpsert, sbWrite, sessionClients } = ctx;
@@ -114,7 +114,8 @@ module.exports = function (ctx) {
   // What played on the TV (data-layer 00203 tv_plays), posted by the app's PlayWatcher on every title
   // change, pause and stop, whoever started it. `start` closes any play still open (the TV went off
   // without saying so) and links the play to the `open` command it followed, when there was one in the
-  // last few minutes, which is where its url and YouTube id come from.
+  // last few minutes, which is where its url and YouTube id come from. Every time is the app's own stamp
+  // (`at`, lib/tvplay.js playTime): a post the hub did not take is queued on the TV and sent later.
   const PLAY_LINK_MS = 3 * 60 * 1000;
   const int = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(0, Math.round(Number(v))) : null);
   gated.post('/api/tv/play', express.json({ limit: '16kb' }), async (req, res) => {
@@ -122,14 +123,14 @@ module.exports = function (ctx) {
     const id = String(b.id || '');
     if (!/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'id required' });
     if (!['start', 'update', 'end'].includes(b.event)) return res.status(400).json({ error: 'event must be start, update or end' });
-    const now = new Date().toISOString();
+    const now = playTime(b.at);
     const watched = int(b.watched_s);
     try {
       if (b.event === 'start') {
         if (!b.package) return res.status(400).json({ error: 'package required' });
         await sbWrite(`tv_plays?ended_at=is.null&id=neq.${id}`, 'PATCH', { ended_at: now, updated_at: now });
-        const since = new Date(Date.now() - PLAY_LINK_MS).toISOString();
-        const [cmd] = await sb(`tv_commands?op=eq.open&created_at=gte.${since}&order=created_at.desc&limit=1&select=id,args`);
+        const since = new Date(Date.parse(now) - PLAY_LINK_MS).toISOString();
+        const [cmd] = await sb(`tv_commands?op=eq.open&created_at=gte.${since}&created_at=lte.${now}&order=created_at.desc&limit=1&select=id,args`);
         const pkg = String(b.package);
         const link = playLink(pkg, cmd);
         await sbUpsert('tv_plays', 'id', {

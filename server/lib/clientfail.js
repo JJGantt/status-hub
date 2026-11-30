@@ -1,5 +1,5 @@
 'use strict';
-// Which of the watch's and the phone's log lines are FAILURES, reported to the ops responder (routes/voice.js
+// Which of the watch's, the phone's and the bedroom TV app's log lines are FAILURES, reported to the ops responder (routes/voice.js
 // /api/clientlog), and what each report says.
 //
 // A failure is reported by default. A line is one when the device marks it (`level: 'error'`, which the
@@ -26,9 +26,10 @@ const TV_NOT_CONNECTED = 'the TV is off, or its app is not connected to the hub'
 
 const clip = (v, n = 160) => String(v == null ? '' : v).slice(0, n);
 
-const SOURCES = new Set(['watch', 'phone']);
+// The watch, the iPhone app, and the bedroom TV's companion app (google-tv app/ Report.java).
+const SOURCES = new Set(['watch', 'phone', 'tv']);
 
-/** A watch or phone line that is a failure → `{ service, message, context }` to report (with `occurrence`
+/** A watch, phone or TV line that is a failure → `{ service, message, context }` to report (with `occurrence`
  * true when it is to be counted instead); else null. */
 function clientFailure(l) {
   if (!l || !SOURCES.has(l.src) || typeof l.ev !== 'string') return null;
@@ -40,7 +41,7 @@ function clientFailure(l) {
   const why = l.error ?? l.why ?? l.msg ?? '';
   if (HUB_5XX.test(String(why))) return null;
   if (String(why) === TV_NOT_CONNECTED) return null;
-  const look = `client_log where src=${who} around that time${who === 'watch' ? ' (docs/WATCH.md)' : ''}`;
+  const look = `client_log where src=${who} around that time${who === 'watch' ? ' (docs/WATCH.md)' : who === 'tv' ? ' (google-tv docs/VOICE.md § Failures)' : ''}`;
   const context = { at: l.t, build: l.build, look };
   let message;
   if (ev === 'error') {
@@ -63,4 +64,4 @@ function clientFailure(l) {
   return occurrence ? { service: who, message, context, occurrence } : { service: who, message, context };
 }
 
-module.exports = { clientFailure };
+module.exports = { clientFailure, SOURCES };

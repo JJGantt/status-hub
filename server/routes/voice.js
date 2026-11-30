@@ -9,7 +9,7 @@ const fs = require('fs');
 const heicConvert = require('heic-convert');
 const { localDate, etNowString } = require('../lib/dates');
 const ops = require('../lib/report');
-const { clientFailure } = require('../lib/clientfail');
+const { clientFailure, SOURCES: CLIENT_FAIL_SOURCES } = require('../lib/clientfail');
 const { createFloodGuard } = require('../lib/clientflood');
 const { createResendGuard } = require('../lib/clientresend');
 const { vanishedRecordings, RECORD_EVENTS } = require('../lib/outcomes');
@@ -770,7 +770,7 @@ module.exports = function (ctx) {
   // hour, which is not long enough to trace a command lost on the wrist once the user mentions it. The TV's
   // alarm heartbeats and the watch's per-frame lines stay console-only: they are once a minute, or once
   // per tool call, and say nothing a step of a command does not.
-  const CLIENT_LOG_SOURCES = new Set(['watch', 'phone']);
+  const CLIENT_LOG_SOURCES = new Set(['watch', 'phone', 'tv']);
   const CLIENT_LOG_SKIP = new Set(['frame', 'geo', 'alarmclock', 'tvring']);
   // A client may send one line, or a batch as `{ lines: [...] }`: the watch keeps its lines until they
   // are acknowledged and sends what piled up while it was offline all at once. A kept batch is answered
@@ -804,8 +804,8 @@ module.exports = function (ctx) {
         try { console.log('[clientlog]', JSON.stringify(l).slice(0, 900)); } catch (_) {}
         if (l.ev === 'alarmclock' || l.ev === 'tvring') noteRinger(l, req);
         // A client's own error, sent by the page's global handler (public/shared.js) or by an app, is
-        // reported as that client's, not the hub's. The watch's and the phone's are decided by lib/clientfail.js.
-        if (l.ev === 'error' && l.src !== 'watch' && l.src !== 'phone') {
+        // reported as that client's, not the hub's. The watch's, the phone's and the TV's are decided by lib/clientfail.js.
+        if (l.ev === 'error' && !CLIENT_FAIL_SOURCES.has(l.src)) {
           ops.report(String(l.msg || 'client error'), { machine: 'client', service: `${l.src || 'unknown'}${l.page ? `:${l.page}` : ''}`,
             stack: l.stack ? String(l.stack) : undefined, context: { ua: req.headers['user-agent'] } });
         }
@@ -813,7 +813,7 @@ module.exports = function (ctx) {
         if (l.ev === 'occurrence' && l.src === 'web') {
           ops.occurrence(String(l.msg || 'client occurrence'), { machine: 'client', service: `web${l.page ? `:${l.page}` : ''}` });
         }
-        // Every failure the watch or the phone logged (lib/clientfail.js): it arrives only once the device
+        // Every failure the watch, the phone or the TV app logged (lib/clientfail.js): it arrives only once the device
         // can reach the hub again, stamped with its own time.
         const clientFail = clientFailure(l);
         if (clientFail) (clientFail.occurrence ? ops.occurrence : ops.report)(clientFail.message,

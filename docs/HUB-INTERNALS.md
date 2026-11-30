@@ -1759,7 +1759,9 @@ page is hidden, when iOS kills its requests) are `ev: 'error'` lines. The iPhone
 through `ClientLog.fail` (`apps/Shared/ClientLog.swift`, app and widgets, held in an outbox until the hub
 has them), and the app's own crashes, hangs and CPU or disk kills, which iOS hands to MetricKit on the next
 launch, as `app-crash` / `app-hang` / `app-cpu-exception` / `app-disk-exception` (`apps/Sources/Diagnostics.swift`;
-a memory kill leaves no diagnostic). The watch's go through `Hub.fail`; `lib/clientfail.js` decides which phone and watch lines are
+a memory kill leaves no diagnostic). The watch's go through `Hub.fail`, and the bedroom TV's companion app's
+through `Report` (google-tv `app/.../Report.java`, `src: tv`, held in an outbox until the hub has them;
+google-tv docs/VOICE.md § Failures). `lib/clientfail.js` decides which phone, watch and TV lines are
 failures — marked `level: error` or named `…-failed` / `…-broken`, never by a list of events.
 A device logging in a loop raises nothing that way, since its lines are plain, so `lib/clientflood.js`
 counts every line per device, event and minute of the device's clock: past 300 of one kind (the busiest

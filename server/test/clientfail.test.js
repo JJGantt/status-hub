@@ -67,7 +67,7 @@ test("the phone's failures are decided the same way, and named as the phone's", 
   assert.equal(clientFailure({ src: 'phone', ev: 'voice-send-fail' }), null);   // routes/voice.js words that one itself
 });
 
-test('only the watch and the phone are decided here', () => {
+test('only the watch, the phone and the TV app are decided here', () => {
   assert.equal(clientFailure({ src: 'web', ev: 'request-failed', level: 'error' }), null);
   assert.equal(clientFailure(null), null);
 });
@@ -78,4 +78,23 @@ test('a line marked warn is counted, not raised; the same failure marked error i
   assert.equal(counted.occurrence, true);
   assert.equal(counted.message, 'watch request failed: GET /api/workout-now: Error Domain=NSURLErrorDomain Code=-1001');
   assert.equal(clientFailure(w('request-failed', { ...fields, level: 'error' })).occurrence, undefined);
+});
+
+test("the TV app's failures are decided the same way, and named as the TV's", () => {
+  const tv = (ev, fields = {}) => ({ src: 'tv', ev, t: '2026-11-29T10:00:00.000Z', build: '2026-11-29T10:00', ...fields });
+  const r = clientFailure(tv('answer-lost', { level: 'error', id: 'c1', error: 'java.net.UnknownHostException' }));
+  assert.equal(r.service, 'tv');
+  assert.equal(r.message, 'tv answer-lost: java.net.UnknownHostException');
+  assert.deepEqual(r.context.fields, { id: 'c1' });
+  assert.match(r.context.look, /src=tv/);
+  // A dropped link with the screen on, or a play post held to resend: counted, not raised.
+  assert.equal(clientFailure(tv('link-down', { level: 'warn', error: 'java.net.SocketTimeoutException' })).occurrence, true);
+  assert.equal(clientFailure(tv('play-held', { level: 'warn', queued: 3, error: 'java.io.IOException' })).occurrence, true);
+  // The link down in standby, and the link back: plain lines.
+  assert.equal(clientFailure(tv('link-down', { error: 'x', screen: 'off' })), null);
+  assert.equal(clientFailure(tv('link-restored', { down_s: 40 })), null);
+  // The hub's own 5xx, as the app spells it, is the hub's to report.
+  assert.equal(clientFailure(tv('guide-load-failed', { level: 'error', error: 'HTTP 502 https://hub/api/tv/guide' })), null);
+  assert.ok(clientFailure(tv('guide-load-failed', { level: 'error', error: 'HTTP 401 https://hub/api/tv/guide' })));
+  assert.equal(clientFailure(tv('wall-no-token', { level: 'error' })).message, 'tv wall-no-token');
 });

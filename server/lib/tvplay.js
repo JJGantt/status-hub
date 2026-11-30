@@ -20,4 +20,12 @@ function playLink(pkg, cmd) {
   return url.includes(`package=${pkg}`) || (cmd.args.package === pkg) ? { url, video_id: null, command_id: cmd.id } : none;
 }
 
-module.exports = { playLink, ytId };
+// When a play event happened: the app's own stamp (`at`), since it queues a post the hub did not take and
+// sends it later (google-tv PlayWatcher), so the time it arrives is not when it happened. A stamp missing,
+// unreadable or ahead of the hub's clock (the TV's clock running fast) is the hub's now.
+function playTime(at, nowMs = Date.now()) {
+  const t = Date.parse(at);
+  return new Date(Number.isFinite(t) && t <= nowMs ? t : nowMs).toISOString();
+}
+
+module.exports = { playLink, playTime, ytId };

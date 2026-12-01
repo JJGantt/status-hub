@@ -131,8 +131,9 @@ since its viewer was cut off.
   occurrence instead, `… the page was frozen Ns`; the page's request failures in the next 3 s are
   occurrences too (`shared.js` `noteWake`). A share the screen agent ended `stopped` for a newer one from the
   same device is the occurrence `… replaced by a newer share from this device`, whether the phone sees the
-  `stopped` while waiting for the answer or reads it from the row when its connection fails before the
-  first picture. The screen agent posts no answer for a share it has already replaced.
+  `stopped` while waiting for the answer or reads it from the row when its connection fails. A share
+  replaced after it was showing is the occurrence `… a live share was replaced by a newer share from this
+  device`. The screen agent posts no answer for a share it has already replaced.
 - The hub reports a share whose time to first picture is over three times the median of the last
   twenty. The phone times it from the ask or from its pane first showing, whichever is later: a share
   that reconnects on a return from the background while its pane sits behind the conversation draws
@@ -142,8 +143,15 @@ since its viewer was cut off.
 
 ## When the picture fails
 
+- **The Mac says when it ends a share.** The helper sends `{"t":"end","why"}` on the data channel as it
+  ends, `why` `replaced` when the agent stopped it for a newer share from the same device, so the phone
+  drops a dead share at once instead of showing its last picture until the connection times out (about
+  15 s), during which every tap goes nowhere.
 - **A share that was showing and drops** (the Mac's agent restarted, the network blinked) reconnects by
-  itself, up to three times a few seconds apart, before the Retry button appears.
+  itself, up to three times a few seconds apart, before the Retry button appears. One that was
+  **replaced** by a newer share from the same device does not: it shows Retry. Two viewers on one phone
+  that both reconnected took the share from each other every 18 s or so, each losing the taps sent to it
+  in between.
 - **A handoff's share that never shows a picture is asked again, not dropped to screenshots.** When iOS
   froze the page (the connect timer fires more than 2 s late, `phone_stats.frozen_ms`), the Mac saw a
   dead peer and ended it `failed`; the page asks again the moment it runs, since nothing was wrong with

@@ -318,12 +318,22 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
         tr.setCodecPreferences([...cs.filter(isH), ...cs.filter((c) => !isH(c))]);
       }
       dc = pc.createDataChannel('input', { ordered: true });
-      dc.onmessage = (e) => { try { const m = JSON.parse(e.data); if (m.t === 'display') disp = { w: m.w, h: m.h }; } catch (_) {} };
+      // `end`: the Mac's helper is ending this share. Without it the last picture stays up until the
+      // connection times out (about 15 s), and every tap in that time goes nowhere.
+      dc.onmessage = (e) => {
+        let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+        if (m.t === 'display') disp = { w: m.w, h: m.h };
+        else if (m.t === 'end' && mine === pc) {
+          if (m.why === 'replaced') { frozen = 0; replaced = true; lost('replaced'); }
+          else if (m.why === 'stopped') checkReplaced(m.why);
+          else lost(String(m.why || 'ended'));
+        }
+      };
       pc.ontrack = (e) => { video.srcObject = new MediaStream([e.track]); play('track'); };
       pc.onconnectionstatechange = () => {
         if (!pc) return;
         const st = pc.connectionState;
-        if (st === 'failed') failedBeforePicture();
+        if (st === 'failed') checkReplaced('failed');
         else if (st === 'connected') describe();
       };
       const mine = pc;
@@ -371,17 +381,18 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     }
   }
 
-  // A connection that fails before its first picture may be one the screen agent ended on purpose for a
-  // newer share from this device, after its answer had already arrived: the row says so.
-  async function failedBeforePicture() {
+  // A connection that fails, before its first picture or after, may be one the screen agent ended on
+  // purpose for a newer share from this device: the row says so.
+  async function checkReplaced(why) {
     const id = shareId;
-    if (!firstAt && id) {
+    if (id) {
       try {
         const v = await (await fetch(`/api/screen/${id}`)).json();
+        if (id !== shareId) return;
         if (v.status === 'ended' && v.ended_reason === 'stopped') { frozen = 0; replaced = true; lost('replaced'); return; }
       } catch (_) {}
     }
-    lost('failed');
+    lost(why);
   }
 
   // The first frame on glass, and from then on the frame rate, counted off the frames themselves.
@@ -458,6 +469,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     if (!alive || ended) return;
     ended = true;
     if (!firstAt && replaced) reportPageOccurrence('[screen] no picture from the Mac: replaced by a newer share from this device');
+    else if (replaced) reportPageOccurrence('[screen] a live share was replaced by a newer share from this device');
     else if (!firstAt && frozen) reportPageOccurrence(`[screen] no picture from the Mac: the page was frozen ${Math.round(frozen / 1000)}s`);
     else if (!firstAt) console.error(`[screen] no picture from the Mac: ${why}`);
     const froze = frozen, wasReplaced = replaced;
@@ -478,8 +490,10 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
       close(); onFail(); return;
     }
     // A share that was showing and dropped (the Mac's agent restarted, the network blinked) comes back by
-    // itself: a few attempts a few seconds apart, and only then the Retry button.
-    if (firstAt && drops < 3) {
+    // itself: a few attempts a few seconds apart, and only then the Retry button. One replaced by a newer
+    // share from this device is not asked again: two viewers on one phone would otherwise take the share
+    // from each other every few seconds, each dropping the taps sent to it in between.
+    if (firstAt && drops < 3 && !wasReplaced) {
       drops++;
       setState(why);
       waiting(true);

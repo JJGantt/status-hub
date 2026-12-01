@@ -35,6 +35,7 @@ const watching = new Map();         // tab id -> { w, h, lastAck, retry }
 // retried at these delays (seconds) while the tab is still watched; only when all of them fail is it an error.
 const FOREIGN_FRAME = /chrome-extension:\/\/ URL of different extension/i;
 const ATTACH_RETRY_S = [1, 2, 4, 8, 16, 30, 30, 30];
+const NAVIGATED = /Detached while handling command/i;
 const warn = (message, target) => {
   console.warn('[hub-live]', message);
   send({ op: 'warn', message: String(message).slice(0, 500), target: String(target) });
@@ -86,7 +87,13 @@ async function handle(m) {
     // must not land before the press that focused the field.
     const t = String(m.target);
     const prev = queues.get(t) || Promise.resolve();
-    const next = prev.then(() => input(t, m.ev || {})).catch((e) => report(`input on tab ${t}: ${e.message || e}`, t));
+    // A tap that navigates the page (a Submit) swaps the tab's frame while the click is still being
+    // dispatched, and the command answers "Detached while handling command" although the click landed
+    // and the debugger stays on the tab. A real detach is reported by onDetach below.
+    const next = prev.then(() => input(t, m.ev || {})).catch((e) => {
+      const text = `input on tab ${t}: ${e.message || e}`;
+      if (NAVIGATED.test(String(e.message || e))) warn(text, t); else report(text, t);
+    });
     queues.set(t, next);
     await next;
   }

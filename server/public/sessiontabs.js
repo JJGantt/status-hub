@@ -104,7 +104,7 @@ export function mountLive(pane, t) {
     ws = s;
     ov.classList.add('busy');
     s.onmessage = (e) => {
-      if (typeof e.data !== 'string') { retry = 0; return frame(e.data); }
+      if (typeof e.data !== 'string') { retry = 0; if (state.textContent === '…') state.textContent = ''; return frame(e.data); }
       let m; try { m = JSON.parse(e.data); } catch (_) { return; }
       if (m.op === 'status') state.textContent = m.agent === false ? 'Offline' : m.error ? m.error : (m.stalled || m.retrying) ? '…' : '';
       else if (m.op === 'meta') setWhere(m);

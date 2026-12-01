@@ -103,9 +103,10 @@ is a frame the extension cannot send without queueing; the newest frame always w
 
 **What is reported.** The hub logs as errors: a live tab opened with no extension connected for that
 machine, no frame 15s after a `watch`, a refused hello, and anything the extension sends as `error` (an
-attach that failed, Cancel on the bar). A `warn` from the extension (an attach it is retrying, or a tap whose
-command answered "Detached while handling command" because the tap navigated the page) is an
-occurrence. Either one ends that tab's 15s first-frame check, so one failure is reported once. The phone
+attach that failed, Cancel on the bar). A `warn` from the extension (an attach it is retrying, a stream start it is
+retrying because the page navigated while it ran, or a tap whose command answered "Detached while handling
+command" because the tap navigated the page) is an occurrence; a start still failing after every retry is
+an error. Either one ends that tab's 15s first-frame check, so one failure is reported once. The phone
 shows `Offline` while the machine's extension is away, and `…` while stalled or retrying, until the next frame.
 
 ### Installing the extension

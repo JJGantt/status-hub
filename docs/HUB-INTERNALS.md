@@ -1799,7 +1799,9 @@ A 4xx is never reported by the hook. `test/httpfail.test.js` holds the rule.
 A failure caught outside a request (a job, a read behind a fallback value) is logged with
 `console.error` where it is caught, fallback kept: a failed read never turns into a normal-looking
 empty result unreported. `sbInsert` (lib/supa.js) logs its own failure and returns false, so a caller
-that must not carry on checks the boolean.
+that must not carry on checks the boolean. `sb` and `sbRange` retry a read once on a 5xx or no answer
+(a `console.warn`, so an occurrence) and throw only on a second failure or a 4xx; writes are never
+retried. `test/supa.test.js` holds the rule.
 
 ## 7. `app_settings` catalog (flat key/value)
 

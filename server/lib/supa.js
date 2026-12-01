@@ -3,24 +3,42 @@
 
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL } = ctx;
+  const READ_RETRY_MS = ctx.READ_RETRY_MS ?? 300;
+
+  // A READ is retried once, after READ_RETRY_MS, when Supabase answers 5xx or the request gets no
+  // answer: its gateway throws the odd single 5xx (555 among them) that the next request
+  // does not see. The retry is an occurrence (console.warn); a second failure, or any 4xx, throws as
+  // before and is the error. Writes are never retried here, since they are not idempotent.
+  async function readOnce(path, headers, ok) {
+    const url = `${SUPABASE_URL}/rest/v1/${path}`;
+    let r;
+    try { r = await fetch(url, { headers }); } catch (e) {
+      console.warn(`[supa] read ${path} got no answer (will retry): ${e.message}`);
+      await new Promise((res) => setTimeout(res, READ_RETRY_MS));
+      r = await fetch(url, { headers });
+      if (!ok(r)) throw new Error(`supabase ${path} -> ${r.status}`);
+      return r.json();
+    }
+    if (r.status >= 500) {
+      console.warn(`[supa] read ${path} answered ${r.status} (will retry)`);
+      await new Promise((res) => setTimeout(res, READ_RETRY_MS));
+      r = await fetch(url, { headers });
+    }
+    if (!ok(r)) throw new Error(`supabase ${path} -> ${r.status}`);
+    return r.json();
+  }
 
   // ---- Supabase REST helper (service key, server-side only) ----
   async function sb(path) {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
-    });
-    if (!r.ok) throw new Error(`supabase ${path} -> ${r.status}`);
-    return r.json();
+    return readOnce(path, { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }, (r) => r.ok);
   }
   // Paginated read — Supabase caps responses at 1000 rows (db-max-rows), so page via Range.
   async function sbRange(path) {
     const out = [];
     for (let from = 0; ; from += 1000) {
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Range-Unit': 'items', Range: `${from}-${from + 999}` },
-      });
-      if (!r.ok && r.status !== 206) throw new Error(`supabase ${path} -> ${r.status}`);
-      const chunk = await r.json();
+      const chunk = await readOnce(path,
+        { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Range-Unit': 'items', Range: `${from}-${from + 999}` },
+        (r) => r.ok || r.status === 206);
       out.push(...chunk);
       if (chunk.length < 1000) break;
     }

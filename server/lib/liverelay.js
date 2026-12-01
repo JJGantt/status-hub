@@ -22,6 +22,10 @@ const SKIP_BUFFERED = 512 * 1024;
 // on a paint, so the agent sends one screenshot as soon as it attaches; silence past this means the
 // attach or the capture failed without saying so.
 const FIRST_FRAME_MS = 15000;
+// How long a watched tab may wait for its machine's extension before that is reported. Every hub restart
+// drops every socket, and the phone usually reconnects a few seconds before the extension does; addAgent
+// starts the watch the moment it arrives, so only an extension still absent past this is a failure.
+const AGENT_WAIT_MS = 30000;
 
 const OPEN = 1;
 const sendJson = (ws, m) => { if (ws && ws.readyState === OPEN) try { ws.send(JSON.stringify(m)); } catch (_) {} };
@@ -42,6 +46,8 @@ function createRelay({ rows, closeTab, meta, timers = { setTimeout, clearTimeout
   const agents = new Map();    // machine -> ws
   const viewers = new Map();   // row id -> Set<ws>
   const waiting = new Map();   // row id -> first-frame timer
+  const absent = new Map();    // row id -> no-extension timer
+  const clearAbsent = (id) => { timers.clearTimeout(absent.get(id)); absent.delete(id); };
 
   const rowById = (id) => rows().find((r) => r.id === id) || null;
   const rowOf = (machine, target) => rows().find((r) => r.machine === machine && String(r.target) === String(target)) || null;
@@ -55,10 +61,15 @@ function createRelay({ rows, closeTab, meta, timers = { setTimeout, clearTimeout
   function startWatch(row) {
     const agent = agents.get(row.machine);
     if (!agent) {
-      console.error(`[live] a live tab on the ${row.machine} was opened with no browser extension connected there (tab ${row.target})`);
       tellViewers(row.id, { op: 'status', agent: false });
+      if (!absent.has(row.id)) absent.set(row.id, timers.setTimeout(() => {
+        absent.delete(row.id);
+        if (!viewers.get(row.id)?.size || agents.has(row.machine)) return;
+        console.error(`[live] a live tab on the ${row.machine} was opened with no browser extension connected there (tab ${row.target}); none came within ${AGENT_WAIT_MS / 1000}s`);
+      }, AGENT_WAIT_MS));
       return;
     }
+    clearAbsent(row.id);
     sendJson(agent, { op: 'watch', target: String(row.target) });
     tellViewers(row.id, { op: 'status', agent: true });
     timers.clearTimeout(waiting.get(row.id));
@@ -71,6 +82,7 @@ function createRelay({ rows, closeTab, meta, timers = { setTimeout, clearTimeout
   }
 
   function stopWatch(row) {
+    clearAbsent(row.id);
     timers.clearTimeout(waiting.get(row.id));
     waiting.delete(row.id);
     sendJson(agents.get(row.machine), { op: 'unwatch', target: String(row.target) });
@@ -170,6 +182,7 @@ function createRelay({ rows, closeTab, meta, timers = { setTimeout, clearTimeout
       viewers.delete(id);
       timers.clearTimeout(waiting.get(id));
       waiting.delete(id);
+      clearAbsent(id);
     }
   }
 

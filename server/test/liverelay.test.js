@@ -53,6 +53,30 @@ test('a viewer with no extension connected is told, and the watch goes out when 
   assert.deepStrictEqual(json(v).at(-1), { op: 'status', agent: true });
 });
 
+test('a missing extension is reported only if it has not connected within the wait and someone still watches', () => {
+  const pending = new Map(); let n = 0;
+  const timers = { setTimeout: (f) => { pending.set(++n, f); return n; }, clearTimeout: (k) => pending.delete(k) };
+  const relay = createRelay({ rows: () => ROWS, closeTab: () => {}, meta: () => {}, timers });
+  const errs = []; const err = console.error; console.error = (m) => errs.push(m);
+  const fire = () => { const fs = [...pending.values()]; pending.clear(); fs.forEach((f) => f()); };
+  const missing = (machine) => errs.filter((m) => m.includes(`a live tab on the ${machine} was opened with no browser extension`)).length;
+  try {
+    // A hub restart: the phone is back before the extension, which arrives inside the wait.
+    relay.addViewer('a', sock());
+    relay.addAgent('mac', sock());
+    fire();
+    assert.strictEqual(missing('mac'), 0);
+    // Nobody is watching any more when the wait ends.
+    const gone = sock(); relay.addViewer('p', gone); relay.dropViewer('p', gone);
+    fire();
+    assert.strictEqual(missing('pi'), 0);
+    // Still no extension, and still someone watching.
+    relay.addViewer('p', sock());
+    fire();
+    assert.strictEqual(missing('pi'), 1);
+  } finally { console.error = err; }
+});
+
 test('frames reach only that tab\'s viewers, and a backed-up viewer is skipped', () => {
   const { relay } = setup(ROWS);
   relay.addAgent('mac', sock());

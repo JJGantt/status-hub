@@ -163,6 +163,8 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
 
 ## 3. Client modules & cards (`public/`)
 
+**Exception: `public/models/`** holds standalone 3D mockup pages (a project rendered at real size, turned by touch), served behind the gate like every static file, e.g. `/models/family-frame.html`. They are not built and do not use the page bundle: each loads the vendored three.js r147 from `public/vendor/three-0.147/` with plain `<script>` tags. They are committed code, not model-written report HTML, so they are not under the reports CSP.
+
 ### A page loads ONE script, and it is built
 
 Every page has a single `<script type=module src="dist/<page>.js">`. That bundle is built by

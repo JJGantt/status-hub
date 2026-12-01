@@ -6,10 +6,10 @@ and back loses nothing. The kinds are `TAB_KINDS` in `public/cards/repos.js`:
 
 | kind | what | opened by | ends |
 |---|---|---|---|
-| `handoff` | a screen the session handed him (docs/HANDOFFS.md) | `request_handoff` | itself, once it has shown how it ended |
-| `screen` | the live Mac screen (docs/SCREEN.md) | its button | its share |
+| `handoff` | a `pi-browser` screen the session handed him (docs/HANDOFFS.md) | `request_handoff` | itself, once it has shown how it ended |
+| `screen` | THE one view of the Mac: its whole screen live (docs/SCREEN.md). A Mac handoff opens it (a newer one reopens it framed on its step) and adds Done and Cancel while open | its button, or a Mac handoff | he closes it, Done or Cancel, or its share |
 | `content` | a picture, a chart, a markdown or HTML page the session put up | the data MCP's `session_tab` | the session closes it, or the session ends |
-| `chrome` | a live view of a Chrome tab the session drives, which he can tap and type into | the `chrome-live` hook, by itself | the browser tab closes, or the session ends |
+| `chrome` | a live view of a Chrome tab the session drives on the Pi, which he can tap and type into. One on the Mac is not shown: the Mac tab already shows that Chrome, every window of it | the `chrome-live` hook, by itself | the browser tab closes, or the session ends |
 
 `content` and `chrome` tabs are rows in `session_tabs` (data-layer migration 00197). A row belongs to a
 CONVERSATION (`claude_session_id`), not to a `desk_sessions` row, so a resume keeps its tabs. The hub

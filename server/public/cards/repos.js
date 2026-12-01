@@ -223,17 +223,18 @@ const TAB_KINDS = {
   // its Done and Cancel ending the handoff; when no picture comes, and for the Pi's browser, it is the
   // screenshot tap screen (handoff.js). Opening the session lands on the conversation even with one open:
   // its notification names the tab when that is where he should land (pendingTab).
-  handoff: { label: () => 'Handoff', selfEnds: true, front: 'new', mount: (pane, t, done) => {
-    const taps = () => openHandoff(t.id, { mount: pane, onEnd: done });
-    if (!/^mac-/.test(t.target || '')) return taps();
-    let close = openScreen({ mount: pane, session: cur && cur.id, handoff: { id: t.id, focus: t.focus }, onEnd: done,
-      onFail: () => { close = taps(); } });
+  // A handoff on the Pi's browser: the screenshot tap screen. A Mac handoff is never a tab of its own; it
+  // is the Mac tab below, with Done and Cancel while it is open.
+  handoff: { label: () => 'Handoff', selfEnds: true, front: 'new', mount: (pane, t, done) => openHandoff(t.id, { mount: pane, onEnd: done }) },
+  // THE ONE VIEW OF THE MAC: its whole screen, live (screen.js), every app and window on it. Opened from the
+  // session bar, or by a Mac handoff, which frames it on the session's step and adds Done and Cancel. It is
+  // the phone's, not the session's, so it stays until he closes it, including after the handoff ends.
+  screen: { label: () => 'Mac', selfEnds: true, front: 'always', mount: (pane, t, done) => {
+    if (!t.handoff) return openScreen({ mount: pane, session: cur && cur.id, onEnd: done });
+    let close = openScreen({ mount: pane, session: cur && cur.id, handoff: t.handoff, onEnd: done,
+      onFail: () => { close = openHandoff(t.handoff.id, { mount: pane, onEnd: done }); } });
     return () => close();
   } },
-  // The Mac's whole screen, live (screen.js), opened from the session bar. It is the phone's, not the
-  // session's, so it stays until he closes it.
-  screen: { label: () => 'Mac', selfEnds: true, front: 'always',
-    mount: (pane, t, done) => openScreen({ mount: pane, session: cur && cur.id, onEnd: done }) },
   // Something the session put up with the session_tab tool (sessiontabs.js), labelled by the session.
   content: { label: (t) => t.title || 'Tab', front: 'new', mount: (pane, t) => mountContent(pane, t) },
   // A live view of a Chrome tab the session drives (sessiontabs.js, lib/liverelay.js), labelled by its site.
@@ -246,8 +247,12 @@ function hostOf(url) {
 
 function tabsOf(head) {
   const tabs = [];
-  if (head && head.handoff) tabs.push({ key: 'handoff:' + head.handoff.id, kind: 'handoff', id: head.handoff.id, target: head.handoff.target, focus: head.handoff.focus });
-  for (const t of (head && head.tabs) || []) if (TAB_KINDS[t.kind]) tabs.push({ ...t, key: `${t.kind}:${t.id}` });
+  const ho = head && head.handoff;
+  if (ho && /^mac-/.test(ho.target || '')) tabs.push({ key: 'screen', kind: 'screen', handoff: { id: ho.id, focus: ho.focus } });
+  else if (ho) tabs.push({ key: 'handoff:' + ho.id, kind: 'handoff', id: ho.id, target: ho.target, focus: ho.focus });
+  // A Chrome tab driven on the Mac is already on the Mac tab, where every window of it can be worked; a
+  // second view of one tab, whose input reaches only that tab, is not shown. The Pi's browser has no other view.
+  for (const t of (head && head.tabs) || []) if (TAB_KINDS[t.kind] && !(t.kind === 'chrome' && t.machine === 'mac')) tabs.push({ ...t, key: `${t.kind}:${t.id}` });
   return tabs;
 }
 
@@ -266,6 +271,11 @@ function paintTabs() {
     // once are two screen shares from one phone, and the screen agent keeps only the newest of those.
     const replaced = entry.t.kind === 'handoff' && want.some((t) => t.kind === 'handoff');
     if (!now) { if (!TAB_KINDS[entry.t.kind].selfEnds || replaced) dropTab(at, key); continue; }
+    // A Mac handoff arriving while the Mac tab is open (his own view, or an earlier handoff's) reopens it
+    // framed on the new step, with its Done and Cancel.
+    if (key === 'screen' && now.handoff && now.handoff.id !== (entry.t.handoff && entry.t.handoff.id)) {
+      dropTab(at, key); addTab(at, sv, now); continue;
+    }
     if (now.v !== entry.t.v || now.url !== entry.t.url || now.title !== entry.t.title) {
       entry.t = now;
       if (entry.ctl.update) entry.ctl.update(now);
@@ -325,13 +335,13 @@ function paintStrip(at) {
 // A handoff notification tapped (shared.js `__openHandoff`): its session, on its handoff tab. A handoff
 // with no session, or one the hub no longer has, is drawn over everything as before.
 window.__openHandoffTab = async (id) => {
-  let session = null;
+  let session = null, mac = false;
   try {
     const r = await fetch(`/api/handoffs/${encodeURIComponent(id)}?after=-1&wait=0`);
-    if (r.ok) session = (await r.json()).session || null;
+    if (r.ok) { const v = await r.json(); session = v.session || null; mac = /^mac-/.test(v.target || ''); }
   } catch (_) {}
   if (!session || !document.getElementById('repospane')) { openHandoff(id); return; }
-  pendingTab = 'handoff:' + id;
+  pendingTab = mac ? 'screen' : 'handoff:' + id;
   await window.__showSession(session);
 };
 

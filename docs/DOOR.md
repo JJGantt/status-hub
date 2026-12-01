@@ -221,6 +221,8 @@ Where the messages come from:
 | email, gmail-watcher `handlers/doorpin.py` | Mac, Pi | the second path if the push breaks; posts the same mail to the hub, which dedupes |
 | text, data-layer `presence/textpin.py` (`com.jaredgantt.textpin`) | Mac only | the Mac awake: only it has chat.db. With the Mac off a texted PIN is not seen; email is the path for that |
 
+A texted PIN counts only within 5 minutes of being sent (`textpin.py` `MAX_AGE_S`): Messages can write an old text into chat.db again under a new ROWID and guid during an iCloud re-sync, which neither the cursor nor the hub's guid dedupe catches. An older one is reported as an error and not sent to the hub.
+
 The front door is unlocked by `doorCommand` (§ Bluetooth commands).
 
 ## Near-home trace (phone)

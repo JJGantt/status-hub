@@ -63,7 +63,9 @@ module.exports = function (ctx) {
       // A backstop row is a change no source recorded: not the Bluetooth listeners, the webhook or a
       // command. That means every event path missed it.
       if (rows.length) report(`Front door change recorded by no source: the lock reports ${rows.map((r) => r.event).join(', ')}`);
-    } catch (e) { console.error('[switchbot] backstop failed:', e); }
+    // An occurrence, not an error: the next tick five minutes later retries, so one failed read (a
+    // SwitchBot gateway 404, #954) heals itself; a cloud that stays down crosses the watch rate.
+    } catch (e) { console.warn('[switchbot] backstop failed:', e); }
   }
 
   const answer = (body, extra = {}) => {

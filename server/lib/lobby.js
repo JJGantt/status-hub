@@ -2,7 +2,7 @@
 // The lobby-door race's rules (docs/DOOR.md § Lobby door): which arrival reports count, and what a race
 // came to. Pure, so the route stays thin and the rules are tested (test/lobby.test.js).
 
-const PATHS = ['imessage', 'sms', 'email'];
+const PATHS = ['imessage', 'email'];
 // The building's ButterflyMX doors; his phone's automation runs the matching "Unlock … Entrance" shortcut.
 const DOORS = ['main', 'north', 'south'];
 const CODEWORD = 'open-lobby-7731';

@@ -1,7 +1,7 @@
 'use strict';
 // The building's downstairs door (ButterflyMX), opened by racing every path to his phone
 // (docs/DOOR.md § Lobby door). A race is a lobby_races row (data-layer 00219), started by
-// POST /api/lobby/open or the data MCP's front_door `lobby` op. The hub sends the SMS (Twilio) and the
+// POST /api/lobby/open or the data MCP's front_door `lobby` op. The hub sends the
 // email (Gmail API, to his iCloud address); the Mac sends the iMessage (data-layer lobby.ts). His phone's
 // Shortcuts automation opens the door on whichever lands first, then reports it here, publicly: the
 // one-time code in the message is the authorization. Every report, losers included, is kept, so each
@@ -36,19 +36,6 @@ module.exports = function (ctx) {
 
   // ── The paths the hub sends ──
   // Each answers { skipped: why } when the path is not set up, and throws on a failed send.
-  async function sendSms(text) {
-    const { TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: tok, TWILIO_FROM: from } = process.env;
-    const to = await setting('lobby_phone');
-    if (!sid || !tok || !from) return { skipped: 'TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM not set' };
-    if (!to) return { skipped: 'app_settings.lobby_phone not set' };
-    const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-      method: 'POST', signal: AbortSignal.timeout(15e3),
-      headers: { Authorization: `Basic ${Buffer.from(`${sid}:${tok}`).toString('base64')}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ To: to, From: from, Body: text }),
-    });
-    if (!r.ok) throw new Error(`Twilio ${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`);
-    return {};
-  }
   async function sendEmail(text) {
     const to = await setting('lobby_icloud_email');
     if (!gmail.configured()) return { skipped: 'GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REFRESH_TOKEN not set' };
@@ -80,7 +67,7 @@ module.exports = function (ctx) {
     if (!race || started.has(race.id)) return;
     started.add(race.id);
     setTimeout(() => started.delete(race.id), 10 * 60e3);
-    const sent = await Promise.all([send(race, 'sms', sendSms), send(race, 'email', sendEmail)]);
+    const sent = [await send(race, 'email', sendEmail)];
     setTimeout(async () => {
       try {
         const events = await sb(`lobby_events?select=kind,path,ok,skipped&race_id=eq.${race.id}`);

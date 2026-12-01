@@ -153,13 +153,11 @@ door on the first to land and then reports which one it was.
 - **A race** is a `lobby_races` row (data-layer 00219) with a one-time `nonce`, started by
   `POST /api/lobby/open` (`{reason}`) or the data MCP's `front_door` op `lobby`. Every path sends
   `open-lobby-7731 <door> <nonce> <path>`:
-  - `sms`: the hub, through Twilio (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` on Fly), to
-    `app_settings.lobby_phone`.
   - `email`: the hub, through the Gmail API (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
     `GOOGLE_REFRESH_TOKEN` on Fly), to `app_settings.lobby_icloud_email`. iCloud mail reaches Apple Mail
     at once, which the Mail trigger needs; Gmail in Apple Mail is fetched, not pushed, so it is too slow.
   - `imessage`: the Mac only (data-layer `lobby.ts` in the home agent, through the messages MCP), to
-    `app_settings.lobby_imessage_to`. No other machine has iMessage; the other paths cover the Mac asleep.
+    `app_settings.lobby_imessage_to`. No other machine has iMessage; the email covers the Mac asleep.
   A path not set up is recorded as skipped (a `send` row with `skipped`), not as a failure; a failed send
   is reported.
 - **The phone reports** with `GET /api/lobby/opened/<nonce>/<path>` after opening the door. It is public:

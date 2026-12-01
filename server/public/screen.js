@@ -292,11 +292,10 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); key('enter'); } });
   const dragBtn = btn('Drag', () => { dragMode = !dragMode; dragBtn.classList.toggle('on', dragMode); });
   row1.append(input, dragBtn);
+  const plainButtons = () => row2.replaceChildren(btn('Fit', fit), btn('Close', () => { close(); if (onEnd) onEnd(); }));
   if (handoff) {
     row2.append(btn('Fit', fit), btn('Cancel', () => handoffAct('cancel')), btn('Done', () => handoffAct('done'), 'ho-done'));
-  } else {
-    row2.append(btn('Fit', fit), btn('Close', () => { close(); if (onEnd) onEnd(); }));
-  }
+  } else plainButtons();
 
   // ---- the connection ----------------------------------------------------------------------------
   function setState(text) { state.textContent = text; }
@@ -532,7 +531,9 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     sugg.replaceChildren(...list.map((o) => btn(o.label, () => send({ t: 'text', s: o.text }), 'ho-chip')));
     sugg.hidden = !list.length;
   }
+  let endedByHim = false;   // he pressed Done or Cancel here, rather than the session closing the handoff
   async function handoffAct(kind) {
+    endedByHim = true;
     try {
       const r = await fetch(`/api/handoffs/${handoff.id}/act`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }) });
       if (!r.ok) setState(`error ${r.status}`);
@@ -549,6 +550,10 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
         after = v.seq;
         paintSuggest(v.suggest || []);
         if (!['new', 'open'].includes(v.status)) {
+          // Only his own Done or Cancel closes the screen. A handoff the session ended (its step is done, or a
+          // newer ask replaced it) leaves him on the live screen as a plain view of the Mac, which he closes
+          // himself: he may be mid-way through something on it that the session's step was only part of.
+          if (!endedByHim) { paintSuggest([]); plainButtons(); return; }
           setState(v.status === 'done' ? 'Done' : v.status === 'cancelled' ? 'Cancelled' : `Failed: ${v.error || ''}`);
           setTimeout(() => { close(); if (onEnd) onEnd(); }, 1200);
           return;

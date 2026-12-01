@@ -19,6 +19,9 @@ const ANSWER_MS = 20_000;
 /** TURN credentials last this long: a share outlives none of them. */
 const CRED_S = 12 * 3600;
 
+// How long after this process starts a share's first-picture time still includes the start itself.
+const STARTUP_MS = 30000;
+
 module.exports = function ({ gated, sb, sbInsert, sbWrite }) {
   const SECRET = process.env.TURN_SECRET, HOST = process.env.TURN_HOST;
   if (!SECRET || !HOST) console.error('[screen] TURN_SECRET or TURN_HOST is not set: shares will connect only where the two ends can reach each other');
@@ -122,7 +125,14 @@ module.exports = function ({ gated, sb, sbInsert, sbWrite }) {
       const xs = past.filter((p) => p.id !== id).map((p) => p.phone_stats && p.phone_stats.first_picture_ms).filter((x) => x > 0).sort((a, b) => a - b);
       if (xs.length >= 5) {
         const median = xs[Math.floor(xs.length / 2)];
-        if (s.first_picture_ms > 3 * median) console.error(`[screen] share ${id} took ${s.first_picture_ms} ms to its first picture, against a median of ${median} ms over the last ${xs.length}`);
+        if (s.first_picture_ms > 3 * median) {
+          const msg = `[screen] share ${id} took ${s.first_picture_ms} ms to its first picture, against a median of ${median} ms over the last ${xs.length}`;
+          // A share asked for while this process was still starting (sockets reconnecting, ffmpeg warming)
+          // timed the restart, not the share: counted as an occurrence, raised only if it keeps happening.
+          const askedAfterStart = process.uptime() * 1000 - s.first_picture_ms;
+          if (askedAfterStart < STARTUP_MS) console.warn(`${msg}, asked ${Math.round(askedAfterStart / 1000)}s after the hub started`);
+          else console.error(msg);
+        }
       }
     } catch (e) { console.error(`[screen] could not compare share ${id} with its history: ${e.message || e}`); }
   });

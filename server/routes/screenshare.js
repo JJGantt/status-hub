@@ -8,7 +8,7 @@ const { fail, logged } = require('../lib/httpfail');
 // the TURN relay on Fly (`jared-turn`, status-hub turn/) when the two cannot reach each other.
 //
 //   GET  /api/screen/ice                     the ICE servers, with short-lived TURN credentials
-//   POST /api/screen                         {offer, session?, handoff?} → {id}: a screen_shares row,
+//   POST /api/screen                         {offer, session?} → {id}: a screen_shares row,
 //                                            which the Mac's screen agent (data-layer) claims and answers
 //   GET  /api/screen/:id?wait=<s>            the share, held until the Mac has answered or it has ended
 //                                            (a held request woken by realtime, not a poll)
@@ -64,7 +64,6 @@ module.exports = function ({ gated, sb, sbInsert, sbWrite }) {
       const ok = await sbInsert('screen_shares', {
         id, target: 'mac', offer: b.offer, ice: iceServers('mac'),
         session: typeof b.session === 'string' ? b.session.slice(0, 64) : null,
-        handoff: typeof b.handoff === 'string' && uuidOk(b.handoff) ? b.handoff : null,
         source: String(req.get('user-agent') || '').slice(0, 200) || null,
       });
       if (!ok) throw new Error('insert into screen_shares failed');

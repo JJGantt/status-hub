@@ -5,8 +5,7 @@
 // own page (/handoff/:id). It follows the handoff with a held request per screenshot, never a timer.
 //
 // The picture is the whole screen, framed at first on the part the session said matters (`focus`); he
-// pans with one finger and pinches to zoom, and a tap that did not move is a click there. Values the
-// session already knows he will type (`suggest`) are buttons that fill the text box; he presses Type.
+// pans with one finger and pinches to zoom, and a tap that did not move is a click there.
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -32,15 +31,14 @@ export function openHandoff(id, { page = false, mount = null, onEnd = null } = {
   Object.assign(input, { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
   input.setAttribute('autocorrect', 'off');
   const btn = (label, fn, cls = '') => { const b = h('button', `ho-btn ${cls}`, label); b.onclick = fn; return b; };
-  const row0 = h('div', 'ho-row ho-sugg');
   const row1 = h('div', 'ho-row');
   const row2 = h('div', 'ho-row');
   const state = h('div', 'ho-state');
-  bar.append(row0, row1, row2, state);
+  bar.append(row1, row2, state);
   ov.append(top, stage, bar);
   (mount || document.body).append(ov);
 
-  let cur = null, busy = false, alive = true, onFull = false, suggested = '';
+  let cur = null, busy = false, alive = true, onFull = false;
   // When the keyboard closes the screen shifts under the finger, and the tap that closed it can land on
   // whatever slid beneath: a Done or Cancel nobody pressed. Those two ignore taps for a moment after the
   // box loses focus or the visible area resizes.
@@ -174,12 +172,6 @@ export function openHandoff(id, { page = false, mount = null, onEnd = null } = {
       caret.classList.toggle('secure', !!ti.secure);
     }
     typeBtn.textContent = ti && ti.label ? `Type → ${ti.label}` : 'Type';
-    const sug = JSON.stringify(v.suggest || []);
-    if (sug !== suggested) {
-      suggested = sug;
-      row0.replaceChildren(...(v.suggest || []).map((o) => btn(o.label, () => { input.value = o.text; }, 'ho-chip')));
-      row0.hidden = !(v.suggest || []).length;
-    }
     if (!['new', 'open'].includes(v.status)) {
       ov.classList.add('ended');
       state.textContent = v.status === 'done' ? 'Done' : v.status === 'cancelled' ? 'Cancelled' : `Failed: ${v.error || ''}`;

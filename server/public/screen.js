@@ -1,8 +1,7 @@
 // THE MAC'S SCREEN, LIVE (docs/SCREEN.md): the whole display streamed over WebRTC from the Mac's
 // screenshare helper, with his touches sent back on a data channel as clicks, scrolls and keys. In the
-// phone app it lives in a session TAB (cards/repos.js): on demand from the session bar, and in place of
-// the screenshot tap screen when a session hands over a Mac screen (`handoff`), whose Done and Cancel then
-// end the handoff as the tap screen's do.
+// phone app it lives in a session TAB (cards/repos.js), opened from the session bar or by a Mac handoff's
+// push. It is the only view of the Mac: a handoff adds nothing to it, and his input reaches the whole screen.
 //
 // Gestures: a tap clicks there; a long press right-clicks; one finger pans the picture (or, in Drag mode,
 // drags on the Mac); two fingers pinch to zoom, or scroll the Mac when they move together without
@@ -12,13 +11,11 @@ import { noteWake, reportPageOccurrence } from './shared.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-/** How long to wait for the picture before falling back (a handoff) or offering Retry. */
+/** How long to wait for the picture before offering Retry. */
 const CONNECT_MS = 25_000;
 
-// `mount`: the pane to draw into. `handoff`: {id, focus} when it stands in for a Mac handoff. `onEnd`:
-// called once it is over (closed, or the handoff ended). `onFail`: called instead of offering Retry when
-// no picture came (the handoff falls back to screenshots). Returns `close`.
-export function openScreen({ mount, session = null, handoff = null, onEnd = null, onFail = null }) {
+// `mount`: the pane to draw into. `onEnd`: called once he closes it. Returns `close`.
+export function openScreen({ mount, session = null, onEnd = null }) {
   const ov = h('div', 'ho ho-inline scr');
   const stage = h('div', 'ho-stage');
   const wrap = h('div', 'ho-wrap');
@@ -33,7 +30,6 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   veil.append(spin, retry); stage.append(veil);
   const bar = h('div', 'ho-bar');
   const btn = (label, fn, cls = '') => { const b = h('button', `ho-btn ${cls}`, label); b.type = 'button'; b.onclick = fn; return b; };
-  const sugg = h('div', 'ho-row ho-sugg'); sugg.hidden = true;
   const keys = h('div', 'ho-row scr-keys');
   const row1 = h('div', 'ho-row');
   const row2 = h('div', 'ho-row');
@@ -41,7 +37,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   const input = h('input', 'ho-input');
   Object.assign(input, { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: 'Type' });
   input.setAttribute('autocorrect', 'off');
-  bar.append(sugg, keys, row1, row2, state);
+  bar.append(keys, row1, row2, state);
   ov.append(stage, bar);
   mount.append(ov);
 
@@ -52,8 +48,8 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
 
   // ---- the picture: scale s and offset (tx, ty) of the video's own pixels within the stage ----------
   let s = 1, tx = 0, ty = 0, W = 0, H = 0, unframed = true;
-  // THE PICTURE NEVER LEAVES THE STAGE. A one-finger drag pans it, and nothing else brings it back in a
-  // handoff, so an unbounded pan (a stray drag with something in the other hand) leaves him a black box
+  // THE PICTURE NEVER LEAVES THE STAGE. A one-finger drag pans it, and nothing else brings it back, so
+  // an unbounded pan (a stray drag with something in the other hand) leaves him a black box
   // over a share that is still live. Larger than the stage, its edges stop at the stage's edges; smaller,
   // it stays wholly inside.
   const bound = () => {
@@ -72,11 +68,9 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   function fit() {
     unframed = !W || !stage.clientWidth || !stage.clientHeight;
     if (unframed) return;
-    const f = (handoff && handoff.focus) || { x: 0, y: 0, w: 1, h: 1 };
-    const fw = f.w * W, fh = f.h * H;
-    s = Math.min(stage.clientWidth / fw, stage.clientHeight / fh);
-    tx = (stage.clientWidth - fw * s) / 2 - f.x * W * s;
-    ty = (stage.clientHeight - fh * s) / 2 - f.y * H * s;
+    s = fitScale();
+    tx = (stage.clientWidth - W * s) / 2;
+    ty = (stage.clientHeight - H * s) / 2;
     apply();
   }
   video.addEventListener('resize', () => {
@@ -85,7 +79,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     wrap.style.width = `${W}px`; wrap.style.height = `${H}px`;
     if (fresh) fit();
   });
-  // A video started while its pane was hidden (a handoff tab mounted behind the conversation) keeps decoding
+  // A video started while its pane was hidden (a tab mounted behind the conversation) keeps decoding
   // frames on iOS but draws them BLACK once shown. So whenever the stage goes from no size to a size, the
   // stream is re-attached and played again.
   // `shownAt`: when the pane was first on screen for this share. A share that reconnects while its pane is
@@ -114,7 +108,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   // A BLACK PICTURE IS NEVER ALL HE SEES. Frames can arrive and be drawn black (above, or anything else that
   // breaks the picture without breaking the stream), which every other check here reads as working. So a
   // frame is sampled every 2 s, and a picture that has stayed black for BLACK_MS while visible falls back
-  // to the screenshot tap screen (onFail), as a share that never connected does.
+  // to a reconnect, and then to Retry.
   const BLACK_MS = 6000;
   const probe = document.createElement('canvas'); probe.width = 16; probe.height = 10;
   let blackSince = 0;
@@ -139,9 +133,9 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
       teardown('black'); ended = false; connect();
       return;
     }
-    console.error(`[screen] the live picture was black again after reconnecting${onFail ? '; showing the screenshot instead' : ''}`);
+    console.error('[screen] the live picture was black again after reconnecting');
     clearInterval(blackCheck);
-    if (onFail) { close(); onFail(); } else { lost('black picture'); }
+    lost('black picture');
   }, 2000);
   let blackTries = 0;
 
@@ -292,10 +286,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); key('enter'); } });
   const dragBtn = btn('Drag', () => { dragMode = !dragMode; dragBtn.classList.toggle('on', dragMode); });
   row1.append(input, dragBtn);
-  const plainButtons = () => row2.replaceChildren(btn('Fit', fit), btn('Close', () => { close(); if (onEnd) onEnd(); }));
-  if (handoff) {
-    row2.append(btn('Fit', fit), btn('Cancel', () => handoffAct('cancel')), btn('Done', () => handoffAct('done'), 'ho-done'));
-  } else plainButtons();
+  row2.append(btn('Fit', fit), btn('Close', () => { close(); if (onEnd) onEnd(); }));
 
   // ---- the connection ----------------------------------------------------------------------------
   function setState(text) { state.textContent = text; }
@@ -348,7 +339,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
       });
       if (mine !== pc) return;
       const r = await fetch('/api/screen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ offer: pc.localDescription.sdp, session, handoff: handoff ? handoff.id : null }) });
+        body: JSON.stringify({ offer: pc.localDescription.sdp, session }) });
       if (!r.ok) throw new Error(`start ${r.status}`);
       shareId = (await r.json()).id;
       // A timer that fires well past its time means iOS froze the page (it stays `visible`, so nothing
@@ -401,7 +392,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     const now = performance.now();
     if (!firstAt) {
       firstAt = Date.now(); clearTimeout(timer); waiting(false);
-      fpsAt = now; drops = 0; startFails = 0;
+      fpsAt = now; drops = 0;
     }
     fpsN++;
     if (now - fpsAt >= 1000) { setState(`${path}${path ? ' · ' : ''}${Math.round(fpsN * 1000 / (now - fpsAt))} fps`); fpsN = 0; fpsAt = now; }
@@ -474,20 +465,6 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     const froze = frozen, wasReplaced = replaced;
     frozen = 0; replaced = false;
     teardown(why, froze);
-    // A handoff stays on the live screen: the screenshots are only the net under it. A share that never
-    // showed because iOS froze the page is asked again at once (the page is running now, and the freeze said
-    // nothing about the Mac); any other failure is asked again twice, a few seconds apart, and only a third
-    // failure with the page running drops to the screenshots. A share replaced by a newer one from this
-    // device goes straight to them, since asking again would replace that newer one in turn.
-    if (onFail && !firstAt) {
-      if (!wasReplaced && (froze || startFails < 2)) {
-        if (!froze) startFails++;
-        waiting(true);
-        setTimeout(() => { if (alive && ended) { ended = false; connect(); } }, froze ? 0 : 1500 * startFails);
-        return;
-      }
-      close(); onFail(); return;
-    }
     // A share that was showing and dropped (the Mac's agent restarted, the network blinked) comes back by
     // itself: a few attempts a few seconds apart, and only then the Retry button. One replaced by a newer
     // share from this device is not asked again: two viewers on one phone would otherwise take the share
@@ -502,7 +479,7 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
     veil.classList.add('on'); retry.hidden = false;
     setState(why);
   }
-  let drops = 0, startFails = 0;
+  let drops = 0;
   retry.onclick = () => connect();
 
   // Into the background: iOS freezes the page without a pagehide, so the Mac would see a dead peer and end
@@ -519,50 +496,6 @@ export function openScreen({ mount, session = null, handoff = null, onEnd = null
   // the viewer has gone, so its helper ends the share as `bye` instead of waiting out a dead connection.
   const onHide = (e) => { if (e.persisted) return; if (dc && dc.readyState === 'open') { try { dc.send(JSON.stringify({ t: 'bye' })); } catch (_) {} } };
   addEventListener('pagehide', onHide);
-
-  // ---- a handoff it stands in for --------------------------------------------------------------
-  // Values the session knows he will type (his email, a card number): one tap types it on the Mac, where
-  // the cursor is. The same `suggest` the screenshot tap screen shows (handoff.js).
-  let suggested = '';
-  function paintSuggest(list) {
-    const k = JSON.stringify(list);
-    if (k === suggested) return;
-    suggested = k;
-    sugg.replaceChildren(...list.map((o) => btn(o.label, () => send({ t: 'text', s: o.text }), 'ho-chip')));
-    sugg.hidden = !list.length;
-  }
-  let endedByHim = false;   // he pressed Done or Cancel here, rather than the session closing the handoff
-  async function handoffAct(kind) {
-    endedByHim = true;
-    try {
-      const r = await fetch(`/api/handoffs/${handoff.id}/act`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }) });
-      if (!r.ok) setState(`error ${r.status}`);
-    } catch (e) { setState(String(e.message || e)); }
-  }
-  if (handoff) (async () => {
-    // Followed with held requests, as the tap screen does, so Done on the watch ends this too.
-    let after = -1;
-    while (alive) {
-      try {
-        const r = await fetch(`/api/handoffs/${handoff.id}?after=${after}&wait=${after < 0 ? 0 : 40}`);
-        if (!r.ok) return;
-        const v = await r.json();
-        after = v.seq;
-        paintSuggest(v.suggest || []);
-        if (!['new', 'open'].includes(v.status)) {
-          // Only his own Done or Cancel closes the screen. A handoff the session ended (its step is done, or a
-          // newer ask replaced it) leaves him on the live screen as a plain view of the Mac, which he closes
-          // himself: he may be mid-way through something on it that the session's step was only part of.
-          if (!endedByHim) { paintSuggest([]); plainButtons(); return; }
-          setState(v.status === 'done' ? 'Done' : v.status === 'cancelled' ? 'Cancelled' : `Failed: ${v.error || ''}`);
-          setTimeout(() => { close(); if (onEnd) onEnd(); }, 1200);
-          return;
-        }
-      } catch (_) {
-        await new Promise((ok) => (navigator.onLine ? setTimeout(ok, 2000) : addEventListener('online', ok, { once: true })));
-      }
-    }
-  })();
 
   function close() {
     if (!alive) return;

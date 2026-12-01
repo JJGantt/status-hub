@@ -4,9 +4,11 @@ One of the capabilities in the shared `~/CLAUDE.md` § What each machine can do 
 
 The whole Mac display streamed to the phone's session view and driven from it: a tap clicks, a long
 press right-clicks, two fingers moving together scroll, typing goes straight to the Mac. It is a
-session tab (`cards/repos.js`, kind `screen`), opened by the monitor button in the session bar, and it
-is what a `mac-screen` or `mac-chrome` handoff shows (docs/HANDOFFS.md), with Done and Cancel still
-ending the handoff.
+session tab (`cards/repos.js`, kind `screen`), opened by the monitor button in the session bar or by a
+`mac-screen` / `mac-chrome` handoff's push (docs/HANDOFFS.md). It is the only view of the Mac, and a
+handoff adds nothing to it: no framing, no Done or Cancel, nothing that limits where he taps. The session
+sees his input pause (data-layer `shareInput` counts it against the open ask and nudges the session) and
+closes the ask itself.
 
 ## The path
 
@@ -80,7 +82,6 @@ it goes through the relay. Listens on UDP and TCP 3478 and TCP 443; relay ports 
 | two fingers spreading | zooms the picture |
 | two fingers moving together | scrolls whatever is under them |
 | typing in the box | each character as typed; the phone's delete key and ⏎ as keys. The box is reset to one invisible character, never to empty, because iOS sends nothing for delete in an empty box |
-| a suggestion button (a handoff) | types that value on the Mac (his email, a card number the session gave) |
 | ⌘ then a key or letter | that shortcut |
 
 A drag that starts on the picture never swipes back out of the session: the session view's swipe-back
@@ -140,8 +141,7 @@ since its viewer was cut off.
   nothing until that tab is opened, and that wait is `phone_stats.unshown_ms`, not the share's speed.
   A share asked for within 30s of the hub process starting is an occurrence, not an error: its time
   includes the restart (sockets reconnecting, ffmpeg warming), and a deploy mid-share is not a slow share.
-- A screen exists on one machine, so there is no fallback machine. For a handoff, the fallback is the
-  screenshot tap screen.
+- A screen exists on one machine, so there is no fallback machine.
 
 ## When the picture fails
 
@@ -154,13 +154,8 @@ since its viewer was cut off.
   **replaced** by a newer share from the same device does not: it shows Retry. Two viewers on one phone
   that both reconnected took the share from each other every 18 s or so, each losing the taps sent to it
   in between.
-- **A handoff's share that never shows a picture is asked again, not dropped to screenshots.** When iOS
-  froze the page (the connect timer fires more than 2 s late, `phone_stats.frozen_ms`), the Mac saw a
-  dead peer and ended it `failed`; the page asks again the moment it runs, since nothing was wrong with
-  the Mac. Any other failure is asked again twice, 1.5 s and 3 s later. Only a third failure with the page
-  running, or a share replaced by a newer one from the same device, falls back to the tap screen.
 - **A black picture is answered with a fresh share.** Frames can arrive and be drawn black (on iOS, a video
   started while its pane was hidden draws black once shown), which every other check reads as working. So
-  a frame is sampled every 2 s, and a picture black for 6 s while visible gets a new share; only a fresh
-  share that is black too falls back to the screenshot tap screen, the net under the video. A stage going
+  a frame is sampled every 2 s, and a picture black for 6 s while visible gets a new share; a fresh share
+  that is black too shows Retry. A stage going
   from no size to a size also re-attaches and plays the stream, which is the fix for the hidden-pane case.

@@ -317,6 +317,11 @@ whatever the watch's own copy of the row says, then reloads the list: the hub an
 the walls' stream, not this one, so without the reload the amber would stay until something else reloaded it. A
 reply landing on the session on screen is marked read as it lands.
 
+The hub lists only the newest parked sessions (`PARKED` in routes/sessions.js), so a session left open on
+the wrist can drop out of the list while it is still on screen. `apply` keeps the row of the session on
+screen and of any the watch is awaiting after the list drops it: record and follow-up send by that row's
+id, and without it a record tap is refused (`record-refused` with `row: none`).
+
 **Who said what is a colour** (`Ink`): the user's words soft blue, tool calls soft violet, the model's
 in-between text grey, its final reply white; relayed session replies keep their mint on home, and amber
 is left for recording and unread.

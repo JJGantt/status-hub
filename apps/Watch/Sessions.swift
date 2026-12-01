@@ -304,10 +304,15 @@ final class Sessions: ObservableObject {
     }
 
     private func apply(_ l: Lists) {
-        rows = l.resident + l.evicted
+        let fresh = l.resident + l.evicted
         var seen = Set<String>()
-        list = rows.filter { seen.insert($0.key).inserted }
+        list = fresh.filter { seen.insert($0.key).inserted }
             .sorted { ($0.n ?? .max) < ($1.n ?? .max) }
+        // The hub lists only the newest parked sessions, so one left open on the wrist overnight can fall
+        // out of the list while still on screen. Its row is kept for as long as it is open or awaited:
+        // without it, record and follow-up have nowhere to send, and the hub resumes it by row id.
+        let held = Set(path.suffix(1) + Array(awaiting.keys)).subtracting(seen)
+        rows = fresh + rows.filter { held.contains($0.key) }
     }
 
     /// The row a conversation's words go to: its running row, else its newest parked one.

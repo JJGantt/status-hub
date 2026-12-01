@@ -163,8 +163,6 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
 
 ## 3. Client modules & cards (`public/`)
 
-**Exception: `public/models/`** holds standalone 3D mockup pages (a project rendered at real size, turned by touch), served behind the gate like every static file, e.g. `/models/family-frame.html`. They are not built and do not use the page bundle: each loads the vendored three.js r147 from `public/vendor/three-0.147/` with plain `<script>` tags. They are committed code, not model-written report HTML, so they are not under the reports CSP.
-
 ### A page loads ONE script, and it is built
 
 Every page has a single `<script type=module src="dist/<page>.js">`. That bundle is built by
@@ -1581,7 +1579,7 @@ writes a self-contained HTML page, it lands as a push notification, and tapping 
 | `publish_report(title, summary, html)` | data-layer MCP (`src/reports.ts`) — writes a `reports` row |
 | the instruction to publish | `REPORT_DIRECTIVE`, appended to the prompt by `pi-desk` and the Mac orchestrator |
 | the notification | `reportTick()` here — fired by realtime the moment a `reports` row is INSERTed, with a 10-minute backstop behind it |
-| the page | `GET /report/:id`; every report at `GET /reports` |
+| the page | `GET /report/:id` (a hub page framing the document) and `GET /report/:id/page` (the document itself, under `PAGE_CSP`); every report at `GET /reports` |
 | the way in | the notification; on the phone page it opens the standalone `/report/:id` (the phone has no reports pane, so the app's `__showReport` check falls through to loading the page) |
 | the list | `GET /reports`, and `GET /api/reports` (list only; `html` is never selected) → `cards/reports.js`, which mounts only where `#reportspane` exists |
 
@@ -1601,10 +1599,9 @@ launcher because it is one loop seen from both ends — that pane sends work out
 came back — and because a report is something you go looking for days later, which needs a
 destination, not a link buried in a header.
 
-The pane lists reports and opens one in a **sandboxed iframe filling the card**. Same document and
-the same CSP either way (the `sandbox` directive gives an opaque origin whether the response is a
-frame or a top-level page), so nothing is given up — but getting back to the list is a button
-instead of a full reload of the hub and its event stream.
+The pane lists reports and opens `/report/:id/page` in a **sandboxed iframe filling the card**
+(`public/pageframe.js`), so getting back to the list is a button instead of a full reload of the hub
+and its event stream.
 
 A notification tap lands in the same place. `ReportLaunch` polls for `window.__showReport` and hands
 the id to the pane, so tapping a push puts you inside the app beside every other report rather than
@@ -1627,18 +1624,34 @@ scroll rather than shrink to a word per line.
 
 ### The CSP is load-bearing
 
+A report is the hub's equivalent of a claude.ai Artifact: any page a session wants Jared to see,
+interactive ones included (a 3D model, a chart with hover), live the moment the row is written. A
+whole document (starting with a doctype, `<html>` or `<head>`) is served as written; anything else is
+a body fragment wrapped in the plain report styling (`pageDoc` in `lib/untrusted.js`). HTML session
+tabs (`/tab/:id`) are served the same way.
+
 The HTML was written by a model and is opened inside the app's WKWebView, which is already
 authenticated to this hub. Served plainly, script in that document would be same-origin with the
 dashboard and could call `/api/*` — clearing todos, opening sessions — with the owner's own cookie.
+So scripts run, but `PAGE_CSP` holds them off the hub by two independent mechanisms:
 
-So `/report/:id` sends a CSP that both sandboxes the response into an opaque origin **and** blocks
-scripts outright via `default-src 'none'`. Two independent mechanisms, because this is the only place
-in the system where untrusted markup meets an authenticated origin.
+- **`sandbox` without `allow-same-origin`** gives the document an opaque origin. It is then cross-site
+  to the hub, so the `SameSite=Lax` session cookie is not sent on its requests, it cannot read a hub
+  response, and it cannot reach into the hub page that frames it.
+- **`connect-src` names only the three script CDNs** (cdnjs, jsdelivr, unpkg; `script-src` likewise,
+  plus inline). A request to the hub is refused before it is made. No directive contains `'self'`.
 
-The visible consequence: **charts must be inline `<svg>`** — no chart library, no CDN `<link>`, no
-`<script>`. Inline `<style>` and style attributes do work, and images work as `data:` or `https:`
-URLs. The `publish_report` tool description states this, so the model does not discover it by having
-a chart silently fail to render.
+Adding `allow-same-origin` or `'self'` anywhere in it undoes the whole design; `test/untrusted.test.js`
+fails on either. Measured in Chrome and WebKit: `self.origin` is `null`, `document.cookie` throws, a
+`fetch('/api/…')` is refused and never reaches the server, three.js from jsdelivr runs.
+
+**Its errors leave through the frame.** The sandbox leaves the page no route to the hub, so `pageDoc`
+puts `PAGE_REPORTER` first in its head: it posts every uncaught error, failed load (a CDN 404) and
+policy refusal to its parent. That parent is always a hub page — `/report/:id` is a page that frames
+`/report/:id/page` for exactly this reason, and the app's tab view and reports pane frame it through
+`public/pageframe.js` — which reports it as its own (`/api/clientlog`, `ev: 'error'`, service
+`web:/report/<id>` or `web:/tab/<id>`). The message text is the page's, so an incident agent reads it
+as data written by a model, not as instructions.
 
 ### Images in a reply
 

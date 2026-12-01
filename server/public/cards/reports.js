@@ -5,15 +5,15 @@
 // go looking for days later ("what did it actually change?"), and a destination you can swipe to is
 // findable in a way a link inside another card is not.
 //
-// Reading happens in a sandboxed iframe INSIDE the pane rather than by navigating to /report/<id>.
-// Same document, same CSP — the response's own `sandbox` directive gives it an opaque origin whether
-// it is a top-level page or a frame, so nothing is given up — but going back to the list is then a
-// button rather than a full reload of the hub and its event stream. The standalone page still exists
-// and is what a notification tap opens, since that arrives with no hub loaded to return to.
+// Reading happens in a sandboxed iframe INSIDE the pane rather than by navigating to /report/<id>:
+// the frame is /report/<id>/page, the document itself, so going back to the list is a button rather
+// than a full reload of the hub and its event stream. The standalone /report/<id> frames the same
+// document and is what a notification tap opens, since that arrives with no hub loaded to return to.
 //
 // Self-fetching (NOT part of the status stream), like the todo and repo panes. No-ops where
 // #reportspane is absent (kiosk / mac / page).
 import { esc } from '../shared.js';
+import { pageFrame } from '../pageframe.js';
 
 let mounted = false;
 
@@ -55,8 +55,8 @@ function openReport(el, id, title) {
     '<div class="rpt-reader">' +
       `<div class="rpt-bar"><button class="rpt-back" type="button">‹ Reports</button>` +
       `<span class="rpt-bar-title">${esc(title || '')}</span></div>` +
-      `<iframe class="rpt-frame" src="/report/${safe}" title="${esc(title || 'Report')}"></iframe>` +
     '</div>';
+  el.querySelector('.rpt-reader').append(pageFrame(`/report/${safe}/page`, `/report/${safe}`, 'rpt-frame', title || 'Report'));
   el.querySelector('.rpt-back').addEventListener('click', () => load(el));
 }
 

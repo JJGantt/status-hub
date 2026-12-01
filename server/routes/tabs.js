@@ -3,7 +3,7 @@ const express = require('express');
 const { WebSocketServer } = require('ws');
 const upgrade = require('../lib/upgrade');
 const { createRelay } = require('../lib/liverelay');
-const { REPORT_CSP, REPORT_CSS } = require('../lib/untrusted');
+const { PAGE_CSP, pageDoc } = require('../lib/untrusted');
 const { fail, logged } = require('../lib/httpfail');
 
 // SESSION TABS (docs/SESSION-TABS.md): what a session shows beside its conversation in the phone's session
@@ -11,7 +11,7 @@ const { fail, logged } = require('../lib/httpfail');
 // realtime) and puts a session's on its row in the session payload (`tabsFor`), as it does a handoff.
 //
 //   GET  /api/tabs/:id                 a content tab, with its body (the payload carries only the head)
-//   GET  /tab/:id                      an HTML tab's page, sandboxed (lib/untrusted.js)
+//   GET  /tab/:id                      an HTML tab's page, sandboxed with scripts (lib/untrusted.js)
 //   POST /api/tabs/chrome/claim        the chrome-tabs hook: { conversation, machine, targets: [tab ids] }
 //   POST /api/tabs/chrome/release      the chrome-tabs hook at session end: { conversation, machine }
 //   WS   /api/live/agent               a machine's browser extension (lib/liverelay.js); the first message
@@ -102,12 +102,9 @@ module.exports = function ({ auth, gated, pushSessions, sb, sbWrite }) {
     let r;
     try { r = await readTab(id); } catch (e) { return fail(res, e, 502, 'could not read the tab'); }
     if (!r || r.format !== 'html') return res.status(404).type('text').send('no such page');
-    res.setHeader('Content-Security-Policy', REPORT_CSP);
+    res.setHeader('Content-Security-Policy', PAGE_CSP);
     res.setHeader('Cache-Control', 'no-cache');
-    res.type('html').send(`<!doctype html><html><head><meta charset=utf-8>
-<meta name=viewport content="width=device-width,initial-scale=1"><style>${REPORT_CSS}</style></head><body>
-${r.body || ''}
-</body></html>`);
+    res.type('html').send(pageDoc(r.body));
   });
 
   const claimBody = (b) => {

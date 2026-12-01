@@ -2,7 +2,7 @@
 //
 //   mountContent — something the session put up with the `session_tab` tool: markdown (rendered like a
 //                  reply), an image, or an HTML page in a sandboxed frame (served by /tab/:id under the
-//                  same CSP as a report, so its markup never runs as the hub).
+//                  same CSP as a report, so its scripts run but never as the hub; public/pageframe.js).
 //   mountLive    — a live view of a Chrome tab the session drives. Frames arrive over a websocket only
 //                  while this tab is the one on screen and the app is in front; leaving either closes the
 //                  socket, which is what stops the browser streaming (lib/liverelay.js).
@@ -10,6 +10,7 @@
 // Each returns { close, update?, shown? }: `update` takes a newer head of the same tab, `shown` whether
 // its pane is the one on screen.
 import { md } from './shared.js';
+import { pageFrame } from './pageframe.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -25,11 +26,8 @@ export function mountContent(pane, t) {
       img.src = head.img;
       box.replaceChildren(img);
     } else if (head.format === 'html') {
-      const f = h('iframe', 'st-frame');
-      // No allow-scripts: the CSP on /tab/:id says the same, and either alone keeps its markup inert.
-      f.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
-      f.src = `/tab/${encodeURIComponent(head.id)}?v=${encodeURIComponent(head.v || '')}`;
-      box.replaceChildren(f);
+      const id = encodeURIComponent(head.id);
+      box.replaceChildren(pageFrame(`/tab/${id}?v=${encodeURIComponent(head.v || '')}`, `/tab/${id}`, 'st-frame'));
     } else {
       try {
         const r = await fetch(`/api/tabs/${encodeURIComponent(head.id)}`);

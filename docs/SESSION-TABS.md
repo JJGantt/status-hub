@@ -28,8 +28,9 @@ for a session opened by hand at the Mac, by the MCP server's parent pid). Not of
 - **markdown** is fetched from `GET /api/tabs/:id` and drawn by `md()`, like a reply.
 - **image** is stored in `shared-images` (`images.storeImage`) and shown from `/img/<name>`.
 - **html** is a frame on `GET /tab/:id`, served under the same sandboxing CSP as a report
-  (`lib/untrusted.js`): model-written markup in a web view already signed in to the hub. The frame also
-  carries `sandbox` without `allow-scripts`; either alone keeps the page inert.
+  (`lib/untrusted.js`, HUB-INTERNALS § The CSP is load-bearing): its scripts run, but in an opaque
+  origin that cannot reach the hub. The frame (`public/pageframe.js`) carries the same sandbox flags and
+  reports the errors the page posts to it.
 
 ## Live Chrome
 

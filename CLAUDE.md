@@ -269,10 +269,15 @@ Clearing up afterwards means the item AND its ledger row: `notifications.dedupe_
 reminders→`list_items` merge precisely so already-written ledger rows still match; a new key re-fires
 every item that was already delivered.
 
-## `/report/:id` serves model-written HTML
+## Reports and HTML tabs are the hub's Artifacts: model-written pages, scripts and all, no deploy
 
-Its CSP (`default-src 'none'` plus sandbox) is the only thing between that markup and an origin
-already authenticated as the owner. Charts must be inline `<svg>` — no `<script>`, no CDN link.
+A session publishes a page with the data MCP's `publish_report` (or `session_tab` html) and it is live
+the moment the row is written. **A page a session made for Jared to look at goes there, never into
+`public/`**: a committed static file needs a deploy and runs as the hub. The page's scripts run, from
+inline or three CDNs, under `lib/untrusted.js`'s `PAGE_CSP`: a sandbox with no `allow-same-origin` (an
+opaque origin, so no cookie and no reading the hub) and a `connect-src` that names no hub URL. Those
+two are the only things between that markup and an origin already authenticated as the owner; never
+add `allow-same-origin` or `'self'`. HUB-INTERNALS § The CSP is load-bearing.
 
 ## There are four walls, and the default is the one being molded
 

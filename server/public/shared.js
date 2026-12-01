@@ -6,9 +6,10 @@ import { openHandoff } from './handoff.js';
 // Every page's uncaught error reaches the hub as a client-log line with `ev: 'error'`, and the hub hands
 // it to the ops responder (health/responder). Here, in the first module every page evaluates, so it is
 // listening before anything else can throw; a beacon, so a page on its way out still gets it sent.
-export function reportPageError(message, stack) {
+// `page` names a different page when the error is a framed one's (public/pageframe.js).
+export function reportPageError(message, stack, page = location.pathname) {
   try {
-    const body = JSON.stringify({ src: 'web', ev: 'error', page: location.pathname, msg: String(message).slice(0, 500),
+    const body = JSON.stringify({ src: 'web', ev: 'error', page, msg: String(message).slice(0, 500),
       stack: String(stack || '').slice(0, 2000), t: new Date().toISOString() });
     navigator.sendBeacon('/api/clientlog', new Blob([body], { type: 'application/json' }));
   } catch (_) { /* nothing left to report it with */ }

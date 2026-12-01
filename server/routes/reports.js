@@ -1,6 +1,6 @@
 'use strict';
 
-const { REPORT_CSP, REPORT_CSS } = require('../lib/untrusted');
+const { PAGE_CSP, PAGE_SANDBOX, REPORT_CSS, pageDoc } = require('../lib/untrusted');
 const { fail } = require('../lib/httpfail');
 
 module.exports = function (ctx) {
@@ -9,8 +9,8 @@ module.exports = function (ctx) {
   // ---- reports: a dispatched session's HTML write-up of finished work -------------------------
   //
   // The HTML in `reports.html` was written by a model and is opened in a web view already signed in
-  // to this hub: it is served under lib/untrusted.js's sandboxing CSP, which is the whole reason this
-  // route looks the way it does.
+  // to this hub: it is served under lib/untrusted.js's sandboxing CSP, which is the whole reason these
+  // routes look the way they do. It can be a body fragment or a whole document with its own scripts.
   const escHtml = (v) => String(v == null ? '' : v)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -21,21 +21,44 @@ module.exports = function (ctx) {
     } catch (_) { return ''; }
   };
 
-  gated.get('/report/:id', async (req, res) => {
+  async function readReport(req, res) {
     let rows;
     try { rows = await sb(`reports?id=eq.${encodeURIComponent(req.params.id)}&select=*`); }
-    catch (e) { return fail(res, e, 502, 'could not read report'); }
+    catch (e) { fail(res, e, 502, 'could not read report'); return null; }
     const r = rows && rows[0];
-    if (!r) return res.status(404).type('text').send('no such report');
+    if (!r) res.status(404).type('text').send('no such report');
+    return r || null;
+  }
+
+  // The document itself: model-written, so served under PAGE_CSP (scripts run, never as the hub).
+  gated.get('/report/:id/page', async (req, res) => {
+    const r = await readReport(req, res);
+    if (!r) return;
     const where = [r.repo, when(r.created)].filter(Boolean).join(' · ');
-    res.setHeader('Content-Security-Policy', REPORT_CSP);
+    res.setHeader('Content-Security-Policy', PAGE_CSP);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(pageDoc(r.html, { title: escHtml(r.title),
+      header: `<header><h1>${escHtml(r.title)}</h1><div class=meta>${escHtml(where)}</div></header>` }));
+  });
+
+  // What a link or a notification opens: a hub page whose whole screen is the document in a frame. The
+  // frame is what lets the document's errors out (it posts them here and this page reports them, the
+  // way public/pageframe.js does inside the app), since the sandbox leaves it no route to the hub.
+  gated.get('/report/:id', async (req, res) => {
+    const r = await readReport(req, res);
+    if (!r) return;
+    const id = encodeURIComponent(r.id);
     res.setHeader('Cache-Control', 'no-cache');
     res.type('html').send(`<!doctype html><html><head><meta charset=utf-8>
-  <meta name=viewport content="width=device-width,initial-scale=1">
-  <title>${escHtml(r.title)}</title><style>${REPORT_CSS}</style></head><body>
-  <header><h1>${escHtml(r.title)}</h1><div class=meta>${escHtml(where)}</div></header>
-  ${r.html || ''}
-  </body></html>`);
+<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>${escHtml(r.title)}</title>
+<style>html,body{margin:0;height:100%;background:#fff}@media (prefers-color-scheme:dark){html,body{background:#0b0b0e}}
+iframe{display:block;border:0;width:100%;height:100%}</style></head><body>
+<iframe sandbox="${PAGE_SANDBOX}" src="/report/${id}/page" title="${escHtml(r.title)}"></iframe>
+<script>(function(){var f=document.querySelector('iframe');addEventListener('message',function(e){var d=e.data;
+if(e.source!==f.contentWindow||!d||d.hubPageError!==1)return;try{navigator.sendBeacon('/api/clientlog',new Blob([JSON.stringify({src:'web',ev:'error',
+page:'/report/${id}',msg:'page script: '+String(d.msg||'error').slice(0,480),stack:String(d.stack||'').slice(0,2000),t:new Date().toISOString()})],{type:'application/json'}))}catch(_){}});})();</script>
+</body></html>`);
   });
 
   // The index as JSON, for the walls' reports pane (cards/reports.js). `html` is deliberately not selected: a list of a

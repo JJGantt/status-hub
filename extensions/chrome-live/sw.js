@@ -121,6 +121,15 @@ async function watch(target, attempt = 0) {
       return report(`attach to tab ${target}${attempt ? ` (after ${attempt} retries)` : ''}: ${e.message}`, target);
     }
   }
+  await stream(target, st, tabId);
+}
+
+// The page navigating while these commands run (a session's own navigate, a redirect) swaps the tab's
+// frame under them and one answers "Detached while handling command"; the debugger stays attached but no
+// screencast is running, and `watch` returns early for a tab already in `watching`, so nothing else would
+// start it. It is started again on the new page, at the attach retry delays while the tab is still watched.
+async function stream(target, st, tabId, attempt = 0) {
+  st.retry = null;
   try {
     await cmd(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true });
     await cmd(tabId, 'Page.enable');
@@ -133,14 +142,21 @@ async function watch(target, attempt = 0) {
     sendFrame(target, st, shot.data);
     await cmd(tabId, 'Page.startScreencast', { format: 'jpeg', quality: QUALITY, maxWidth: MAX_WIDTH, maxHeight: 4000 });
   } catch (e) {
-    report(`start streaming tab ${target}: ${e.message}`, target);
+    if (NAVIGATED.test(e.message) && attempt < ATTACH_RETRY_S.length && watching.get(target) === st) {
+      if (attempt === 0) warn(`start streaming tab ${target}: ${e.message}; starting again on the new page`, target);
+      st.retry = setTimeout(() => { if (watching.get(target) === st) stream(target, st, tabId, attempt + 1).catch((err) => report(err.message || err, target)); }, ATTACH_RETRY_S[attempt] * 1000);
+      return;
+    }
+    report(`start streaming tab ${target}${attempt ? ` (after ${attempt} retries)` : ''}: ${e.message}`, target);
   }
 }
 
 async function unwatch(target) {
   const st = watching.get(target);
   if (!st || !watching.delete(target)) return;
-  if (st.retry) { clearTimeout(st.retry); return; }
+  // A pending retry may be the attach (nothing to undo) or the stream (attached): either way the steps
+  // below are safe, each one failing quietly when there is nothing to stop.
+  if (st.retry) clearTimeout(st.retry);
   const tabId = Number(target);
   try { await cmd(tabId, 'Page.stopScreencast'); } catch (_) {}
   try { await cmd(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: false }); } catch (_) {}

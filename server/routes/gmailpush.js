@@ -19,6 +19,7 @@ const CURSOR = 'hub_gmail_history';
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL, handlePin, pub, sb } = ctx;
   const TOKEN = process.env.GMAIL_PUSH_TOKEN || '';
+  const RETRY_MS = ctx.gmailRetryMs || [30e3, 120e3];
   const report = (msg) => ops.report(msg, { service: 'status-hub:gmailpush' });
   const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' };
 
@@ -35,10 +36,19 @@ module.exports = function (ctx) {
   // Every message added since the cursor, then the cursor moved to `upTo`. One at a time: notifications
   // arrive in bursts and two readers from one cursor would hand the same mail over twice (harmless, as the
   // PIN log dedupes by message id, but wasted calls).
+  // A failed read leaves the cursor where it was, and is retried on its own after RETRY_MS rather than
+  // waiting for the next mailbox change, which may be hours away while a PIN email sits unread. Each miss
+  // the retry covers counts as an occurrence; only a read still failing after the last retry is an error.
+  // That error goes out once, through report(): a console.error here would raise the same failure a
+  // second time under the plain status-hub service.
   let chain = Promise.resolve();
-  const catchUp = (upTo) => (chain = chain.then(() => readSince(upTo)).catch((e) => {
-    console.error('[gmailpush] reading new mail failed:', e);
-    report(`Hub Gmail watch: reading new mail failed: ${e.message || e}`);
+  const catchUp = (upTo, attempt = 0) => (chain = chain.then(() => readSince(upTo)).catch((e) => {
+    const msg = `Hub Gmail watch: reading new mail failed: ${e.message || e}`;
+    console.log('[gmailpush] reading new mail failed:', e);
+    if (attempt < RETRY_MS.length) {
+      ops.occurrence(`${msg} (retrying in ${RETRY_MS[attempt] / 1e3}s)`, { service: 'status-hub:gmailpush' });
+      setTimeout(() => catchUp(upTo, attempt + 1), RETRY_MS[attempt]).unref();
+    } else report(`${msg} (after ${RETRY_MS.length} retries)`);
   }));
 
   async function readSince(upTo) {

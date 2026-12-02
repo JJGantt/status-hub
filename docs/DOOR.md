@@ -216,7 +216,7 @@ Where the messages come from:
 
 | path | runs on | needs |
 |---|---|---|
-| email, hub's own watch (`routes/gmailpush.js`) | Fly | nothing else. Pub/Sub push subscription `gmail-watch-hub` on topic `gmail-watch` (project `status-hub-507320`) posts to `/api/gmail/push/<GMAIL_PUSH_TOKEN>` (Fly secret, local copy `~/.config/door-pin/gmail-push-token`); the hub reads history from `app_settings.hub_gmail_history` and renews `users.watch` daily itself |
+| email, hub's own watch (`routes/gmailpush.js`) | Fly | nothing else. Pub/Sub push subscription `gmail-watch-hub` on topic `gmail-watch` (project `status-hub-507320`) posts to `/api/gmail/push/<GMAIL_PUSH_TOKEN>` (Fly secret, local copy `~/.config/door-pin/gmail-push-token`); the hub reads history from `app_settings.hub_gmail_history` (a failed read is retried after 30 s and 2 min without waiting for the next notification) and renews `users.watch` daily itself |
 | email to his iCloud address, hub's IMAP IDLE (`routes/icloudmail.js`) | Fly | `ICLOUD_EMAIL` / `ICLOUD_APP_PASSWORD` (Fly secrets); INBOX and Junk, read-only, cursor `app_settings.hub_icloud_uid` |
 | email, gmail-watcher `handlers/doorpin.py` | Mac, Pi | the second path if the push breaks; posts the same mail to the hub, which dedupes |
 | text, data-layer `presence/textpin.py` (`com.jaredgantt.textpin`) | Mac only | the Mac awake: only it has chat.db. With the Mac off a texted PIN is not seen; email is the path for that |

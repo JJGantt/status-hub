@@ -57,8 +57,10 @@ reported (kept in UserDefaults), so there is a number before anything answers. I
 reports exactly that level, and the watch sends the level itself (`value`), never a step. One command is
 on the wire at a time (the TV app walks to a level a step at a time and two walks would fight); presses
 made meanwhile only move the number, and whatever it shows when the answer comes back is what goes out
-next, so rapid presses never queue stale levels or snap the number back. A failed send is retried with
-exponential backoff (capped at 30s) while the TV is behind, and the next press sends at once. The page reads
+next, so rapid presses never queue stale levels or snap the number back. A send that got no answer
+(the request failed) is retried with exponential backoff (capped at 30s) while the app is in front, and the
+next press sends at once. An answer that the TV is off is not retried: it stands until the next press or the
+page coming back on screen. The page reads
 the volume and the playing state each time it comes on screen and holds no stream. Only play/pause and
 volume exist: remote KEYS (arrows, select, back) are pressed by the Pi over adb, not by the app.
 
@@ -1343,10 +1345,13 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
   a `try?` at a call site is reported too (a cancelled task and a missing token are not). Its decode
   failing is `decode-failed`. The call site's own line for the same error, within three seconds, is
   marked `also` and stored without a second report.
-- **A no-route failure while the app is not `active` is counted, not raised**: watchOS denies a
+- **A no-route failure while the app is not `active`, or of a request the app went to the background
+  during, is counted, not raised** (`Hub.backgrounded`): watchOS denies a
   backgrounded app the network (`net` `Path was denied by NECP policy`), so a read left waiting for a route
   runs out its 120 s resource limit while suspended and fails when the watch next wakes the app, with
-  nobody waiting on it. `requestFailed` sends that line with `level: warn` and `background: true`, which
+  nobody waiting on it. That failure arrives in the same milliseconds the app turns `active`, which is why
+  the test is the `backgroundTrips` count changing over the request, not only whether the app is in front
+  now. `requestFailed` sends that line with `level: warn` and `background: true`, which
   the hub reports as an occurrence (watch 3 per 24 h per route), and does not mark the call site's line
   `also`, so a command that failed this way is still raised by its own `send-failed`.
 - **A 5xx is not reported from the watch**: the hub reported it when it answered (HUB-INTERNALS § 6f).

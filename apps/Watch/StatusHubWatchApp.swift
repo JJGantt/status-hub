@@ -329,7 +329,7 @@ struct RootView: View {
         .onChange(of: phase) { _, now in
             Hub.log("phase", ["to": "\(now)", "veiled": veiled])
             Hub.foreground.withLock { $0 = now == .active }
-            if now == .background { veiled = true; chat.stale() }
+            if now == .background { veiled = true; chat.stale(); Hub.backgroundTrips.withLock { $0 += 1 } }
             if now == .active { LocationTrail.shared.fix() }  // one point per use (docs/LOCATION.md)
             if now == .active { alarm.activate() } else { alarm.deactivate() }
             // Lifted a beat after becoming active, the same beat `follow()` waits: a launcher's URL

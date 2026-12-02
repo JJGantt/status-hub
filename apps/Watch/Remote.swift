@@ -29,7 +29,7 @@ final class TvRemote: ObservableObject {
     /// walks at once would fight. Presses made meanwhile only move `target`; whatever it is when the
     /// answer comes back is what goes out next, so a fast crown spin is a few sends, never a queue.
     private var sending = false
-    /// A failed send is retried with exponential backoff while the TV is still behind; a press
+    /// A send that got no answer is retried with exponential backoff while the app is in front; a press
     /// cancels the wait and sends straight away.
     private var failures = 0
     private var retry: Task<Void, Never>?
@@ -101,8 +101,13 @@ final class TvRemote: ObservableObject {
                 problem = nil
             } else {
                 problem = a?.error ?? "no answer"
-                Hub.fail("remote-failed", ["op": "volume", "error": problem ?? ""])
+                // No answer at all is a request that failed, which `send` has already reported.
+                if a != nil { Hub.fail("remote-failed", ["op": "volume", "error": problem ?? ""]) }
                 if asked == nil { needsRead = true }
+                // The TV's answer ("the TV is off…") stands until the next press or the page coming back
+                // on screen asks again: retrying it would poll a TV that is off. Only a request that got
+                // no answer is retried, and only while the app is in front to show the result.
+                guard a == nil, Hub.foreground.withLock({ $0 }) else { return }
                 failures += 1
                 let wait = min(30.0, pow(2.0, Double(failures - 1)))
                 retry = Task {
@@ -133,10 +138,21 @@ final class TvRemote: ObservableObject {
     }
 
     private func send(_ body: [String: Any]) async -> Answer? {
+        let trips = Hub.backgroundTrips.withLock { $0 }
         do {
             return try JSONDecoder().decode(Answer.self, from: try await Hub.post("/api/tv/remote", body, timeout: 20))
         } catch {
-            Hub.fail("remote-failed", ["op": body["op"] ?? "", "error": "\(error)"])
+            var fields: [String: Any] = ["op": body["op"] ?? "", "error": "\(error)"]
+            // Left waiting while the watch put the app away: the remote was not on screen to be pressed,
+            // so nobody was waiting on it. The transport counted it (`Hub.requestFailed`); this line is kept
+            // beside it, not counted again.
+            if Hub.backgrounded(error, since: trips) {
+                fields["also"] = "request-failed"
+                fields["background"] = true
+                Hub.log("remote-failed", fields)
+            } else {
+                Hub.fail("remote-failed", fields)
+            }
             return nil
         }
     }

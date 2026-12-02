@@ -830,13 +830,14 @@ enum Hub {
 
     private static func call(_ path: String, method: String = "GET", body: [String: Any]? = nil,
                              timeout: TimeInterval = 20) async throws -> Data {
+        let trips = backgroundTrips.withLock { $0 }
         do {
             let r = try request(path, method: method, body: body, timeout: timeout)
             let (data, resp) = try await resending(note: path != "/api/clientlog") { try await session.data(for: r) }
             try await check(resp)
             return data
         } catch {
-            requestFailed(method, path, error)
+            requestFailed(method, path, error, backgrounded: backgrounded(error, since: trips))
             throw error
         }
     }
@@ -847,19 +848,19 @@ enum Hub {
     /// forever), not a cancelled task (the view that wanted it is gone), and not a missing token (nothing
     /// can reach the hub then, and the phone link is already asking for one). A 5xx is sent as well: the
     /// hub reported its own failure, and the server drops the copy (lib/clientfail.js).
-    private static func requestFailed(_ method: String, _ path: String, _ error: Error) {
+    private static func requestFailed(_ method: String, _ path: String, _ error: Error, backgrounded: Bool) {
         guard path != "/api/clientlog", !Task.isCancelled, !(error is CancellationError) else { return }
         if let e = error as? URLError, e.code == .cancelled { return }
         if case HubError.noToken = error { return }
         let text = String(describing: error).prefix(120).description
         var fields: [String: Any] = ["method": method, "path": String(path.prefix(120)), "error": text]
-        // No route while the app is not in front: watchOS denies a backgrounded app the network (`net`
+        // No route while the app was out of front: watchOS denies a backgrounded app the network (`net`
         // `Path was denied by NECP policy`), so a request left waiting for connectivity runs out its
         // resource limit while suspended and fails the next time the watch wakes the app, with nobody
         // waiting on it; the app reloads on becoming active. It is counted, not raised (`level` `warn`,
         // lib/clientfail.js), so only a rate above its watch reaches an agent. It does not mark the call
         // site's own line `also`: a command that failed this way is still reported by that line.
-        if let e = error as? URLError, noRoute(e), !foreground.withLock({ $0 }) {
+        if backgrounded {
             fields["level"] = "warn"
             fields["background"] = true
             log("request-failed", fields)
@@ -869,8 +870,20 @@ enum Hub {
         fail("request-failed", fields)
     }
 
-    /// Whether the app's scene is `active`, kept by the phase handler (StatusHubWatchApp), for `requestFailed`.
+    /// Whether the app's scene is `active`, kept by the phase handler (StatusHubWatchApp), for `backgrounded`.
     static let foreground = OSAllocatedUnfairLock<Bool>(initialState: true)
+
+    /// How many times the app has gone to the background, counted by the phase handler. A request that
+    /// spanned one was suspended with the app, and its failure surfaces in the same instant the app turns
+    /// active again, so whether the app is in front NOW cannot tell it apart.
+    static let backgroundTrips = OSAllocatedUnfairLock<Int>(initialState: 0)
+
+    /// A no-route failure of a request started at `trips` (`backgroundTrips`) that is the app's absence,
+    /// not the hub's: the app is out of front, or went to the background while the request was waiting.
+    static func backgrounded(_ error: Error, since trips: Int) -> Bool {
+        guard let e = error as? URLError, noRoute(e) else { return false }
+        return !foreground.withLock({ $0 }) || backgroundTrips.withLock({ $0 }) != trips
+    }
 
     /// The last `request-failed` line, so the call site's own line for the same failure (`send-failed`,
     /// `inbox-failed`, …, which say what the request was FOR) is marked `also` and stored without being

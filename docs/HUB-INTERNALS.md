@@ -1334,6 +1334,8 @@ typed for a hub command carries that command's id (`cmd`) — the sender's own `
 to the host as `msg` in the follow-up payload — which is how the device that sent the words replaces
 its own placeholder by id. A follow-up to a PARKED session is a `resume_session` carrying the same
 `msg`, and the host registers it for the resumed session's first prompt (docs/WATCH.md § placeholders).
+When that first turn ends before the host's watcher attaches, the tick's `done` reports the turn with
+no event list; it carries the claimed id as `prompt_cmd`, and the prompt it adds keeps it as `cmd`.
 
 **Every event is saved the moment the hub takes it**, one row per event in `session_events` (data-layer
 00204: conversation, id, seq, kind, text, and the host's `turn` and `n`), written in order per conversation.

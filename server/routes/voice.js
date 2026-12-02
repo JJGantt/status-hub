@@ -823,10 +823,13 @@ module.exports = function (ctx) {
           { machine: 'client', service: clientFail.service, context: clientFail.context });
         // The phone's voice outbox: an upload that failed, or one that went through only on a later attempt
         // (voice-send-late, which carries the first failure — the failure's own beacon is often lost,
-        // because a page suspended mid-upload cannot send one).
+        // because a page suspended mid-upload cannot send one). A network failure with the clip kept, and
+        // the late send that delivers it, are the outbox doing its job (iOS suspends a page mid-upload), so
+        // they are counted; a refusal, or a clip that could not be kept, is an error.
         if (l.src === 'phone' && (l.ev === 'voice-send-fail' || l.ev === 'voice-send-late')) {
           const what = l.dry ? 'dictation' : 'command';
-          ops.report(l.ev === 'voice-send-late'
+          const healed = l.ev === 'voice-send-late' || (l.kept && !l.refused);
+          (healed ? ops.occurrence : ops.report)(l.ev === 'voice-send-late'
             ? `phone ${what} sent ${l.waited_s}s late after ${l.attempts} failed upload(s): ${String(l.err || '').slice(0, 160)}`
             : `phone ${what} upload failed${l.kept ? ', kept to resend' : ''}: ${String(l.err || '').slice(0, 160)}`,
             { machine: 'client', service: 'phone', context: { at: l.t, dur: l.dur, bytes: l.bytes,

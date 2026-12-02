@@ -374,11 +374,13 @@ failure shows `Waiting to send`, not `Send failed`, because the clip is still in
 view's status line clears as soon as a retry starts. `Send failed` is kept for a clip that cannot be
 stored (no IndexedDB), and a refusal shows the server's own answer.
 
-A failed attempt is logged as `voice-send-fail` (src `phone`, in `client_log`, and reported to the ops
-responder), but that beacon is often lost: an iOS page suspended mid-upload, which is the common way an
+A failed attempt is logged as `voice-send-fail` (src `phone`, in `client_log`, and sent to the ops
+responder: a refusal or a clip that could not be kept as an error, a network failure with the clip kept
+as a counted occurrence, since the outbox resends it), but that beacon is often lost: an iOS page suspended mid-upload, which is the common way an
 upload fails, cannot send one either. So the first failure is also written onto the stored clip, and
 the send that finally gets it through logs and reports `voice-send-late` with how long it waited, how
-many attempts failed and the first error.
+many attempts failed and the first error (a counted occurrence: the clip arrived). A kept clip that is
+never resent, because the app is not opened again, reports nothing.
 
 A phone command is streamed while it records to `/api/voice-chunk`, a chunk a second, each acknowledged (`docs/VOICE-ON-THE-PHONE.md` § Every pressed recording streams to the hub). A watch command is ALSO streamed while it records to `/api/voice-live`, which reports a recording cut off by the app dying and keeps its audio (`docs/WATCH.md` § The wrist can drop mid-recording); `server.requestTimeout` is raised to 30 minutes for it.
 

@@ -197,6 +197,17 @@ describe('a session thread (/api/sessions/:id)', () => {
     assert.equal(live.id, `reply:${Date.parse('2026-11-26T14:06:00Z')}`);
   });
 
+  test('a turn the watcher missed keeps the id of the command its prompt came from', async () => {
+    const conv = 'aaaa0099-0000-0000-0000-000000000000';
+    launched('s-thread99', conv);
+    await json(h.DEVICE_TOKEN, 'GET', '/api/sessions/s-thread99');
+    await json(h.DEVICE_TOKEN, 'POST', '/api/session-activity', { session: 's-thread99', state: 'done', text: 'Resumed.',
+      reply: 'Resumed.', prompt: 'And the water bowl?', prompt_cmd: 'msg-8', at: '2026-11-26T14:08:00.000Z' });
+    const prompt = (await json(h.DEVICE_TOKEN, 'GET', '/api/sessions/s-thread99')).json.events
+      .find((e) => e.kind === 'prompt' && e.text === 'And the water bowl?');
+    assert.equal(prompt.cmd, 'msg-8');
+  });
+
   test('every event is saved as it arrives, under its id and position', async () => {
     const conv = 'aaaa0007-0000-0000-0000-000000000000';
     launched('s-thread07', conv);

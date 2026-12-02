@@ -271,10 +271,12 @@ module.exports = function (ctx) {
       if (whole) takeEvents(conv, rowId, log, b.turn, b.events);
       else {
         // The tick's report of a turn end the watcher missed carries no list. A turn whose prompt never
-        // came as a frame still has it here, from the host's read of the transcript.
+        // came as a frame still has it here, from the host's read of the transcript, with the id of the
+        // command whose words it is (`prompt_cmd`): the sender's wait for its answer ends on that id.
         const prompt = typeof b.prompt === 'string' ? cleanSaid(b.prompt).slice(0, TEXT_MAX) : '';
         if (prompt && !live.some((e) => e.kind === 'prompt' && flatText(e.text) === flatText(prompt))) {
-          appendEvent(conv, rowId, log, { id: crypto.randomUUID(), kind: 'prompt', text: prompt, seen: true });
+          appendEvent(conv, rowId, log, { id: crypto.randomUUID(), kind: 'prompt', text: prompt, seen: true,
+                                          ...(b.prompt_cmd ? { cmd: String(b.prompt_cmd).slice(0, 64) } : {}) });
         }
       }
       const reply = typeof b.reply === 'string' && b.reply ? cleanSaid(b.reply).slice(0, TEXT_MAX) : text;

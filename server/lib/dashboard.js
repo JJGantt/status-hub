@@ -100,7 +100,7 @@ function createDashboard(ctx) {
       ]);
       return { entries, stagedEntries, histRows, nutLogRows };
     }),
-    weight: () => groupRows('weight', '', async () => ({ weightRows: await sb('weight_log?select=date,weight_lbs&order=date.asc') })),
+    weight: () => groupRows('weight', '', async () => ({ weightRows: await sb('weight_trend?select=date,weight_lbs&order=date.asc') })),
     targets: () => groupRows('targets', '', async () => ({ targetRows: await sb('nutrition_targets?select=id,date,calories,protein_g,carbs_g,fat_g,override&order=date.asc') })),
     train: (w) => groupRows('train', [w.week[0], w.heatStart].join('|'), async () => {
       // The week's muscle volume comes computed: muscle_volume() is its one definition (lib/volume.js).

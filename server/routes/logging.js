@@ -58,7 +58,7 @@ module.exports = function (ctx) {
         isToday ? sbRange(`nutrition_entries?staged=eq.true&select=${SEL}&order=logged`) : Promise.resolve([]),
         sb('nutrition_targets?select=date,calories,override&order=date.asc'),
         sbRange('nutrition_entries?staged=eq.false&select=occurred_at,calories&order=occurred_at'), // full history → clusters + per-day maintenance
-        sb('weight_log?select=date,weight_lbs&order=date.asc'),
+        sb('weight_trend?select=date,weight_lbs&order=date.asc'),
         surplusCal(),
       ]);
       // Day total counts ONLY committed (eaten) entries — staged meals never count.

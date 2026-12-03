@@ -25,9 +25,14 @@ module.exports = function (ctx) {
 
   const store = {
     read: async () => (await sb('withings_auth?select=*&id=eq.1'))[0] || null,
+    // A PATCH of the existing row, so the cursor and connected_at survive every token refresh; the
+    // first connect inserts it.
     async write(row) {
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/withings_auth?on_conflict=id`, { method: 'POST',
-        headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row) });
+      let r = await fetch(`${SUPABASE_URL}/rest/v1/withings_auth?id=eq.1`, { method: 'PATCH',
+        headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(row) });
+      if (r.ok && (await r.json()).length) return;
+      if (r.ok) r = await fetch(`${SUPABASE_URL}/rest/v1/withings_auth`, { method: 'POST',
+        headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(row) });
       if (!r.ok) throw new Error(`withings_auth write ${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`);
     },
   };
@@ -48,11 +53,16 @@ module.exports = function (ctx) {
   }
   async function syncOnce(via) {
     const auth = await store.read();
-    if (!auth) return { inserted: [] };
+    if (!auth) return { inserted: [], when: new Map() };
     // From a little before the cursor, so a reading Withings stamped just under it is not skipped; the
-    // unique external_id makes the overlap harmless. First sync: the last two days.
-    const since = auth.synced_to ? Math.floor(Date.parse(auth.synced_to) / 1000) - 600 : Math.floor(Date.now() / 1000) - 2 * 86400;
-    const { groups, updatetime } = await w.measures(since);
+    // unique external_id makes the overlap harmless. The first sync starts at the moment of connecting:
+    // readings taken before the account was connected are never imported.
+    if (!auth.synced_to) { await setCursor(new Date().toISOString()); return { inserted: [], when: new Map() }; }
+    const since = Math.floor(Date.parse(auth.synced_to) / 1000) - 600;
+    const floor = auth.connected_at ? Date.parse(auth.connected_at) : Date.parse(auth.synced_to);
+    const res = await w.measures(since);
+    const { updatetime } = res;
+    const groups = res.groups.filter((g) => g.date * 1000 >= floor);
     const { rows, ambiguous } = weightRows(groups);
     let inserted = [];
     if (rows.length) {
@@ -102,6 +112,12 @@ module.exports = function (ctx) {
     if (!req.query.code) { console.error('[withings] authorization came back without a code:', JSON.stringify(req.query).slice(0, 300)); return res.status(400).type('text').send('Failed'); }
     try {
       await w.exchange(String(req.query.code));
+      const prev = await store.read();
+      if (!prev.connected_at) {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/withings_auth?id=eq.1`, { method: 'PATCH',
+          headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ connected_at: new Date().toISOString() }) });
+        if (!r.ok) throw new Error(`withings_auth connected_at ${r.status}`);
+      }
       await ensureSubscribed(false);
       const { inserted } = await sync('connect');
       res.type('text').send(`Connected (${inserted.length})`);

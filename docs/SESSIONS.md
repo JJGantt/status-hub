@@ -240,6 +240,17 @@ the transcript watcher's turn end triggers it (`onReported` in `sessionWatch.js`
 tick catches a turn end the watcher missed. `closeAfterTurn` in `deskSessions.js` (Mac) and
 `pi-desk/index.js` (Pi and Fly).
 
+**A session that moves itself moves after its turn**, for the same reason and one more. Its
+`transfer_session` is the tool call in flight, and closing the session then (C-c) makes Claude Code record
+that call as rejected by the user ("STOP what you are doing and wait"); a background task that finished just
+before can also get one more turn out of the old process, which answers by telling Jared it cancelled the
+move. So for the caller's own row data-layer picks the destination, stamps `desk_sessions.move_after_turn`
+(`{to, show, at}`, migration 00246), sends no command, and tells the session to end its turn. Once a turn
+that ended after the stamp has been reported, the host queues an ordinary `transfer_session` to itself with
+`self` (`moveAfterTurn` in `deskSessions.js` and `pi-desk/index.js`; the rule is `dueMove` in
+`orchestrator/src/movednote.js`). The destination starts its next turn with `[Moved from <source>]` and the
+moved note's "it moved itself" ending, so the work carries on there with nothing cut off.
+
 Every verb that writes a command, from the tools and from the hub alike, answers only once a machine
 has marked it `done` or `error` (`dispatchConfirmed` in data-layer, a realtime subscription opened
 before the insert; in the hub a waiter fed by its realtime channel, with one read at the deadline for a
@@ -382,14 +393,17 @@ command it runs are charged there.
   note (`orchestrator/moved-session.txt`) saying why — on the Mac when it is awake, else on Fly. Waiting for the turn to end is not possible: the
   turn IS the heavy work. Whether a turn is restarted there depends on the process's own record, read
   before it is closed (`busy`, not `waiting`):
-  - **mid-turn**: restarted with the prompt `[Moved from the Pi]`, and the note says the cut-off step
+  - **mid-turn**: restarted with the prompt `[Moved from the Pi]` (`movedMarker` names whichever machine
+    a session left; the note, `movedNote` in `orchestrator/src/movednote.js`, names both), and says the cut-off step
     is redone. The prompt must never be a word like `Continue`: it lands as the answer to whatever the
     conversation last said, and a session that had just proposed something would take it as approval.
     Closing it sends C-c, which Claude Code records as the user rejecting the step in flight ("The user
     doesn't want to proceed... STOP what you are doing and wait") plus "[Request interrupted by user for
     tool use]". Those records outrank the note, so the session obeys them and stops. The destination's
     `mirrorDown` therefore rewrites them in the cut-off turn (`unmarkMoveInterrupt` in
-    `voice-pipeline/orchestrator/src/mirror.js`) to say the move cut the step off and to run it again.
+    `voice-pipeline/orchestrator/src/mirror.js`) to say the move cut the step off and to run it again. The
+    cut-off turn is not always the last one: a queued `<task-notification>` can start one more turn in the
+    old process after the C-c, so the rewrite looks past turns a notification started.
   - **between turns** (a background job it left running grew after the turn ended, possibly on a
     question to the user): resumed idle, no prompt at all, so it waits for input where it lands.
 

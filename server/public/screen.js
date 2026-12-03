@@ -292,7 +292,21 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   function setState(text) { state.textContent = text; }
   function waiting(on) { veil.classList.toggle('on', on); retry.hidden = true; }
 
+  // WHILE THE APP RECORDS (`window.__nativeRec`, voiceagent.js) NO CONNECTION IS OPENED. WebKit starts
+  // its own audio as a peer connection comes up, about a second in, and that interrupts the app's
+  // recording, which then sits paused for good. A share already showing does no harm, so only one still
+  // connecting is dropped when a recording starts, and either way it connects once the recording ends.
+  let afterRec = false;
+  const onNativeActive = (e) => {
+    if (!alive) return;
+    if (e.detail && e.detail.on) {
+      if (pc && !firstAt) { ended = true; teardown('recording'); afterRec = true; waiting(true); }
+    } else if (afterRec) { afterRec = false; ended = false; connect(); }
+  };
+  document.addEventListener('hub:nativeactive', onNativeActive);
+
   async function connect() {
+    if (window.__nativeRec) { teardown('recording'); afterRec = true; waiting(true); return; }
     teardown('reconnect');
     waiting(true);
     setState('');
@@ -503,6 +517,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     clearInterval(blackCheck);
     document.removeEventListener('visibilitychange', onVis);
     removeEventListener('pagehide', onHide);
+    document.removeEventListener('hub:nativeactive', onNativeActive);
     teardown('closed');
     ov.remove();
   }

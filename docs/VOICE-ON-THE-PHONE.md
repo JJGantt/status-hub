@@ -78,6 +78,11 @@ it as `hub:nativeactive`. For that span `alarmclock.js` suspends its context (a 
 suspended stays suspended; an interrupted one does not) and resumes it after, an alarm ring still
 forcing it back, and the pop is logged `played: false, held: 'recording'`. `voice-paused` carries
 `page_audio`, the context's state at the pause, so an interruption the page did not cause shows as one.
+The live Mac screen view is the third: WebKit starts audio as its peer connection comes up, so
+`screen.js` opens no connection while `window.__nativeRec` is held, drops one still connecting when a
+recording starts (`phone_stats.why` `recording`, counted by the Mac's agent), and connects when it ends.
+A share already showing a picture is left alone. Coming back to the app reconnects an open screen view,
+which is how a tap on the mic in that same second got interrupted.
 
 ## Every pressed recording streams to the hub
 

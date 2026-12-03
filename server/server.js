@@ -190,6 +190,7 @@ require('./routes/ci')({ MACHINE_NAME, SUPABASE_KEY, SUPABASE_URL, followUpSessi
 const { lanJoined, presenceEvent, doorEvent, doorCommandChanged, unlockFront } = require('./routes/switchbot')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });
 const { lobbyRace, startRace } = require('./routes/lobby')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });
 const { handlePin } = require('./routes/doorpin')({ SUPABASE_KEY, SUPABASE_URL, gated, pushAll, sb, startRace, unlockFront });
+require('./routes/withings')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });
 require('./routes/gmailpush')({ SUPABASE_KEY, SUPABASE_URL, handlePin, pub, sb });
 require('./routes/icloudmail')({ SUPABASE_KEY, SUPABASE_URL, handlePin, sb });
 require('./routes/elevator')({ gated, sb, sbWrite });

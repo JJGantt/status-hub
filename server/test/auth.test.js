@@ -308,7 +308,9 @@ describe('which routes are public', () => {
   // and Search Console file Google fetches anonymously; the Menu app's routes, which check the owner
   // themselves; the surf app's page and feeds (public data, shown with no sign-in); GitHub's CI webhook,
   // which carries no hub credential and is authenticated by its HMAC signature (routes/ci.js); SwitchBot's
-  // front-door webhook, which signs nothing and is authenticated by its secret path segment (routes/switchbot.js).
+  // front-door webhook and Withings' scale notification, which sign nothing and are authenticated by their secret
+  // path segment (routes/switchbot.js, routes/withings.js); Withings' OAuth redirect, which is checked by its
+  // signed state.
   const PUBLIC = new Set([
     'GET /healthz', 'GET /login', 'POST /login', 'GET /${doc}', 'GET /${process.env.GSC_VERIFICATION}',
     'POST /api/cg/transcribe', 'GET /api/cg/orders', 'POST /api/cg/orders', 'POST /api/cg/orders/standardize',
@@ -316,6 +318,7 @@ describe('which routes are public', () => {
     'GET /surf', 'GET /api/surf/live', 'GET /api/surf/stream', 'GET /api/surf/history',
     'GET /app.css', 'GET /surf.css', 'GET /dist/surf.js',
     'POST /api/ci/github', 'POST /api/switchbot/:token', 'GET /api/lobby/opened/:nonce/:path', 'GET /api/lobby/started/:nonce/:path', 'POST /api/gmail/push/:token',
+    'GET /api/withings/notify/:token', 'POST /api/withings/notify/:token', 'GET /api/withings/callback',
   ]);
 
   test('the source was read', () => assert.ok(routes.filter((r) => r.router === 'gated').length > 50));

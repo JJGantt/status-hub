@@ -80,3 +80,40 @@ whether read access was granted, so what is reported (`ClientLog.fail`) is the r
     curl -s "$SUPABASE_URL/rest/v1/rpc/health_types" -X POST -H "apikey: $KEY" -H "Authorization: Bearer $KEY"
 
 The hub logs `[health] +N -M (sent K) <ms>` per post (`fly logs -a jared-status-hub`).
+
+# Withings scale
+
+Weigh-ins from the Withings scale are meant to land in `weight_log` by themselves:
+
+    scale ─(Wi-Fi)─▶ Withings cloud ─(notify, appli 1)─▶ POST /api/withings/notify/:token ─▶ getmeas ─▶ weight_log
+
+- `routes/withings.js` holds the webhook (authenticated by the secret path segment
+  `WITHINGS_WEBHOOK_TOKEN`), the OAuth connect (`GET /api/withings/connect` answers the authorize URL with
+  a state signed by the client secret; `GET /api/withings/callback` exchanges the code) and an hourly
+  backstop. `lib/withings.js` is the client and `weightRows`, the rule from measure groups to rows.
+- Rows carry `source = 'withings'` and `external_id` = the Withings measure-group id, unique, so the
+  webhook and the backstop can both write a reading and it lands once. A reading Withings marks
+  ambiguous (attrib 1, it could not tell whose weight it was) is not stored and is logged as a warning.
+- Nothing taken before the account was connected is imported: the first sync only sets the cursor, and
+  every group older than `withings_auth.connected_at` is dropped, also when Withings later reports it as
+  changed.
+- The backstop re-creates a missing notify subscription and reports it, and reports any reading more
+  than 15 minutes old that only it found (the webhook missed it).
+- Tokens live in `withings_auth` (one row, service role only). Withings rotates the refresh token on
+  every refresh; `store.write` PATCHes the row so the cursor and `connected_at` survive.
+- The developer app is "Status Hub" in the "Jared Gantt Personal" organization on the Withings
+  developer dashboard (Public Cloud, Development environment), with the callback URL as its one
+  registered URL. Fly secrets: `WITHINGS_CLIENT_ID`, `WITHINGS_CLIENT_SECRET`, `WITHINGS_WEBHOOK_TOKEN`.
+
+**Not connected: Withings+ is required.** Withings now gates sending measurements to any connected app,
+and to Apple Health, behind its paid Withings+ membership for accounts or devices from 13 October 2026
+on; the authorize page shows a paywall instead of Allow. With no `withings_auth` row everything above
+is idle. Once he is a member, the connect is `bin/hub GET /api/withings/connect`, open the URL in a
+browser signed in to Withings, and Allow.
+
+## What the trend counts
+
+`weight_log` keeps every reading. The trend, the maintenance estimate and the macro split read the view
+`weight_trend` (data-layer migration 00251): one weigh-in per day, the first of the day, and a scale
+reading only when taken before 2pm. Manual entries are exempt from the 2pm cut because their
+`logged_at` is when the number was said, not when he stepped on the scale.

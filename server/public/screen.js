@@ -355,7 +355,11 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       const r = await fetch('/api/screen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ offer: pc.localDescription.sdp, session }) });
       if (!r.ok) throw new Error(`start ${r.status}`);
-      shareId = (await r.json()).id;
+      const sid = (await r.json()).id;
+      // Torn down while the start was in flight (closed, backgrounded, a recording began): teardown had no
+      // id to report, so the Mac would wait out a dead peer and end it `failed` with nothing from here.
+      if (mine !== pc) { report(sid, gone || 'closed', 0, mine); return; }
+      shareId = sid;
       // A timer that fires well past its time means iOS froze the page (it stays `visible`, so nothing
       // else says so): the viewer was not running, so the share could not connect. That is the phone, not
       // the share, and it is counted rather than raised.
@@ -417,7 +421,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
 
   async function describe() {
     try {
-      const st = await pc.getStats();
+      const st = await conn.getStats();
       st.forEach((x) => {
         if (x.type === 'candidate-pair' && x.nominated && x.state === 'succeeded') {
           const l = st.get(x.localCandidateId), r = st.get(x.remoteCandidateId);
@@ -431,13 +435,13 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   // `frozen_ms`: how long iOS held this page frozen while it stayed visible. The Mac sees that as a dead
   // peer and ends the share `failed`; it reads this to count that end rather than raise it (data-layer
   // screenAgent.ts), since this page has already counted the freeze.
-  async function report(id, why, froze) {
-    if (!pc || !id) return;
+  async function report(id, why, froze, conn = pc) {
+    if (!conn || !id) return;
     const from = Math.max(askedAt, shownAt || 0);
     const out = { why, first_picture_ms: firstAt ? Math.max(0, firstAt - from) : null, unshown_ms: shownAt > askedAt ? shownAt - askedAt : (shownAt ? 0 : null), secs: Math.round((Date.now() - askedAt) / 1000),
       frozen_ms: froze > 0 ? froze : null, inputs_sent: inputsSent, inputs_dropped: inputsDropped, input_channel: dc ? dc.readyState : null };
     try {
-      const st = await pc.getStats();
+      const st = await conn.getStats();
       st.forEach((x) => {
         if (x.type === 'inbound-rtp' && x.kind === 'video') {
           Object.assign(out, { frames: x.framesDecoded, dropped: x.framesDropped, bytes: x.bytesReceived, w: x.frameWidth, h: x.frameHeight,
@@ -458,7 +462,9 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     fetch(`/api/screen/${id}/stats`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) }).catch(() => {});
   }
 
+  let gone = '';   // why the last connection was torn down, for a share whose start was still in flight
   function teardown(why, froze) {
+    gone = why;
     clearTimeout(timer);
     const id = shareId; shareId = null;
     if (pc) {

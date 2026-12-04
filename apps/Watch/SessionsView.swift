@@ -82,16 +82,31 @@ struct SessionsView: View {
                     .foregroundColor(.gray)
             }
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    if s.pinned == true {
-                        Image(systemName: "pin.fill").font(.system(size: 9)).foregroundColor(.gray)
+                if s.incident == true {
+                    // An incident row is the summary of what broke (the hub's `say` for it, as on the
+                    // phone's Incidents tab) in place of the name: every incident session is named alike,
+                    // so the name says nothing about which one it is. The red ground says "incident".
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if s.pinned == true {
+                            Image(systemName: "pin.fill").font(.system(size: 9)).foregroundColor(.gray)
+                        }
+                        ((s.ago.map { Text($0 + "  ").foregroundColor(Self.when).font(.system(size: 11)) } ?? Text(""))
+                            + Text(snippet(s.say ?? s.name)).foregroundColor(unread ? .white : Self.name))
+                            .font(.system(size: 13))
+                            .lineLimit(4)
                     }
-                    Text(s.name)
-                        .font(.system(size: 14))
-                        .foregroundColor(unread ? .white : Self.name)
-                        .lineLimit(2)
+                } else {
+                    HStack(spacing: 4) {
+                        if s.pinned == true {
+                            Image(systemName: "pin.fill").font(.system(size: 9)).foregroundColor(.gray)
+                        }
+                        Text(s.name)
+                            .font(.system(size: 14))
+                            .foregroundColor(unread ? .white : Self.name)
+                            .lineLimit(2)
+                    }
                 }
-                if let say = s.say, !say.isEmpty {
+                if s.incident != true, let say = s.say, !say.isEmpty {
                     // Led by how long ago it last spoke or was spoken to, as on the phone's list.
                     ((s.ago.map { Text($0 + "  ").foregroundColor(Self.when) } ?? Text(""))
                         + Text(snippet(say)).foregroundColor(.gray))

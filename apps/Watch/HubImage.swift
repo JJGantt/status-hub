@@ -35,6 +35,12 @@ struct HubImage: View {
         }
         .task(id: path) {
             do { image = try await HubImageCache.load(path, maxPixels: 480) } catch {
+                // The view going away (a re-render, a scroll, the scene leaving active) cancels this
+                // task; that is an intended stop, not a failed load.
+                if Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                    Hub.log("reply-image-cancelled", ["path": path])
+                    return
+                }
                 failed = true
                 Hub.log("error", ["msg": "reply image \(path) did not load: \(String(describing: error).prefix(160))"])
             }

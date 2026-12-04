@@ -520,8 +520,22 @@ module.exports = function (ctx) {
           .catch((e) => { console.log(`[voice-command] second transcriber failed: ${e.message || e}`); return null; });
         ({ transcript, segments } = await transcribe(file, type, GROQ_API_KEY, { model: whisperModel }));
         timing.stt_ms = since(tStt);
-        const other = second && (await second);
+        let other = second && (await second);
         timing.stt_both_ms = since(tStt);
+        // NO WORDS FROM THE FIRST MODEL IS NOT YET NO WORDS. Turbo can return nothing for a clip full of
+        // speech, once, and the same clip sent again comes back whole: a 19.7s dictation at -19 dB was lost
+        // that way. A pressed recording that comes back empty is heard by the other model before it is
+        // called unheard (a dictation runs no second opinion, so it gets one here). It is counted, since
+        // the save hides a transcriber failing.
+        if (!transcript && !GATED_SOURCES.has(source)) {
+          other = other || await transcribe(file, type, GROQ_API_KEY, { model: altModel })
+            .catch((e) => { console.log(`[voice-command] second transcriber failed: ${e.message || e}`); return null; });
+          if (other && other.transcript) {
+            console.warn(`[voice-command] first transcriber heard no words in a ${source}${dry ? ' (dictation)' : ''} clip; ${altModel} heard ${JSON.stringify(other.transcript.slice(0, 80))}`);
+            ({ transcript } = other);
+            other = null;
+          }
+        }
         const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
         if (other && other.transcript && words(other.transcript) !== words(transcript)) {
           alt = other.transcript;

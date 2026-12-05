@@ -77,6 +77,7 @@
 		905EEDBA7E6CAC2D5CCFF2F3 /* HealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5381BDCB65D60B40634510 /* HealthSync.swift */; };
 		906DA291FF0B9503A9D28AF4 /* LiveMic.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC9DA7D425E32C05CDE6A7EA /* LiveMic.swift */; };
 		99C55A70179E1025B9004EF9 /* RecordControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC9C25A7B946678D80BA77A /* RecordControl.swift */; };
+		99F8B58B515B6323999439BE /* AwaitRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9419549DA51FE94B7B444F29 /* AwaitRule.swift */; };
 		9D93338C7128191D773C1991 /* NativeRec.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AD8CFD4B9B1D6C7A06379E /* NativeRec.swift */; };
 		9E515CC9B4B7DE81D5FDE1E4 /* ElevatorUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFEE3FF677694CD6E81410DE /* ElevatorUnlock.swift */; };
 		9F6DFFB0796E9EE6B110235A /* RecordIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62C833499BAA9A4A1C9F660 /* RecordIntent.swift */; };
@@ -240,6 +241,7 @@
 		873557B07E80836244D009CE /* HubImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubImage.swift; sourceTree = "<group>"; };
 		88D699B5FDC0F7476374CF07 /* Auth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Auth.swift; sourceTree = "<group>"; };
 		8CA83F39B78BED158714499A /* Remote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Remote.swift; sourceTree = "<group>"; };
+		9419549DA51FE94B7B444F29 /* AwaitRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwaitRule.swift; sourceTree = "<group>"; };
 		94DD1B301CE525AF6B208DC7 /* StatusHubWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StatusHubWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		951A385F7EE64123592C4DA6 /* WatchSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSettings.swift; sourceTree = "<group>"; };
 		980C6D4E9785922A04236D2D /* OpenTodoItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenTodoItem.swift; sourceTree = "<group>"; };
@@ -356,6 +358,7 @@
 			isa = PBXGroup;
 			children = (
 				48D67EA0EDD114BE83131655 /* Alarm.swift */,
+				9419549DA51FE94B7B444F29 /* AwaitRule.swift */,
 				69F83A73B6DF335C067054D5 /* BatteryRefresh.swift */,
 				E8CB6EB26E2B1AFE0D9B2153 /* BodyFigure.swift */,
 				CAEDD165B40FC7BE05380CE2 /* BodyPaths.swift */,
@@ -677,6 +680,7 @@
 			files = (
 				CD22A3EBA6EE9D2C53EDDF1E /* Alarm.swift in Sources */,
 				48D80B4A545868D78E2DC799 /* Auth.swift in Sources */,
+				99F8B58B515B6323999439BE /* AwaitRule.swift in Sources */,
 				63FFBBAE3A494E2C4AC846FA /* BatteryRefresh.swift in Sources */,
 				CD84EBB55F5F0A883DCBDE96 /* BodyFigure.swift in Sources */,
 				D331FFF01B536787A0263385 /* BodyPaths.swift in Sources */,

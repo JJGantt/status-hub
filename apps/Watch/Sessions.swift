@@ -438,9 +438,8 @@ final class Sessions: ObservableObject {
     /// The wait ends when a reply lands after every follow-up the user is waiting on has been read.
     private func settle(_ key: String) {
         guard var waiting = awaiting[key], !waiting.isEmpty, let events = logs[key]?.events else { return }
-        let gone = waiting.filter { id in
-            !events.contains { $0.cmd == id } && Date().timeIntervalSince(sentAt[id] ?? .distantPast) > Self.notInList
-        }
+        let gone = AwaitRule.gone(waiting: waiting, seqs: events.map(\.seq), cmds: Set(events.compactMap(\.cmd)),
+                                  sentAt: sentAt, now: Date(), after: Self.notInList)
         if !gone.isEmpty {
             waiting.subtract(gone)
             gone.forEach { sentAt[$0] = nil }

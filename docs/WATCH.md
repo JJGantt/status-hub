@@ -457,7 +457,11 @@ one that came before the words went in, is not the answer being waited on. **An 
 hold two minutes after it was sent is let go**: the hub keeps a conversation's last ten turns
 (`SESSION_TURNS`), so after a hub restart a follow-up from further back is not in the list, and waiting
 for it would sweep the edge over an idle session until the app was killed. A follow-up being worked on shows
-in the list within seconds of being typed, so the limit never cuts a real wait short.
+in the list within seconds of being typed, so the limit never cuts a real wait short. **That is judged
+only on a list with no seq missing** (`AwaitRule`, cases in `apps/tests/run-await-rule.sh`): a live frame
+past a gap is taken before the fetch that fills it, so for that moment the list lacks the follow-up's own
+prompt, and on waking after minutes away every wait is already past two minutes. Dropping a wait reports
+`await-dropped` (an error).
 
 **Its name is on the clock's line, and the name is how it closes.** The name sits at the left of the
 top strip (§ The clock), short of the time, and tapping it pops the session. An incident's name is

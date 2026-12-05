@@ -8,6 +8,11 @@
 // (ended, never recorded, a push by hand) a new session is started in the repo to fix it. The
 // incident agent is not used: it cannot edit or push, and a red test needs exactly that.
 //
+// For a repo in DEBOUNCED the hub starts the runs itself instead: pushes to the default branch arm a
+// timer, and one run of the newest commit is dispatched once pushes pause (`onPush`, `fire`, table
+// ci_dispatches). Its failure goes to every conversation that pushed since the last run that passed
+// (`routeRange`).
+//
 // Everything outside this file is passed in, so the routing rules are tested without the network
 // (test/ci.test.js).
 const crypto = require('crypto');
@@ -16,6 +21,17 @@ const crypto = require('crypto');
 const MISSING_AFTER_MS = 2 * 3600e3;
 // Conclusions that need a session. cancelled, skipped and neutral are someone's choice, not a break.
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+
+// Repos whose CI the hub runs itself, debounced (docs/CI.md § Debounced runs). The workflow has to accept
+// workflow_dispatch; `ref` is the default branch, the only one whose pushes arm the timer.
+const DEBOUNCED = { 'JJGantt/non-local-frame': { workflow: 'tests.yml', ref: 'main' } };
+// One run once the branch has had no push for QUIET_MS, or once the oldest untested push is CAP_MS old.
+const QUIET_MS = 10 * 60e3;
+const CAP_MS = 60 * 60e3;
+// A range whose every changed file is one of these needs no run.
+const docsOnly = (f) => /^(docs|hardware)\//.test(f) || /\.md$/i.test(f);
+// GitHub's compare lists at most 300 files; a list that long may be cut, so it never counts as docs only.
+const COMPARE_FILE_CAP = 300;
 
 function verifySignature(secret, raw, header) {
   if (!secret || !header || !Buffer.isBuffer(raw)) return false;
@@ -37,6 +53,37 @@ function prompts({ repo, sha, workflow, runId, url }) {
   };
 }
 
+const firstLine = (m) => String(m || '').split('\n')[0].slice(0, 100);
+const FILES_SHOWN = 12;
+
+function describeParty(p) {
+  const commits = p.commits.map((c) => `${c.sha.slice(0, 7)} ${firstLine(c.message)}`).join('; ');
+  let files = 'files not known';
+  if (p.files) {
+    const shown = p.files.slice(0, FILES_SHOWN).join(', ');
+    files = `files ${shown}${p.files.length > FILES_SHOWN ? ` and ${p.files.length - FILES_SHOWN} more` : ''}`;
+  }
+  return `${commits} (${files})`;
+}
+
+// The messages for a failed debounced run. `parties` are the conversations that pushed in base..sha, each
+// { who, commits: [{sha, message}], files: [path] | null }.
+function rangePrompts({ repo, sha, base, workflow, runId, url }, parties) {
+  const s7 = sha.slice(0, 7), b7 = base.slice(0, 7);
+  const head = `[CI] The "${workflow}" run failed on ${repo} at ${s7} (${url}). The hub runs this repo's tests once pushes pause, so this run covers every push since the last run that passed (${b7}..${s7}; \`git log --stat ${b7}..${s7}\` lists them), and every session that pushed in it is sent this.`;
+  const read = `Which tests failed is in the log: \`gh run view ${runId} -R ${repo} --log-failed\`. If GitHub itself failed (no runner acquired, runner lost), re-run it with \`gh run rerun ${runId} -R ${repo} --failed\` and stop there.`;
+  const fix = 'If it is yours, fix whichever is wrong, the code or the tests, and push. Tests for behaviour you changed on purpose are updated, not deleted; if your work added rule logic no test covers, add cases for it.';
+  const others = (mine) => {
+    const rest = parties.filter((p) => !mine.includes(p));
+    return rest.length ? `The same message went to: ${rest.map((p) => `${p.who}, who pushed ${describeParty(p)}`).join('. ')}.`
+                       : 'No other session pushed in this range.';
+  };
+  return {
+    followUp: (p) => `${head} ${read} Your pushes: ${describeParty(p)}. ${others([p])} Fix it only if the failing tests cover your own change; otherwise leave it to the session whose change they cover. ${fix}`,
+    fresh: (mine) => `${head} ${read} These pushes were made by sessions that are not running, or by hand, and are yours now: ${mine.map((p) => `${p.who}: ${describeParty(p)}`).join('. ')}. ${others(mine)} Fix it only if the failing tests cover one of those changes; otherwise leave it to the session whose change they cover. ${fix} \`git show <sha>\` says what each commit was for.`,
+  };
+}
+
 /**
  * deps:
  *   db.upsert(table, row) / db.select(path) / db.patch(path, body)
@@ -44,11 +91,18 @@ function prompts({ repo, sha, workflow, runId, url }) {
  *   startFix(repoName, prompt, label) -> {ok, id?, error?}
  *   report(message, context)     the ops responder
  *   now()                        ms
+ *   dispatch(repo, workflow, ref)  starts a workflow_dispatch run; throws on failure
+ *   compare(repo, base, head)    -> {commits: [{sha, message}] oldest first, files: [path]}
+ *   setTimer(fn, ms) / clearTimer(handle)
+ *   debounced                    the DEBOUNCED map, replaceable in tests
  */
 function createCi(deps) {
   // lookup(repo, runId): the run as GitHub has it now ({ status, conclusion, ...workflow_run fields,
   // default_branch }), or null. It recovers a completion whose webhook never arrived.
-  const { db, followUp, startFix, report, lookup, now = Date.now } = deps;
+  const { db, followUp, startFix, report, lookup, now = Date.now, dispatch, compare,
+          setTimer = setTimeout, clearTimer = clearTimeout, debounced = DEBOUNCED } = deps;
+  const iso = (ms) => new Date(ms).toISOString();
+  const enc = encodeURIComponent;
 
   async function recordPush(body) {
     const b = body || {};
@@ -59,6 +113,8 @@ function createCi(deps) {
       repo, sha, branch: str(b.branch, 200), claude_session_id: str(b.claude_session_id, 80),
       hub_session_id: str(b.hub_session_id, 80), machine: str(b.machine, 20), pushed_at: new Date(now()).toISOString(),
     });
+    const cfg = debounced[repo];
+    if (cfg && b.branch === cfg.ref) onPush(repo, sha, now());
     return { status: 200, body: { ok: true } };
   }
 
@@ -87,6 +143,147 @@ function createCi(deps) {
     report(`CI failure on ${repo} ${sha.slice(0, 7)} could not be sent to any session: ${s.error}`,
            { context: `${run.workflow} ${run.url}; pushed by ${conv || 'nobody recorded'}` });
     return `unrouted:${s.error}`.slice(0, 300);
+  }
+
+  // ---- Debounced runs ----
+  // Per repo, the pushes not yet covered by a run: the oldest and newest push times, the newest sha, and
+  // the one timer, which is a clock arrival (the moment a run is due), never a poll.
+  const pending = new Map();
+
+  function onPush(repo, sha, at) {
+    const p = pending.get(repo) || { oldest: at, newest: -Infinity };
+    p.oldest = Math.min(p.oldest, at);
+    if (at >= p.newest) { p.newest = at; p.sha = sha; }
+    if (p.timer) clearTimer(p.timer);
+    const due = Math.min(p.newest + QUIET_MS, p.oldest + CAP_MS);
+    p.timer = setTimer(() => fire(repo).catch((e) => console.error(`[ci] the debounced run of ${repo} failed:`, e)),
+                       Math.max(0, due - now()));
+    pending.set(repo, p);
+  }
+
+  // The last decision that covered the repo's pushes (a dispatch or a skip; a failed dispatch covers
+  // nothing), and the last run GitHub started on the branch. Pushes after both are untested.
+  async function lastCovered(repo, cfg) {
+    const [d] = await db.select(`ci_dispatches?repo=eq.${enc(repo)}&outcome=not.like.failed*&select=sha,at&order=at.desc&limit=1`);
+    const [r] = await db.select(`ci_runs?repo=eq.${enc(repo)}&branch=eq.${enc(cfg.ref)}&select=sha,requested_at&order=requested_at.desc&limit=1`);
+    const dAt = d ? Date.parse(d.at) : -Infinity, rAt = r ? Date.parse(r.requested_at) : -Infinity;
+    if (!d && !r) return null;
+    return dAt >= rAt ? { sha: d.sha, at: dAt } : { sha: r.sha, at: rAt };
+  }
+
+  // One run of the newest commit, unless the range since the last covered commit changed only docs.
+  async function fire(repo) {
+    const p = pending.get(repo);
+    if (!p) return null;
+    pending.delete(repo);
+    const cfg = debounced[repo];
+    const last = await lastCovered(repo, cfg);
+    let outcome = 'dispatched';
+    if (last && last.sha === p.sha) outcome = 'skipped:already covered';
+    else if (last && last.sha && compare) {
+      try {
+        const { files } = await compare(repo, last.sha, p.sha);
+        if (files.length && files.length < COMPARE_FILE_CAP && files.every(docsOnly)) outcome = 'skipped:only docs, hardware or markdown changed';
+      } catch (e) {
+        console.error(`[ci] comparing ${repo} ${last.sha.slice(0, 7)}...${p.sha.slice(0, 7)} failed; dispatching anyway:`, e.message || e);
+      }
+    }
+    if (outcome === 'dispatched') {
+      try { await dispatch(repo, cfg.workflow, cfg.ref); } catch (e) {
+        console.error(`[ci] dispatching ${cfg.workflow} on ${repo} failed:`, e.message || e);
+        outcome = `failed:${e.message || e}`.slice(0, 300);
+      }
+    }
+    if (!outcome.startsWith('failed')) console.log(`[ci] ${repo} at ${p.sha.slice(0, 7)}: ${outcome}`);
+    await db.upsert('ci_dispatches', { repo, sha: p.sha, at: iso(now()), outcome });
+    return outcome;
+  }
+
+  // Timers live in memory, so on start the untested pushes of each debounced repo are read back and
+  // their timer armed again, due when it would have been.
+  async function rearm() {
+    let n = 0;
+    for (const [repo, cfg] of Object.entries(debounced)) {
+      const last = await lastCovered(repo, cfg);
+      const after = last ? `&pushed_at=gt.${iso(last.at)}` : '';
+      const rows = await db.select(`ci_pushes?repo=eq.${enc(repo)}&branch=eq.${enc(cfg.ref)}${after}&select=sha,pushed_at&order=pushed_at.asc`);
+      for (const r of rows) onPush(repo, r.sha, Date.parse(r.pushed_at));
+      if (rows.length) { n++; console.log(`[ci] ${repo}: ${rows.length} untested push(es) re-armed`); }
+    }
+    return n;
+  }
+
+  // A failed debounced run: every conversation that pushed since the last run that passed is told, each
+  // with what the others pushed. Commits are tied to pushes by the branch's history (compare base...head,
+  // each commit belonging to the first recorded push tip at or after it), not by clock, so a push record
+  // that arrived late still owns its commits. Pushes whose session cannot be reached, and commits no
+  // record covers, go to one new session.
+  async function routeRange(run) {
+    const { repo, sha } = run;
+    const [ok] = await db.select(`ci_runs?repo=eq.${enc(repo)}&branch=eq.${enc(run.branch)}&conclusion=eq.success&sha=neq.${sha}&select=sha&order=completed_at.desc&limit=1`);
+    if (!ok || !ok.sha || !compare) return routeFailure(run);
+    let cmp;
+    try { cmp = await compare(repo, ok.sha, sha); } catch (e) {
+      console.error(`[ci] comparing ${repo} ${ok.sha.slice(0, 7)}...${sha.slice(0, 7)} failed; routing to the head commit's push only:`, e.message || e);
+      return routeFailure(run);
+    }
+    if (!cmp.commits.length) return routeFailure(run);
+    const recs = await db.select(`ci_pushes?repo=eq.${enc(repo)}&sha=in.(${cmp.commits.map((c) => c.sha).join(',')})&select=sha,claude_session_id`);
+    const convOf = new Map(recs.map((r) => [r.sha, r.claude_session_id || null]));
+    const groups = [];
+    let cur = [];
+    for (const c of cmp.commits) {
+      cur.push(c);
+      if (convOf.has(c.sha)) { groups.push({ conv: convOf.get(c.sha), tip: c.sha, commits: cur }); cur = []; }
+    }
+    if (cur.length) groups.push({ conv: null, tip: cur[cur.length - 1].sha, commits: cur });
+    let prev = ok.sha;
+    for (const g of groups) {
+      if (groups.length === 1) g.files = cmp.files;
+      else {
+        try { g.files = (await compare(repo, prev, g.tip)).files; } catch (e) {
+          console.error(`[ci] comparing ${repo} ${prev.slice(0, 7)}...${g.tip.slice(0, 7)} failed; its files go unlisted:`, e.message || e);
+          g.files = null;
+        }
+      }
+      prev = g.tip;
+    }
+    // One party per conversation; every push nobody recorded a conversation for is one more.
+    const parties = new Map();
+    for (const g of groups) {
+      const key = g.conv || '';
+      const p = parties.get(key) || { conv: g.conv, commits: [], files: [] };
+      p.commits.push(...g.commits);
+      p.files = p.files && g.files ? [...new Set([...p.files, ...g.files])] : null;
+      parties.set(key, p);
+    }
+    const list = [...parties.values()];
+    for (const p of list) {
+      p.row = p.conv ? await reachable(p.conv) : null;
+      const title = p.row && (p.row.custom_title || p.row.label);
+      p.who = !p.conv ? 'pushes made by hand or never recorded'
+        : `${title ? `the session "${title}" (${p.conv})` : `conversation ${p.conv}`}${p.row ? '' : ' (not running; given to a new session)'}`;
+    }
+    const text = rangePrompts({ ...run, base: ok.sha }, list);
+    const out = [], unreached = [];
+    for (const p of list) {
+      if (!p.row) { unreached.push(p); continue; }
+      const r = await followUp(p.row, text.followUp(p));
+      if (r.status === 200) out.push(`session:${p.conv}`);
+      else if (r.body && r.body.saved) out.push(`saved:${p.conv}`);
+      else unreached.push(p);
+    }
+    if (unreached.length) {
+      const name = repo.split('/')[1];
+      const s = await startFix(name, text.fresh(unreached), `Fix CI: ${name} ${sha.slice(0, 7)}`);
+      if (s.ok) out.push(`new:${s.id}`);
+      else {
+        report(`CI failure on ${repo} ${sha.slice(0, 7)} could not be sent to any session for ${unreached.length} of its pushers: ${s.error}`,
+               { context: `${run.workflow} ${run.url}; range ${ok.sha.slice(0, 7)}..${sha.slice(0, 7)}` });
+        out.push(`unrouted:${s.error}`);
+      }
+    }
+    return out.join(' ').slice(0, 500);
   }
 
   // GitHub's answer for a run we hold open, applied as if its `completed` delivery had arrived.
@@ -160,6 +357,7 @@ function createCi(deps) {
       const at = new Date(now()).toISOString();
       const done = { ...row, conclusion: wr.conclusion, completed_at: at };
       if (!FAILED.has(wr.conclusion)) routed = null;
+      else if (debounced[run.repo] && run.event === 'workflow_dispatch' && run.branch === repoObj.default_branch) routed = await routeRange(run);
       else if (run.event !== 'push' || run.branch !== repoObj.default_branch) routed = 'skipped:not a push to the default branch';
       else routed = await routeFailure(run);
       await db.upsert('ci_runs', { ...done, routed });
@@ -177,7 +375,7 @@ function createCi(deps) {
     return { status: 200, routed };
   }
 
-  return { recordPush, onWorkflowRun, checkMissing, reconcile, routeFailure };
+  return { recordPush, onWorkflowRun, checkMissing, reconcile, routeFailure, rearm, fire };
 }
 
-module.exports = { createCi, verifySignature, prompts, MISSING_AFTER_MS };
+module.exports = { createCi, verifySignature, prompts, rangePrompts, MISSING_AFTER_MS, DEBOUNCED, QUIET_MS, CAP_MS };

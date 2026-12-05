@@ -5,44 +5,81 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
-const { createCi, verifySignature, MISSING_AFTER_MS } = require('../lib/ci');
+const { createCi, verifySignature, MISSING_AFTER_MS, QUIET_MS, CAP_MS } = require('../lib/ci');
 
 const SHA = 'a'.repeat(40);
 const T0 = Date.parse('2026-11-03T20:00:00Z');
 
-// An in-memory stand-in for the three tables the module touches, read through the same PostgREST
-// paths it builds.
-function fixture({ pushes = [], sessions = [], followUp = { status: 200, body: { id: 'cmd' } }, fix = { ok: true, id: 'new-1' }, github } = {}) {
-  const runs = new Map();
-  const calls = { followUps: [], fixes: [], reports: [] };
+// An in-memory stand-in for the tables the module touches, read through the same PostgREST paths it
+// builds: each filter (eq, neq, gt, lt, in, is, like, and not.) is applied to the rows, then order and limit.
+function query(rows, path) {
+  const q = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+  const cmp = (a, b) => {
+    const x = Date.parse(a), y = Date.parse(b);
+    return Number.isNaN(x) || Number.isNaN(y) ? String(a).localeCompare(String(b)) : x - y;
+  };
+  let out = rows.slice(), order = null, limit = null;
+  for (const [k, v] of q) {
+    if (k === 'select') continue;
+    if (k === 'order') { order = v; continue; }
+    if (k === 'limit') { limit = Number(v); continue; }
+    const neg = v.startsWith('not.'), expr = neg ? v.slice(4) : v;
+    const op = expr.slice(0, expr.indexOf('.')), val = expr.slice(expr.indexOf('.') + 1);
+    const hit = (row) => {
+      const f = row[k];
+      switch (op) {
+        case 'eq': return String(f) === val;
+        case 'neq': return String(f) !== val;
+        case 'gt': return f != null && cmp(f, val) > 0;
+        case 'lt': return f != null && cmp(f, val) < 0;
+        case 'in': return val.slice(1, -1).split(',').includes(String(f));
+        case 'is': return val === 'null' ? f == null : String(f) === val;
+        case 'like': return f != null && new RegExp(`^${val.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(String(f));
+        default: throw new Error(`unexpected filter ${k}=${v}`);
+      }
+    };
+    out = out.filter((row) => (neg ? !hit(row) : hit(row)));
+  }
+  if (order) {
+    const [col, dir] = order.split('.');
+    out.sort((a, b) => (dir === 'desc' ? -1 : 1) * cmp(a[col], b[col]));
+  }
+  return limit == null ? out : out.slice(0, limit);
+}
+
+function fixture({ pushes = [], sessions = [], followUp = { status: 200, body: { id: 'cmd' } }, fix = { ok: true, id: 'new-1' },
+                   github, runs: seedRuns = [], dispatches = [], history = null, dispatchError = null, debounced } = {}) {
+  const runs = new Map(seedRuns.map((r) => [r.run_id, r]));
+  const calls = { followUps: [], fixes: [], reports: [], dispatches: [], compares: [] };
   let clock = T0;
+  const timers = [];
   const db = {
     async upsert(table, row) {
       if (table === 'ci_runs') runs.set(row.run_id, { ...(runs.get(row.run_id) || {}), ...row });
-      if (table === 'ci_pushes') pushes.push(row);
+      else if (table === 'ci_pushes') pushes.push(row);
+      else if (table === 'ci_dispatches') dispatches.push(row);
+      else throw new Error(`unexpected upsert ${table}`);
     },
     async select(path) {
-      const q = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-      const eq = (k) => (q.get(k) || '').replace(/^eq\./, '');
-      if (path.startsWith('ci_pushes')) return pushes.filter((p) => p.repo === decodeURIComponent(eq('repo')) && p.sha === eq('sha'));
-      if (path.startsWith('desk_sessions')) {
-        return sessions.filter((s) => s.claude_session_id === eq('claude_session_id') && ['resident', 'evicted'].includes(s.status));
-      }
-      if (path.startsWith('ci_runs?run_id=')) {
-        const r = runs.get(Number(eq('run_id')));
-        return r ? [r] : [];
-      }
-      if (path.startsWith('ci_runs')) {
-        const before = Date.parse(q.get('requested_at').replace(/^lt\./, ''));
-        return [...runs.values()].filter((r) => !r.completed_at && !r.missing_reported_at && Date.parse(r.requested_at) < before);
-      }
-      throw new Error(`unexpected select ${path}`);
+      const table = path.slice(0, path.indexOf('?'));
+      const rows = { ci_pushes: pushes, desk_sessions: sessions, ci_runs: [...runs.values()], ci_dispatches: dispatches }[table];
+      if (!rows) throw new Error(`unexpected select ${path}`);
+      return query(rows, path);
     },
     async patch(path, body) {
       const id = Number(path.match(/run_id=eq\.(\d+)/)[1]);
       runs.set(id, { ...runs.get(id), ...body });
     },
   };
+  // `history` is the default branch, oldest first: [{sha, message, files}]. compare(base, head) answers
+  // with the commits after base up to head and every file they touched, as GitHub's compare does.
+  const compare = history && (async (repo, base, head) => {
+    calls.compares.push([base, head]);
+    const i = history.findIndex((c) => c.sha === base), j = history.findIndex((c) => c.sha === head);
+    if (i < 0 || j < 0) throw new Error(`GitHub compare ${base}...${head} -> 404`);
+    const commits = history.slice(i + 1, j + 1);
+    return { commits: commits.map(({ sha, message }) => ({ sha, message })), files: [...new Set(commits.flatMap((c) => c.files))] };
+  });
   const ci = createCi({
     db,
     followUp: async (row, text) => { calls.followUps.push({ row, text }); return followUp; },
@@ -50,8 +87,25 @@ function fixture({ pushes = [], sessions = [], followUp = { status: 200, body: {
     report: (msg) => calls.reports.push(msg),
     now: () => clock,
     lookup: github ? async (repo, id) => { calls.lookups = (calls.lookups || 0) + 1; return github(repo, id); } : undefined,
+    compare,
+    dispatch: async (repo, workflow, ref) => { calls.dispatches.push({ repo, workflow, ref, at: clock }); if (dispatchError) throw new Error(dispatchError); },
+    setTimer: (fn, ms) => { const t = { fn, at: clock + ms }; timers.push(t); return t; },
+    clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+    ...(debounced ? { debounced } : {}),
   });
-  return { ci, runs, calls, pushes, advance: (ms) => { clock += ms; } };
+  // tick: move the fake clock forward, firing each timer that comes due on the way, in order.
+  async function tick(ms) {
+    const until = clock + ms;
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at);
+      if (!timers.length || timers[0].at > until) break;
+      const t = timers.shift();
+      clock = t.at;
+      await t.fn();
+    }
+    clock = until;
+  }
+  return { ci, runs, calls, pushes, dispatches, timers, tick, advance: (ms) => { clock += ms; }, now: () => clock };
 }
 
 const run = (action, over = {}) => ({
@@ -276,5 +330,214 @@ describe('a completion whose webhook never arrived', () => {
     f.advance(MISSING_AFTER_MS + 60e3);
     await f.ci.onWorkflowRun(run('requested', { id: 7 }));
     assert.match(f.calls.reports[0], /requested and never completed/);
+  });
+});
+
+// ---- Debounced runs: the hub starts one run once pushes to the default branch pause ----
+
+const NLF = 'JJGantt/non-local-frame';
+const MIN = 60e3;
+const sha = (c) => c.repeat(40);
+const push = (f, s, over = {}) => f.ci.recordPush({ repo: NLF, sha: s, branch: 'main', claude_session_id: 'conv-1', ...over });
+// A run that passed at `s`, the last thing tested.
+const passed = (s, at = T0 - 30 * MIN) => ({ run_id: 1, attempt: 1, repo: NLF, workflow: 'tests', sha: s, branch: 'main', event: 'push',
+  conclusion: 'success', requested_at: new Date(at).toISOString(), completed_at: new Date(at + 5 * MIN).toISOString() });
+
+describe('a debounced repo is run once pushes pause', () => {
+  test('one run of the newest commit, ten minutes after the last of several pushes', async () => {
+    const f = fixture();
+    await push(f, sha('1'));
+    await f.tick(4 * MIN); await push(f, sha('2'));
+    await f.tick(4 * MIN); await push(f, sha('3'));
+    await f.tick(QUIET_MS - 1);
+    assert.equal(f.calls.dispatches.length, 0);
+    await f.tick(1);
+    assert.deepEqual(f.calls.dispatches.map(({ repo, workflow, ref }) => ({ repo, workflow, ref })),
+                     [{ repo: NLF, workflow: 'tests.yml', ref: 'main' }]);
+    assert.equal(f.calls.dispatches[0].at, T0 + 8 * MIN + QUIET_MS);
+    assert.deepEqual(f.dispatches.map((d) => [d.sha, d.outcome]), [[sha('3'), 'dispatched']]);
+    assert.equal(f.timers.length, 0);
+  });
+
+  test('pushes that never pause are run once the oldest untested one is an hour old, and the next window starts fresh', async () => {
+    const f = fixture();
+    for (let i = 0; i < 20; i++) {
+      await push(f, sha((i % 9 + 1).toString()).slice(0, 39) + String(i % 10));
+      await f.tick(5 * MIN);
+      if (f.calls.dispatches.length) break;
+    }
+    assert.equal(f.calls.dispatches.length, 1);
+    assert.equal(f.calls.dispatches[0].at, T0 + CAP_MS);
+    await push(f, sha('e'));
+    await f.tick(QUIET_MS);
+    assert.equal(f.calls.dispatches.length, 2);
+  });
+
+  test('a push to another branch, or to a repo that is not debounced, arms nothing', async () => {
+    const f = fixture();
+    await push(f, sha('1'), { branch: 'experiment' });
+    await f.ci.recordPush({ repo: 'JJGantt/data-layer', sha: sha('2'), branch: 'main' });
+    assert.equal(f.timers.length, 0);
+    await f.tick(2 * CAP_MS);
+    assert.equal(f.calls.dispatches.length, 0);
+  });
+
+  test('a range that changed only docs, hardware or markdown is recorded and not run', async () => {
+    const history = [{ sha: sha('0'), files: [] }, { sha: sha('1'), files: ['docs/plan.html', 'hardware/frame.scad'] },
+                     { sha: sha('2'), files: ['README.md', 'frame/NOTES.md'] }];
+    const f = fixture({ runs: [passed(sha('0'))], history });
+    await push(f, sha('1')); await push(f, sha('2'));
+    await f.tick(QUIET_MS);
+    assert.equal(f.calls.dispatches.length, 0);
+    assert.match(f.dispatches[0].outcome, /^skipped:only docs/);
+  });
+
+  test('a range with any other file in it is run', async () => {
+    const history = [{ sha: sha('0'), files: [] }, { sha: sha('1'), files: ['docs/plan.html'] }, { sha: sha('2'), files: ['frame/app.py'] }];
+    const f = fixture({ runs: [passed(sha('0'))], history });
+    await push(f, sha('1')); await push(f, sha('2'));
+    await f.tick(QUIET_MS);
+    assert.equal(f.calls.dispatches.length, 1);
+    assert.deepEqual(f.calls.compares, [[sha('0'), sha('2')]]);
+  });
+
+  test('a comparison that fails runs the tests anyway, and is logged as an error', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+    const f = fixture({ runs: [passed(sha('9'))], history: [{ sha: sha('0'), files: [] }] });
+    await push(f, sha('1'));
+    await f.tick(QUIET_MS);
+    assert.equal(f.calls.dispatches.length, 1);
+    assert.match(String(errors.mock.calls[0].arguments[0]), /comparing .* failed; dispatching anyway/);
+  });
+
+  test('a dispatch GitHub refuses is logged as an error and leaves the pushes untested for the next start', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+    const f = fixture({ dispatchError: 'GitHub repos/x/dispatches -> 403' });
+    await push(f, sha('1'));
+    await f.tick(QUIET_MS);
+    assert.match(f.dispatches[0].outcome, /^failed:GitHub .* 403/);
+    assert.match(String(errors.mock.calls[0].arguments[0]), /dispatching tests\.yml on JJGantt\/non-local-frame failed/);
+    assert.equal(await f.ci.rearm(), 1);
+    assert.equal(f.timers.length, 1);
+  });
+});
+
+describe('the debounce timers after a restart', () => {
+  test('untested pushes are re-armed, due when they would have been', async () => {
+    const at = (m) => new Date(T0 + m * MIN).toISOString();
+    const f = fixture({
+      pushes: [{ repo: NLF, sha: sha('1'), branch: 'main', pushed_at: at(-40) }, { repo: NLF, sha: sha('2'), branch: 'main', pushed_at: at(-8) },
+               { repo: NLF, sha: sha('3'), branch: 'main', pushed_at: at(-5) }, { repo: NLF, sha: sha('4'), branch: 'experiment', pushed_at: at(-1) }],
+      dispatches: [{ repo: NLF, sha: sha('1'), at: at(-30), outcome: 'dispatched' }],
+    });
+    assert.equal(await f.ci.rearm(), 1);
+    await f.tick(5 * MIN - 1);
+    assert.equal(f.calls.dispatches.length, 0);
+    await f.tick(1);
+    assert.equal(f.calls.dispatches.length, 1);
+    assert.equal(f.dispatches.at(-1).sha, sha('3'));
+  });
+
+  test('a run GitHub started after the last dispatch also counts as covering the pushes before it', async () => {
+    const at = (m) => new Date(T0 + m * MIN).toISOString();
+    const f = fixture({ pushes: [{ repo: NLF, sha: sha('1'), branch: 'main', pushed_at: at(-20) }], runs: [passed(sha('1'), T0 - 10 * MIN)] });
+    assert.equal(await f.ci.rearm(), 0);
+    assert.equal(f.timers.length, 0);
+  });
+
+  test('pushes waiting longer than the cap are run straight away', async () => {
+    const f = fixture({ pushes: [{ repo: NLF, sha: sha('1'), branch: 'main', pushed_at: new Date(T0 - 2 * CAP_MS).toISOString() }] });
+    await f.ci.rearm();
+    await f.tick(0);
+    assert.equal(f.calls.dispatches.length, 1);
+  });
+});
+
+describe('a failed debounced run goes to every session that pushed since the last pass', () => {
+  // The default branch since the last pass at 0: conv-1 pushed 1, conv-2 pushed 2 and 3 in one push, conv-1 pushed 4.
+  const history = [{ sha: sha('0'), files: [] },
+                   { sha: sha('1'), message: 'Gallery: thumbnails\n\nbody', files: ['frame/gallery.qml'] },
+                   { sha: sha('2'), message: 'Watcher retries', files: ['frame/watch.py'] },
+                   { sha: sha('3'), message: 'Watcher docs', files: ['docs/software.md'] },
+                   { sha: sha('4'), message: 'Gallery: close', files: ['frame/gallery.qml', 'tests/test_gallery.py'] }];
+  const pushes = () => [{ repo: NLF, sha: sha('1'), claude_session_id: 'conv-1' }, { repo: NLF, sha: sha('3'), claude_session_id: 'conv-2' },
+                        { repo: NLF, sha: sha('4'), claude_session_id: 'conv-1' }];
+  const failedRun = (over = {}) => ({ action: 'completed', repository: { full_name: NLF, default_branch: 'main' },
+    workflow_run: { id: 77, run_attempt: 1, name: 'tests', head_sha: sha('4'), head_branch: 'main', event: 'workflow_dispatch',
+                    html_url: 'https://github.com/JJGantt/non-local-frame/actions/runs/77', conclusion: 'failure', ...over } });
+
+  test('each conversation gets one follow-up with the log command, its own pushes, and what the others pushed', async () => {
+    const f = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(),
+                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident', label: 'Gallery work' },
+                                   { id: 'pi-2', claude_session_id: 'conv-2', status: 'evicted' }] });
+    const r = await f.ci.onWorkflowRun(failedRun());
+    assert.equal(r.body.routed, 'session:conv-1 session:conv-2');
+    assert.equal(f.calls.followUps.length, 2);
+    const [one, two] = f.calls.followUps;
+    assert.equal(one.row.id, 'mac-1');
+    assert.equal(two.row.id, 'pi-2');
+    for (const { text } of [one, two]) {
+      assert.match(text, /^\[CI\]/);
+      assert.match(text, /gh run view 77 -R JJGantt\/non-local-frame --log-failed/);
+      assert.match(text, /0000000\.\.4444444/);
+      assert.match(text, /Fix it only if the failing tests cover your own change; otherwise leave it to the session whose change they cover/);
+    }
+    assert.match(one.text, /Your pushes: 1111111 Gallery: thumbnails; 4444444 Gallery: close \(files frame\/gallery\.qml, tests\/test_gallery\.py\)/);
+    assert.match(one.text, /The same message went to: conversation conv-2, who pushed 2222222 Watcher retries; 3333333 Watcher docs \(files frame\/watch\.py, docs\/software\.md\)/);
+    assert.doesNotMatch(one.text, /thumbnails\n/);
+    assert.match(two.text, /Your pushes: 2222222 Watcher retries; 3333333 Watcher docs/);
+    assert.match(two.text, /the session "Gallery work" \(conv-1\), who pushed 1111111/);
+    assert.equal(f.calls.fixes.length, 0);
+  });
+
+  test('pushes from an ended session or made by hand go to one new session, and the others are told so', async () => {
+    const f = fixture({ runs: [passed(sha('0'))], history,
+                        pushes: [{ repo: NLF, sha: sha('1'), claude_session_id: 'conv-1' }, { repo: NLF, sha: sha('3'), claude_session_id: 'conv-2' }],
+                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' },
+                                   { id: 'pi-2', claude_session_id: 'conv-2', status: 'ended' }] });
+    const r = await f.ci.onWorkflowRun(failedRun());
+    assert.equal(r.body.routed, 'session:conv-1 new:new-1');
+    assert.equal(f.calls.followUps.length, 1);
+    assert.match(f.calls.followUps[0].text, /conversation conv-2 \(not running; given to a new session\)/);
+    assert.match(f.calls.followUps[0].text, /pushes made by hand or never recorded, who pushed 4444444/);
+    const { prompt, label } = f.calls.fixes[0];
+    assert.equal(label, 'Fix CI: non-local-frame 4444444');
+    assert.match(prompt, /are yours now: conversation conv-2 \(not running; given to a new session\): 2222222 .*pushes made by hand or never recorded: 4444444/);
+    assert.match(prompt, /The same message went to: conversation conv-1, who pushed 1111111/);
+    assert.match(prompt, /Fix it only if the failing tests cover one of those changes/);
+  });
+
+  test('a follow-up refused outright moves that session\'s pushes to the new session', async () => {
+    const f = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(),
+                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }, { id: 'pi-2', claude_session_id: 'conv-2', status: 'resident' }],
+                        followUp: { status: 409, body: { error: 'still opening' } } });
+    const r = await f.ci.onWorkflowRun(failedRun());
+    assert.equal(r.body.routed, 'new:new-1');
+    assert.match(f.calls.fixes[0].prompt, /conv-1.*conv-2/s);
+  });
+
+  test('when nothing at all can take the unreached pushes, it is reported', async () => {
+    const f = fixture({ runs: [passed(sha('0'))], history, pushes: [], fix: { ok: false, error: 'no machine' } });
+    const r = await f.ci.onWorkflowRun(failedRun());
+    assert.match(r.body.routed, /^unrouted:no machine/);
+    assert.match(f.calls.reports[0], /could not be sent to any session/);
+  });
+
+  test('with no passing run on record, or a comparison that fails, the head commit\'s push gets it as before', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    for (const over of [{ runs: [] }, { runs: [passed(sha('9'))] }]) {
+      const f = fixture({ history, pushes: pushes(), sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }], ...over });
+      assert.equal((await f.ci.onWorkflowRun(failedRun())).body.routed, 'session:conv-1');
+      assert.equal(f.calls.followUps.length, 1);
+      assert.match(f.calls.followUps[0].text, /for your push of 4444444/);
+    }
+  });
+
+  test('a repo that is not debounced keeps per-commit routing: its dispatch runs are skipped, its push runs routed alone', async () => {
+    const f = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(), debounced: {} });
+    assert.match((await f.ci.onWorkflowRun(failedRun())).body.routed, /^skipped:/);
+    const g = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(), sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }] });
+    assert.equal((await g.ci.onWorkflowRun(failedRun({ event: 'push' }))).body.routed, 'session:conv-1');
+    assert.equal(g.calls.compares.length, 0);
   });
 });

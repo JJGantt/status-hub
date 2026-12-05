@@ -9,16 +9,27 @@ const { fail, logged } = require('../lib/httpfail');
 module.exports = function (ctx) {
   const { MACHINE_NAME, SUPABASE_KEY, SUPABASE_URL, followUpSession, gated, openSession, pub, sb, sbWrite } = ctx;
   const SECRET = process.env.GITHUB_WEBHOOK_SECRET || '';
-  // Read-only GitHub access, used only to ask about a run whose completion never arrived.
+  // GitHub access (a token with the `repo` scope): asks about a run whose completion never arrived,
+  // compares commits, and starts the debounced runs (workflow_dispatch).
   const GH_TOKEN = process.env.GH_TOKEN || '';
 
-  async function gh(path) {
+  async function gh(path, body) {
+    if (!GH_TOKEN) throw new Error('GH_TOKEN is not set');
     const r = await fetch(`https://api.github.com/${path}`, {
-      headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'status-hub' },
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'status-hub',
+                 ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(15000),
     });
-    if (!r.ok) throw new Error(`GitHub ${path} -> ${r.status}`);
-    return r.json();
+    if (!r.ok) throw new Error(`GitHub ${path} -> ${r.status} ${(await r.text()).slice(0, 200)}`);
+    return r.status === 204 ? null : r.json();
+  }
+
+  async function compare(repo, base, head) {
+    const c = await gh(`repos/${repo}/compare/${base}...${head}?per_page=250`);
+    return { commits: (c.commits || []).map((x) => ({ sha: x.sha, message: x.commit && x.commit.message })),
+             files: (c.files || []).map((f) => f.filename) };
   }
 
   async function lookup(repo, runId) {
@@ -54,10 +65,13 @@ module.exports = function (ctx) {
     startFix,
     report: (msg, extra) => ops.report(msg, { service: 'status-hub:ci', ...(extra || {}) }),
     lookup: GH_TOKEN ? lookup : undefined,
+    compare,
+    dispatch: (repo, workflow, ref) => gh(`repos/${repo}/actions/workflows/${workflow}/dispatches`, { ref }),
   });
 
   if (!GH_TOKEN) console.error('[ci] GH_TOKEN is not set; a CI result lost during a restart is found only after two hours');
   else ci.reconcile().catch((e) => console.error('[ci] reconciling open runs at start failed:', e));
+  ci.rearm().catch((e) => console.error('[ci] re-arming the debounced runs at start failed:', e));
 
   // GitHub's webhook, on every repo with workflows (bin/ci-webhooks installs it). Public, because
   // GitHub carries no hub credential: the HMAC over the raw body with GITHUB_WEBHOOK_SECRET is the auth,

@@ -256,7 +256,8 @@ module.exports = function (ctx) {
       let payload;
       try { payload = await buildSessions(); }
       catch (e) { console.error('[sessions] push build failed:', e.message); return; }
-      const frame = 'event: sessions\ndata: ' + JSON.stringify(payload) + '\n\n';
+      // `sent` lets a client measure how late the frame reached it (the watch reports a late one).
+      const frame = 'event: sessions\ndata: ' + JSON.stringify({ ...payload, sent: Date.now() }) + '\n\n';
       for (const res of sessionClients) { try { res.write(frame); } catch {} }
     }, 150);
   }

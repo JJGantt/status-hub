@@ -300,6 +300,8 @@ final class Sessions: ObservableObject {
     private struct Lists: Decodable {
         let resident: [SessionRow]
         let evicted: [SessionRow]
+        /// When the hub wrote a pushed frame, in ms since 1970 (frames only, not `/api/sessions`).
+        var sent: Double? = nil
     }
 
     private func fetchSessions() async {
@@ -577,7 +579,16 @@ final class Sessions: ObservableObject {
     /// newest event, for the list's row.
     private func frame(_ event: String, _ data: String) async {
         if event == "sessions" {
-            if let l = try? JSONDecoder().decode(Lists.self, from: Data(data.utf8)) { apply(l) }
+            let l: Lists
+            do { l = try JSONDecoder().decode(Lists.self, from: Data(data.utf8)) }
+            catch { Hub.fail("sessions-frame-undecodable", ["error": String(describing: error).prefix(160).description]); return }
+            apply(l)
+            // How late the list reached the wrist: a session started while this page is open should
+            // appear within seconds, and a frame held up on the way (the phone's relay) is the failure.
+            if let sent = l.sent {
+                let lag = Int(Date().timeIntervalSince1970 * 1000 - sent)
+                if lag > 10_000 { Hub.fail("sessions-frame-late", ["lag_ms": lag]) }
+            }
             return
         }
         struct Frame: Decodable { let conversation: String; let session: String?; let epoch: String?; let ev: SessionEvent }

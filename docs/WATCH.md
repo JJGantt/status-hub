@@ -483,7 +483,9 @@ the list (`latest`).
 
 **The list follows the hub's `sessions` frames** on `/api/session-stream`, the same payload as
 `/api/sessions`, pushed whenever a session starts, ends or queues; a session started while the page is
-open appears without leaving it. Sessions still waiting for a machine (`queued`, from `desk_queue`)
+open appears without leaving it. Each frame carries the hub's `sent` time, and one reaching the wrist
+more than 10s after it is reported as `sessions-frame-late` (a frame that will not decode, as
+`sessions-frame-undecodable`). Sessions still waiting for a machine (`queued`, from `desk_queue`)
 sit on top, marked Queued and not openable, since nothing is running yet.
 
 A tap or double tap records a follow-up: the hub transcribes it without enqueueing anything

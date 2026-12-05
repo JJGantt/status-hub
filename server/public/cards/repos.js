@@ -12,6 +12,7 @@ import { speak, stopSpeaking, speaking, paused, pauseSpeaking, resumeSpeaking } 
 import { openHandoff } from '../handoff.js';
 import { openScreen } from '../screen.js';
 import { mountContent, mountLive } from '../sessiontabs.js';
+import { placeholderStore } from '../placeholders.js';
 
 let mounted = false;
 let rows = [];            // every row of the last /api/sessions payload, running and parked
@@ -395,24 +396,11 @@ function take(at, events, epoch) {
 }
 
 // A PLACEHOLDER ENDS WHEN THE LIST HOLDS ITS WORDS, judged against EVERYTHING held, never only the events
-// that just arrived: the event for the words routinely lands BEFORE the send's own answer (the hub hears
-// the host's frame while it is still waiting on the command), so a placeholder pushed on that answer has
-// already missed the batch that carried its id. And a prompt that comes back with no `cmd` at all (the
-// host could not stamp it) after the send began is taken as the oldest placeholder's words — otherwise
-// that placeholder has no way to end and sits under the whole turn. Neither rule compares text.
+// that just arrived (public/placeholders.js has the rule). Placeholders are held per conversation, outside
+// the open view, so leaving a session before its words come back and opening it again still shows them.
+const pending = placeholderStore();
 function settlePlaceholders(at) {
-  if (!at.placeholders.length) return;
-  const cmds = new Set(at.events.filter((e) => e.kind === 'prompt' && e.cmd).map((e) => e.cmd));
-  let left = at.placeholders.filter((p) => !cmds.has(p.cmd));
-  const orphans = new Set();
-  for (const e of at.events) {
-    if (e.kind !== 'prompt' || e.cmd || orphans.has(e.id)) continue;
-    const i = left.findIndex((p) => e.seq > p.after);
-    if (i < 0) continue;
-    orphans.add(e.id);
-    left = left.filter((_, j) => j !== i);
-  }
-  at.placeholders = left;
+  const left = pending.settle(at.key, at.events);
   // A reply after the words were sent, with their placeholder still up ten seconds later, means the event
   // for them never arrived by either rule: the doubled prompt on screen. Reported once, as an error, so the
   // responder hears of it rather than the user. The wait lets the event for words typed just as the
@@ -421,7 +409,7 @@ function settlePlaceholders(at) {
     if (p.checking || !at.events.some((e) => e.kind === 'reply' && e.seq > p.after)) continue;
     p.checking = true;
     setTimeout(() => {
-      if (!at.placeholders.includes(p)) return;
+      if (!pending.list(at.key).includes(p)) return;
       reportPageError(`session view: a sent prompt's placeholder is still up after a reply (session ${at.id}, msg ${p.cmd})`);
     }, 10000);
   }
@@ -548,7 +536,7 @@ function paintBody() {
       '</div></div>' });
   }
   // The user's words the hub does not have yet: sent from here, on their way to being typed in.
-  for (const p of cur.placeholders) items.push({ key: 'q' + p.cmd, html: `<div class="sv-words sv-queued">${saidHtml(p.text)}</div>` });
+  for (const p of pending.list(cur.key)) items.push({ key: 'q' + p.cmd, html: `<div class="sv-words sv-queued">${saidHtml(p.text)}</div>` });
   cur.scroll.change(() => syncKeyed(body, items));
 }
 
@@ -571,6 +559,11 @@ async function sendWords(text, at = cur, how = 'typed') {
   at.sending = true;
   if (cur === at) el.querySelector('.sv').classList.add('sending');
   say('');
+  // The user's words on screen the instant they are sent, before the hub has answered — which for a parked
+  // session on Fly includes waking that machine. Keyed by the message's own id, which the event for them
+  // carries back (`cmd`), so it is replaced by id; held per conversation, so it outlives leaving the view.
+  pending.add(at.key, { cmd: msgId, text: text || '(picture)', after });
+  if (cur === at) paintBody();
   try {
     const r = await fetch('/api/sessions/followup', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -579,21 +572,22 @@ async function sendWords(text, at = cur, how = 'typed') {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || String(r.status));
+    // The hub taking nothing (`ignored`: a thank-you-shaped transcription) shows nothing.
+    if (j.ignored) pending.drop(at.key, msgId);
+    else settlePlaceholders(at);
     at.msg = null;
     at.boxDictated = false;
     if (cur === at) {
       const box = el.querySelector('.sv-text');
       if (box && box.value.trim() === text) box.value = '';
-      // The user's words on screen the instant they are sent, before the machine has typed them in. Keyed by
-      // the message's own id, which the event for them carries back (`cmd`), so it is replaced by id.
-      // The hub taking nothing (`ignored`: a thank-you-shaped transcription) shows nothing.
-      if (!j.ignored) { at.placeholders.push({ cmd: msgId, text: text || '(picture)', after }); settlePlaceholders(at); }
       for (const a of shots) URL.revokeObjectURL(a.url);
       shots = [];
       const tray = el.querySelector('.sv-tray'); if (tray) tray.innerHTML = '';
       paintBody();   // the words land like any arrival
     }
   } catch (e) {
+    pending.drop(at.key, msgId);
+    if (cur === at) paintBody();
     // Words that were spoken exist nowhere else, so a failed send leaves them in the box to resend.
     const box = cur === at && el.querySelector('.sv-text');
     if (box && !box.value.trim()) box.value = text;
@@ -675,7 +669,7 @@ async function openSession(id) {
   if (ticket !== opening) return true;
   if (cur && cur.rec) cur.rec.cancel();   // leaving mid-recording abandons it; a clip already stopped still sends
   closeTabs(cur);
-  cur = { id: d.id, key: keyOfRow(d), head: d, epoch: null, events: [], last: 0, placeholders: [], msg: null, sending: false, rec: null,
+  cur = { id: d.id, key: keyOfRow(d), head: d, epoch: null, events: [], last: 0, msg: null, sending: false, rec: null,
     tabs: new Map(), tab: 'session' };
   remember(d.id);
   const at = cur;

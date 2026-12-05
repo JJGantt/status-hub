@@ -1264,7 +1264,11 @@ two moments, same id — dimmed until the model reads it, and drawn where it rea
 reply's id is derived from its turn's `at` (`reply:<ms>`), so a turn the list comes to hold twice — a
 restart's seed and the host's report of the same turn — is still drawn once. The user's
 own words show the instant they are sent as a PLACEHOLDER keyed by the message's own id, which the event
-for them carries back as `cmd`; it is replaced by id. The caret shows while the last event is not a
+for them carries back as `cmd`; it is replaced by id. It goes up when the send BEGINS, not on the hub's
+answer, because a follow-up to a parked session on Fly waits for that machine to wake before the command is
+written (about twenty seconds). It is held per conversation (`public/placeholders.js`), outside the open
+view, so leaving the session and opening it again still shows the words until the resumed process records
+them. The caret shows while the last event is not a
 reply. The header's facts (name, machine, status) come from the row, re-read only when the `sessions`
 frame says the conversation moved to a new row (a resume) or its status changed.
 

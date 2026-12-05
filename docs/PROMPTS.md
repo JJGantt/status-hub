@@ -12,8 +12,9 @@ and **Deny**, and the button answers the dialog. Every session on the Mac and th
    reaches the phone, so sitting at the Mac does not buzz the wrist.
 3. It reports the dialog — `POST /api/session-prompts` with the conversation id, tool and input. The hub
    (`server/routes/prompts.js`) finds the RESIDENT `desk_sessions` row for that conversation and pushes
-   `kind: 'prompt'`, category `SESSION_PROMPT`: titled with the session's name, the body the tool and
-   its command / path / URL. No row means nobody to ask on its behalf (a headless SDK client, a
+   `kind: 'prompt'`, category `SESSION_PROMPT`: titled with the session's name, the body the session's
+   own description of the call (the `description` Claude writes on every Bash and Agent call), then on
+   the next line the tool and its command / path / URL. No row means nobody to ask on its behalf (a headless SDK client, a
    subagent): 404, and the hook leaves the dialog alone.
 4. The hook holds `GET /api/session-prompts/:id?wait=45` open, again and again, until a decision lands.
    It is a held request answered by the button press, not a poll: the hub settles every waiter the
@@ -30,11 +31,16 @@ A notification is swiped away by habit, so the waiting dialog is also part of th
 frame) and on `/api/sessions/:id`, and re-pushes the session payload whenever a prompt opens, is
 decided, or is dropped. Every surface draws it from there:
 
+Every surface leads with `desc` (that description, null for tools that carry none) and puts the call
+under it: a long shell command is unreadable on a wrist, and the description is what says what is being
+approved.
+
 - **The phone's session view** (`cards/repos.js`, `paintAsk`) holds a bar above the composer with the
-  call and Approve / Deny, posting to the same `/decide` the notification does.
+  description, the whole call wrapped and scrollable, and Approve / Deny, posting to the same `/decide`
+  the notification does.
 - **The watch's session page** holds the same as a card over the bottom of the glass (`askCard` in
   `SessionsView.swift`).
-- **Every session row**, on the phone, the walls and the watch, shows the call as its line in pink —
+- **Every session row**, on the phone, the walls and the watch, shows the description (else the call) as its line in pink —
   the one colour no other mark on a row uses.
 
 Answered anywhere — either button, the notification, the keyboard — the next frame takes it off.
@@ -67,4 +73,4 @@ and re-pushes. The hook always re-sends within seconds, so only a dead one is ev
   behaves exactly as it would with no hook.
 
 The notification carries no sentence of its own — the title is the session's name and the body is the
-call itself. Any wording beyond that is the owner's to write.
+session's description and the call itself. Any wording beyond that is the owner's to write.

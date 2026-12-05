@@ -48,7 +48,7 @@ const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
 function rowActivity(s) {
   // Stopped on a permission dialog: that IS what it is doing, and the one thing on the row owed an
   // answer. The line is the call it wants to make; the session view has the buttons.
-  if (s.prompt) return `<span class="hw-row-act asking">${esc(oneLine(s.prompt.line))}</span>`;
+  if (s.prompt) return `<span class="hw-row-act asking">${esc(oneLine(s.prompt.desc || s.prompt.line))}</span>`;
   // Live first — a tool call in flight, or what the session said between two of them, is the most
   // current thing it has to say. Falling back to `last_reply` (or `say`, the one-line cut of it that
   // every parked row but the newest carries instead, routes/sessions.js) is what makes a quiet session say

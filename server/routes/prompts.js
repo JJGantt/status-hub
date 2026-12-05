@@ -26,7 +26,7 @@ module.exports = function (ctx) {
   // Called, not captured: routes/sessions.js is built after this module.
   const pushSessions = () => ctx.pushSessions && ctx.pushSessions();
 
-  const prompts = new Map();   // id -> { session, title, tool, input, decision, waiters: Set<fn>, at }
+  const prompts = new Map();   // id -> { session, title, line, desc, decision, waiters: Set<fn>, at }
   const PROMPT_TTL_MS = 30 * 60 * 1000;
 
   function sweep() {
@@ -39,7 +39,15 @@ module.exports = function (ctx) {
     const i = input && typeof input === 'object' ? input : {};
     const what = i.command || i.file_path || i.url || i.pattern || i.path || i.query
       || (Object.keys(i).length ? JSON.stringify(i) : '');
-    return `${tool}${what ? `: ${String(what)}` : ''}`.replace(/\s+/g, ' ').trim().slice(0, 400);
+    return `${tool}${what ? `: ${String(what)}` : ''}`.replace(/\s+/g, ' ').trim().slice(0, 1000);
+  }
+
+  // What the session says the call is for, in its own words: the `description` Claude writes on every
+  // Bash and Agent call ("Read the Supabase auth config"). A long command is unreadable on a wrist, so
+  // this leads every surface and the call itself sits under it. Null for tools that carry none.
+  function describe(input) {
+    const d = input && typeof input === 'object' && typeof input.description === 'string' ? input.description : '';
+    return d.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
   }
 
   function settle(p, decision) {
@@ -49,14 +57,14 @@ module.exports = function (ctx) {
     pushSessions();
   }
 
-  // The waiting prompt of a session row, for the session payload: `{ id, line }`, or null. Only one
+  // The waiting prompt of a session row, for the session payload: `{ id, line, desc }`, or null. Only one
   // can be waiting per session (a dialog blocks its session), so the newest undecided one is it.
   function pendingFor(rowId) {
     let best = null;
     for (const [id, p] of prompts) {
-      if (p.session === rowId && !p.decision && (!best || p.at > best.at)) best = { id, line: p.line, at: p.at };
+      if (p.session === rowId && !p.decision && (!best || p.at > best.at)) best = { id, line: p.line, desc: p.desc, at: p.at };
     }
-    return best && { id: best.id, line: best.line };
+    return best && { id: best.id, line: best.line, desc: best.desc };
   }
 
   // A hook that dies without saying so (killed, its 25 minutes up, the session closed under it) leaves
@@ -92,12 +100,13 @@ module.exports = function (ctx) {
       const id = crypto.randomUUID();
       const title = row.custom_title || row.label || row.repo || 'Session';
       const line = summarise(tool, b.tool_input);
-      prompts.set(id, { session: row.id, title, line, decision: null, waiters: new Set(), at: Date.now(), polled: Date.now() });
+      const desc = describe(b.tool_input);
+      prompts.set(id, { session: row.id, title, line, desc, decision: null, waiters: new Set(), at: Date.now(), polled: Date.now() });
       pushSessions();
       watchForHook(id);
       // Not deduped against `notifications`: each dialog is its own prompt with its own id.
       // Retried while the dialog is still unanswered (lib/pushretry.js): the session is stalled until then.
-      pushRetried(pushAll, '[prompts] push:', ['prompt', title, line, null,
+      pushRetried(pushAll, '[prompts] push:', ['prompt', title, desc ? `${desc}\n${line}` : line, null,
               { category: 'SESSION_PROMPT', payload: { prompt_id: id, session_id: row.id } }],
               { still: async () => { const p = prompts.get(id); return !!p && p.decision == null; } })
         .catch((e) => console.error('[prompts] push:', e.message));
@@ -146,5 +155,5 @@ module.exports = function (ctx) {
     res.json({ decision: d });
   });
 
-  return { pendingFor, summarise };
+  return { pendingFor, summarise, describe };
 };

@@ -192,7 +192,9 @@ function keep(payload) {
 // THE DIALOG A SESSION IS STOPPED ON, in the session itself (routes/prompts.js). The notification
 // carries the same buttons, but it is swiped away by habit; this stays until the dialog is answered —
 // here, on the watch, in the notification or at the keyboard — and the `sessions` frame that follows
-// takes it down. The line is the tool call itself, as the notification shows it.
+// takes it down. It leads with what the session says the call is for (`desc`, the description Claude
+// writes on a Bash or Agent call) and holds the call itself under it, scrollable, so a long command can
+// be read whole before it is approved.
 function paintAsk() {
   const el = document.getElementById('repospane');
   const ask = el && el.querySelector('.sv-ask');
@@ -203,7 +205,12 @@ function paintAsk() {
   if (ask.dataset.id === p.id) return;
   ask.dataset.id = p.id;
   ask.classList.remove('sending');
-  ask.querySelector('.sv-ask-line').textContent = p.line;
+  const desc = ask.querySelector('.sv-ask-desc');
+  desc.textContent = p.desc || '';
+  desc.hidden = !p.desc;
+  const line = ask.querySelector('.sv-ask-line');
+  line.textContent = p.line;
+  line.scrollTop = 0;
 }
 
 // SESSION TABS. A session view is a strip of tabs: the conversation itself ('session', always there)
@@ -687,9 +694,9 @@ async function openSession(id) {
       '<div class="sv-tabs" hidden></div>' +
       '<div class="sv-pane" data-tab="session">' +
       '<div class="sv-body"></div>' +
-      '<div class="sv-ask" hidden><span class="sv-ask-line"></span>' +
-        '<button class="sv-ask-btn deny" type="button" data-decide="deny">Deny</button>' +
-        '<button class="sv-ask-btn allow" type="button" data-decide="allow">Approve</button></div>' +
+      '<div class="sv-ask" hidden><div class="sv-ask-what"><div class="sv-ask-desc" hidden></div><div class="sv-ask-line"></div></div>' +
+        '<div class="sv-ask-btns"><button class="sv-ask-btn deny" type="button" data-decide="deny">Deny</button>' +
+        '<button class="sv-ask-btn allow" type="button" data-decide="allow">Approve</button></div></div>' +
       '<div class="sv-input">' +
         '<button class="ai-mic sv-mic" type="button" aria-label="Tap to talk"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0"></path><line x1="12" y1="18" x2="12" y2="22"></line></svg></button>' +
         '<button class="ai-mic sv-clip" type="button" aria-label="Attach a picture"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><path d="M21 15l-5-5L5 21"></path></svg></button>' +

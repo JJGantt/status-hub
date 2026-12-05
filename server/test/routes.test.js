@@ -110,10 +110,20 @@ describe('permission prompts (/api/session-prompts)', () => {
   test('a waiting prompt is on its session until it is answered', async () => {
     const { json: { id } } = await open();
     const on = await json(h.PASSWORD_TOKEN, 'GET', '/api/sessions/s-prompt01');
-    assert.deepEqual(on.json.prompt, { id, line: 'Bash: rm -rf build' });
+    assert.deepEqual(on.json.prompt, { id, line: 'Bash: rm -rf build', desc: null });
     await json(h.PASSWORD_TOKEN, 'POST', `/api/session-prompts/${id}/decide`, { decision: 'allow' });
     const off = await json(h.PASSWORD_TOKEN, 'GET', '/api/sessions/s-prompt01');
     assert.notEqual(off.json.prompt && off.json.prompt.id, id);
+  });
+
+  test("a call's own description rides with it, so the surfaces can say what the call is for", async () => {
+    const { json: { id } } = await json(h.DEVICE_TOKEN, 'POST', '/api/session-prompts', { claude_session_id: 'c0ffee00-1111-2222-3333-444455556666',
+      tool_name: 'Bash', tool_input: { command: 'curl -s https://api.example.com/x | python3 -c "..."', description: '  Read the\n auth config ' } });
+    const on = await json(h.PASSWORD_TOKEN, 'GET', '/api/sessions/s-prompt01');
+    assert.equal(on.json.prompt.id, id);
+    assert.equal(on.json.prompt.desc, 'Read the auth config');
+    assert.match(on.json.prompt.line, /^Bash: curl -s/);
+    await json(h.PASSWORD_TOKEN, 'POST', `/api/session-prompts/${id}/decide`, { decision: 'allow' });
   });
 
   test('reading a prompt is for machines; anything else is refused', async () => {

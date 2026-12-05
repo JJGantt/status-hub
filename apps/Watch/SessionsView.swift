@@ -116,7 +116,7 @@ struct SessionsView: View {
                 if let ask = s.prompt {
                     // Stopped on a permission dialog: the call it wants, in the asking pink. The page
                     // has the buttons.
-                    Text(ask.line)
+                    Text(ask.desc ?? ask.line)
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundColor(SessionView.askInk)
                         .lineLimit(1)
@@ -435,10 +435,17 @@ struct SessionView: View {
     private func askCard(_ ask: SessionRow.Ask) -> some View {
         let busy = answering == ask.id
         return VStack(alignment: .leading, spacing: 4) {
+            // What it is for first, in the session's own words, then the call itself.
+            if let desc = ask.desc {
+                Text(desc)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Color(hex: "#ffe0ee"))
+                    .lineLimit(3)
+            }
             Text(ask.line)
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundColor(Color(hex: "#ffc2de"))
-                .lineLimit(2)
+                .lineLimit(ask.desc == nil ? 4 : 3)
             HStack(spacing: 6) {
                 Button { answer(ask, "deny") } label: {
                     Text("Deny").font(.system(size: 13, weight: .semibold))

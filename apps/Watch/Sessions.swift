@@ -37,7 +37,13 @@ struct SessionRow: Decodable, Identifiable, Equatable {
     /// The permission dialog it is stopped on (routes/prompts.js): the call it wants to make, and the id
     /// Approve / Deny answer. On the row until the dialog is answered anywhere.
     let prompt: Ask?
-    struct Ask: Decodable, Equatable { let id: String; let line: String }
+    struct Ask: Decodable, Equatable {
+        let id: String
+        /// The call itself: the tool and its command, path or URL.
+        let line: String
+        /// What the session says the call is for (the description on a Bash or Agent call), when it gave one.
+        let desc: String?
+    }
     /// A screen it handed over and is waiting on (routes/handoffs.js): its newest screenshot and what it
     /// needs. On the row until he presses Done or Cancel.
     let handoff: Handoff?

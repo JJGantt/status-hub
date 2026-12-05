@@ -1382,7 +1382,7 @@ body.phonehome #usagebars{top:env(safe-area-inset-top,0px)}
    (incident), blue (Codex), white (focus) and the machine bar's gray, green and violet already mean
    something on a session. The bar sits over the composer until the dialog is answered anywhere. */
 .sessions li.sess.asking .sess-say{color:#ff5fa8}
-.sv-ask{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:8px 12px;background:#2a0f1e;border-top:1px solid #ff5fa8}
+.sv-ask{flex:0 0 auto;display:flex;flex-direction:column;gap:8px;padding:8px 12px;background:#2a0f1e;border-top:1px solid #ff5fa8}
 .sv-ask[hidden]{display:none}
 /* Session tabs (cards/repos.js paintTabs): the conversation and any extra views, each pane kept mounted. */
 .sv-tabs{flex:0 0 auto;display:flex;gap:6px;padding:6px 12px;border-bottom:1px solid #222a33;overflow-x:auto}
@@ -1401,7 +1401,12 @@ body.phonehome #usagebars{top:env(safe-area-inset-top,0px)}
 .st-live .st-small{flex:0 0 auto;padding:4px 12px;font-size:16px}
 .st-live .st-where{text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#9aa5b3}
 .ho.ho-inline{position:relative;inset:auto;z-index:auto;flex:1 1 auto;min-height:0}
-.sv-ask-line{flex:1 1 auto;min-width:0;font-size:13px;color:#ffc2de;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Menlo,monospace}
+.sv-ask-what{display:flex;flex-direction:column;gap:4px;min-width:0}
+.sv-ask-desc{font-size:14px;font-weight:600;color:#ffe0ee}
+.sv-ask-desc[hidden]{display:none}
+/* The whole call, wrapped and scrollable: a long command is read before it is approved, not guessed at. */
+.sv-ask-line{max-height:7.5em;overflow:auto;-webkit-overflow-scrolling:touch;font-size:12px;line-height:1.25;color:#ffc2de;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
+.sv-ask-btns{display:flex;gap:8px;justify-content:flex-end}
 .sv-ask-btn{flex:0 0 auto;font:inherit;font-size:14px;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid #ff5fa8;background:transparent;color:#ff5fa8}
 .sv-ask-btn.allow{background:#ff5fa8;color:#1a0711}
 .sv-ask.sending .sv-ask-btn{opacity:.4;pointer-events:none}

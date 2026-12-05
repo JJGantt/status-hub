@@ -95,6 +95,34 @@ pi-browser's README.
 
 ## Not started
 
+### Phone and watch keep working while Supabase is down (Fly carries it)
+Agreed with Jared 2026-12-05 after the 4-hour database outage (health #1087): a Supabase outage
+takes down session starts, voice commands and replies from the phone and watch, because every path
+goes through a Supabase row. Fly is reachable from the hub without Supabase, so Fly carries all of it
+until Supabase is back. The Mac and the Pi cannot be reached without Supabase rows, so they take no
+work during an outage.
+
+1. **Start and follow-up:** when the hub's `desk_commands` write fails, it wakes fly-desk (`/wake`,
+   `lib/failover.js` already does) and posts the command straight to a new fly-desk endpoint, modelled
+   on its `POST /incident` (voice-pipeline `fly-desk/README.md` § Incident runs), which launches the
+   session without reading Supabase.
+2. **Voice commands:** the voice server (`jared-voice`) whose `voice_requests` insert fails posts the
+   request straight to `jared-voice-worker` over HTTPS instead of leaving it for a claim.
+3. **Replies:** fly-desk and the Fly voice worker post each reply to the hub directly; the hub pushes
+   it to the phone and watch over the connections they already hold (SSE), and to APNs.
+4. **Writes held for later:** anything a session or the worker would write (a set, a meal, a list
+   item) goes to an append-only file on the Fly volume, replayed into Supabase in order once it
+   answers, each replay reported. Reads come from the newest backup (`data-layer/backup.sh`, daily, on
+   the Mac and the Pi) only if a fresh copy is put on Fly; otherwise a read says the data is offline.
+5. **Session history:** the conversation held on Fly is written into `desk_sessions` / `desk_turns`
+   on recovery, so the session list has no gap.
+6. **Tests:** each fallback with Supabase stubbed to fail (the write fails, the direct path is taken,
+   the reply reaches a stub phone, the held writes replay in order once Supabase answers).
+
+The reverse case, Fly down with Supabase up, is not covered: the hub and the voice server are Fly
+apps, so the phone and watch have nothing to reach.
+
+
 ### Sleep: prove it on the phone, then use it (built 2026-10-30, builds 139/140)
 `docs/SLEEP.md`. Nothing has run on the device yet. After installing: allow Sleep on the Health sheet,
 then check `sleep_samples` fills (the first run backfills the whole history in 500-sample pages) and

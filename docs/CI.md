@@ -3,7 +3,7 @@
 **Switched off for now:** `routes/ci.js` passes no `startSessions`, so a failure is recorded in `ci_runs`
 (`routed = held:sessions off`), logged, and starts no session at all. The failure still reaches the ops
 responder through GitHub's run-failed email: gmail-watcher's triage skips that mail only for a run whose
-`routed` names a session, so a held one is triaged and opens an incident. Passing `startSessions: true`
+`routed` names a session, so a held one is reported as is and opens an incident. Passing `startSessions: true`
 turns on what the rest of this page describes.
 
 GitHub Actions runs each repo's tests on every push to `main`, except in the repos the hub runs debounced

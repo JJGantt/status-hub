@@ -48,7 +48,7 @@ function query(rows, path) {
 }
 
 function fixture({ pushes = [], sessions = [], fix = { ok: true, id: 'new-1' },
-                   github, runs: seedRuns = [], dispatches = [], history = null, dispatchError = null, debounced, failedLog } = {}) {
+                   github, runs: seedRuns = [], dispatches = [], history = null, dispatchError = null, debounced, failedLog, startSessions = true } = {}) {
   const runs = new Map(seedRuns.map((r) => [r.run_id, r]));
   const calls = { fixes: [], reports: [], dispatches: [], compares: [] };
   let clock = T0;
@@ -88,6 +88,7 @@ function fixture({ pushes = [], sessions = [], fix = { ok: true, id: 'new-1' },
     lookup: github ? async (repo, id) => { calls.lookups = (calls.lookups || 0) + 1; return github(repo, id); } : undefined,
     compare,
     failedLog,
+    startSessions,
     dispatch: async (repo, workflow, ref) => { calls.dispatches.push({ repo, workflow, ref, at: clock }); if (dispatchError) throw new Error(dispatchError); },
     setTimer: (fn, ms) => { const t = { fn, at: clock + ms }; timers.push(t); return t; },
     clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -129,6 +130,14 @@ describe('a failed run on a push to the default branch', () => {
     assert.match(prompt, /gh run view 41740664091 -R JJGantt\/data-layer --log-failed/);
     assert.match(prompt, /git show aaaaaaa/);
     assert.equal(f.runs.get(41740664091).routed, 'new:new-1');
+  });
+
+  test('with sessions off (the default) a failure is recorded, logged and starts nothing', async (t) => {
+    const logs = t.mock.method(console, 'log', () => {});
+    const f = fixture({ startSessions: false });
+    assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'held:sessions off');
+    assert.equal(f.calls.fixes.length + f.calls.reports.length, 0);
+    assert.match(String(logs.mock.calls[0].arguments[0]), /recorded only/);
   });
 
   test('timed_out and startup_failure count as failures', async () => {

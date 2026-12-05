@@ -102,11 +102,13 @@ function rangePrompts({ repo, sha, base, workflow, runId, url }, parties, failin
  *   failedLog(repo, runId)       -> the failed jobs' log text; throws on failure
  *   setTimer(fn, ms) / clearTimer(handle)
  *   debounced                    the DEBOUNCED map, replaceable in tests
+ *   startSessions                false: a failure is recorded and starts no session (the default, until
+ *                                the routing is settled); true: one new session per failing streak
  */
 function createCi(deps) {
   // lookup(repo, runId): the run as GitHub has it now ({ status, conclusion, ...workflow_run fields,
   // default_branch }), or null. It recovers a completion whose webhook never arrived.
-  const { db, startFix, report, lookup, now = Date.now, dispatch, compare, failedLog,
+  const { db, startFix, startSessions = false, report, lookup, now = Date.now, dispatch, compare, failedLog,
           setTimer = setTimeout, clearTimer = clearTimeout, debounced = DEBOUNCED } = deps;
   const iso = (ms) => new Date(ms).toISOString();
   const enc = encodeURIComponent;
@@ -139,6 +141,10 @@ function createCi(deps) {
     if (await streakHasFix(run, since)) {
       console.log(`[ci] run ${run.runId} on ${repo} failed again before a pass; the session already started for this streak has it`);
       return 'already:new';
+    }
+    if (!startSessions) {
+      console.log(`[ci] run ${run.runId} on ${repo} failed; recorded only, since CI failures start no session`);
+      return 'held:sessions off';
     }
     const name = repo.split('/')[1];
     const s = await startFix(name, prompt, `Fix CI: ${name} ${sha.slice(0, 7)}`);

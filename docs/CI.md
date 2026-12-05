@@ -1,5 +1,9 @@
 # A failed CI run starts one new session
 
+**Switched off for now:** `routes/ci.js` passes no `startSessions`, so a failure is recorded in `ci_runs`
+(`routed = held:sessions off`), logged, and starts no session at all. Passing `startSessions: true` turns
+on what the rest of this page describes.
+
 GitHub Actions runs each repo's tests on every push to `main`, except in the repos the hub runs debounced
 (§ Debounced runs), where it starts one run once pushes pause. A failed run starts one new session in the
 repo to fix it. **It never wakes a running or parked session, not even the one that pushed**: those hold

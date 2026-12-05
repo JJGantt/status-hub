@@ -961,8 +961,21 @@ function mount() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !cur) load();
   });
-  // The sessions pane swiped back into view re-reads the list, since nothing pushes list changes to it
-  // while no session is open.
+  // A pushed list (cards/sessions.js passes on its stream's `sessions` frames) repaints the list in
+  // view, so a session started while the pane is open appears the moment the hub has it. The frame
+  // carries only the recent parked sessions, so a list scrolled out to all of them keeps the older ones
+  // it already holds after the frame's own.
+  window.addEventListener('hub:sessions', (e) => {
+    if (cur) return;
+    let d = e.detail;
+    if (allParked && last && last.sessions) {
+      const inFrame = new Set([...(d.resident || []), ...(d.evicted || [])].map((r) => r.id));
+      d = { ...d, evicted: [...(d.evicted || []), ...(last.sessions.evicted || []).filter((r) => !inFrame.has(r.id))] };
+    }
+    keep(d);
+    last = { sessions: d };
+    paintList();
+  });
   const pane = document.getElementById('repospane');
   // The hub lists the most recent parked sessions (routes/sessions.js PARKED); scrolling the list to its
   // end asks for the rest, once, and the list stays whole from then on.

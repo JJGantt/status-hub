@@ -230,7 +230,14 @@ export function mountSessions({ list = null, head = null, reply = null, max = 3,
   liveStream('/api/session-stream', {
     // THE MECHANISM: the whole list, queue and focus, pushed when any of them changes — a session
     // starting or dying, the focus moving, the numbering changing, a turn's reply landing.
-    sessions: (e) => { try { render(JSON.parse(e.data)); } catch (_) {} },
+    // Passed on as `hub:sessions` for cards/repos.js, whose list would otherwise need a second
+    // EventSource on the same endpoint to hear a session start.
+    sessions: (e) => {
+      let d;
+      try { d = JSON.parse(e.data); } catch (_) { return; }
+      render(d);
+      window.dispatchEvent(new CustomEvent('hub:sessions', { detail: d }));
+    },
     // The TV Guide's shelves changed (routes/tv.js): passed on to cards/guide.js, which has no stream.
     guide: () => window.dispatchEvent(new Event('hub:guide')),
     // The HomePod queue or the song playing changed (routes/music.js): passed on to cards/music.js.

@@ -60,4 +60,22 @@ function leadSeconds(summaries) {
   return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2;
 }
 
-module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, DEFAULT_LEAD_S, message, judgeArrival, summarize, leadSeconds };
+// An approach this soon after he left the apartment is him walking OUT past the lobby doors to the car,
+// not up to them, so it starts no race (docs/DOOR.md § Lobby approach).
+const LEFT_HOME_MS = 10 * 60e3;
+
+/**
+ * Whether an approach at `at` comes right after he left home: the front door opened (`opens`, door_events
+ * 'opened') or one of his devices went unheard over Bluetooth (`leaves`, presence_events 'leave') within
+ * LEFT_HOME_MS before it. Times are ms. Answers { leaving, why }.
+ */
+function leavingHome(at, { opens = [], leaves = [] }) {
+  const recent = (xs) => xs.filter((t) => t <= at && at - t <= LEFT_HOME_MS);
+  const o = recent(opens), l = recent(leaves);
+  if (!o.length && !l.length) return { leaving: false, why: null };
+  const latest = Math.max(...o, ...l);
+  const what = o.includes(latest) ? 'the front door opened' : 'his phone or watch left over Bluetooth';
+  return { leaving: true, why: `not raced: ${what} ${Math.round((at - latest) / 1000)} s before, so he was leaving` };
+}
+
+module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, leavingHome };

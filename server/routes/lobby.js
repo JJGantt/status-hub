@@ -8,7 +8,7 @@
 // race shows which path won and how long each took.
 const express = require('express');
 const ops = require('../lib/report');
-const { DOORS, message, judgeArrival, summarize, leadSeconds } = require('../lib/lobby');
+const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, leavingHome } = require('../lib/lobby');
 const gmail = require('../lib/gmail');
 
 // A race nobody's phone reported within this long, with at least one path sent, is a failure: the
@@ -156,6 +156,22 @@ module.exports = function (ctx) {
     const v = await setting('door_unlock_modes');
     return !!(v && JSON.parse(v).lobby === true);
   }
+  // Whether he had just left home when an approach fired (lib/lobby.js leavingHome). A failed read
+  // is reported and the approach goes ahead, as it did before this check.
+  async function leftHome(at) {
+    try {
+      const since = new Date((Number.isFinite(at) ? at : Date.now()) - LEFT_HOME_MS).toISOString();
+      const [opens, leaves] = await Promise.all([
+        sb(`door_events?select=at&event=eq.opened&at=gte.${since}`),
+        sb(`presence_events?select=at&event=eq.leave&at=gte.${since}`),
+      ]);
+      const ms = (rows) => rows.map((r) => Date.parse(r.at));
+      return leavingHome(Number.isFinite(at) ? at : Date.now(), { opens: ms(opens), leaves: ms(leaves) });
+    } catch (e) {
+      console.error('[lobby] reading whether he just left home failed:', e);
+      return { leaving: false, why: null };
+    }
+  }
   async function recentSummaries() {
     const races = await sb('lobby_races?select=id,created_at,reason,door&order=created_at.desc&limit=10');
     const ids = races.map((r) => r.id);
@@ -204,6 +220,10 @@ module.exports = function (ctx) {
       accuracy_m: num('accuracy_m'), lat: num('lat'), lng: num('lng') };
     try {
       row.live = await lobbyLive();
+      if (row.live) {
+        const left = await leftHome(Date.parse(row.at));
+        if (left.leaving) { row.live = false; row.error = left.why; }
+      }
       if (row.live) {
         try { row.race_id = (await startRace('approach', b.door)).id; }
         catch (e) { row.error = String(e.message || e).slice(0, 300); console.error('[lobby] approach race failed:', e); report(`Lobby approach race for ${b.door} failed: ${e.message || e}`); }

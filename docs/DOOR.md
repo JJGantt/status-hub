@@ -194,6 +194,11 @@ geofence; tested in `apps/tests/main.swift`).
 - **Live or dry run**: each fire is `POST /api/lobby/approaches`, a `lobby_approaches` row (data-layer
   00238). With `door_unlock_modes.lobby` on (the Lobby switch in the elevator pane) the hub starts a race
   for that door (`reason` `approach`); off, it only records it. `GET /api/lobby/approaches` reads them.
+- **Not when leaving** (`lib/lobby.js` `leavingHome`): walking out to the car passes the lobby doors
+  at walking pace and fires them too. So an approach within 10 minutes of the front door opening
+  (`door_events` `opened`) or of his phone or watch leaving over Bluetooth (`presence_events` `leave`)
+  starts no race; its row is kept with `live` false and `error` saying why. A failed read of either is
+  reported and the race goes ahead.
   Compare each row's `at + eta_s` with when he actually reached the door in the near-home trace.
 
 ## PIN by text or email

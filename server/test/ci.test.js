@@ -5,7 +5,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
-const { createCi, verifySignature, MISSING_AFTER_MS, QUIET_MS, CAP_MS } = require('../lib/ci');
+const { createCi, verifySignature, failingTests, MISSING_AFTER_MS, QUIET_MS, CAP_MS } = require('../lib/ci');
 
 const SHA = 'a'.repeat(40);
 const T0 = Date.parse('2026-11-03T20:00:00Z');
@@ -47,10 +47,10 @@ function query(rows, path) {
   return limit == null ? out : out.slice(0, limit);
 }
 
-function fixture({ pushes = [], sessions = [], followUp = { status: 200, body: { id: 'cmd' } }, fix = { ok: true, id: 'new-1' },
-                   github, runs: seedRuns = [], dispatches = [], history = null, dispatchError = null, debounced } = {}) {
+function fixture({ pushes = [], sessions = [], fix = { ok: true, id: 'new-1' },
+                   github, runs: seedRuns = [], dispatches = [], history = null, dispatchError = null, debounced, failedLog } = {}) {
   const runs = new Map(seedRuns.map((r) => [r.run_id, r]));
-  const calls = { followUps: [], fixes: [], reports: [], dispatches: [], compares: [] };
+  const calls = { fixes: [], reports: [], dispatches: [], compares: [] };
   let clock = T0;
   const timers = [];
   const db = {
@@ -82,12 +82,12 @@ function fixture({ pushes = [], sessions = [], followUp = { status: 200, body: {
   });
   const ci = createCi({
     db,
-    followUp: async (row, text) => { calls.followUps.push({ row, text }); return followUp; },
     startFix: async (name, prompt, label) => { calls.fixes.push({ name, prompt, label }); return fix; },
     report: (msg) => calls.reports.push(msg),
     now: () => clock,
     lookup: github ? async (repo, id) => { calls.lookups = (calls.lookups || 0) + 1; return github(repo, id); } : undefined,
     compare,
+    failedLog,
     dispatch: async (repo, workflow, ref) => { calls.dispatches.push({ repo, workflow, ref, at: clock }); if (dispatchError) throw new Error(dispatchError); },
     setTimer: (fn, ms) => { const t = { fn, at: clock + ms }; timers.push(t); return t; },
     clearTimer: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -117,23 +117,18 @@ const run = (action, over = {}) => ({
 const completed = (conclusion, over) => run('completed', { conclusion, ...over });
 
 describe('a failed run on a push to the default branch', () => {
-  test('goes to the session that pushed it, as a follow-up naming the run', async () => {
+  test('starts one new session in the repo and wakes no running session, not even the one that pushed', async () => {
     const f = fixture({ pushes: [{ repo: 'JJGantt/data-layer', sha: SHA, claude_session_id: 'conv-1' }],
                         sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }] });
     const r = await f.ci.onWorkflowRun(completed('failure'));
-    assert.equal(r.body.routed, 'session:conv-1');
-    assert.equal(f.calls.followUps.length, 1);
-    assert.equal(f.calls.followUps[0].row.id, 'mac-1');
-    assert.match(f.calls.followUps[0].text, /gh run view 41740664091 -R JJGantt\/data-layer --log-failed/);
-    assert.match(f.calls.followUps[0].text, /aaaaaaa/);
-    assert.equal(f.calls.fixes.length, 0);
-    assert.equal(f.runs.get(41740664091).routed, 'session:conv-1');
-  });
-
-  test('reaches a parked session too, since a follow-up resumes it', async () => {
-    const f = fixture({ pushes: [{ repo: 'JJGantt/data-layer', sha: SHA, claude_session_id: 'conv-1' }],
-                        sessions: [{ id: 'pi-1', claude_session_id: 'conv-1', status: 'evicted' }] });
-    assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'session:conv-1');
+    assert.equal(r.body.routed, 'new:new-1');
+    assert.equal(f.calls.fixes.length, 1);
+    const { name, prompt, label } = f.calls.fixes[0];
+    assert.equal(name, 'data-layer');
+    assert.equal(label, 'Fix CI: data-layer aaaaaaa');
+    assert.match(prompt, /gh run view 41740664091 -R JJGantt\/data-layer --log-failed/);
+    assert.match(prompt, /git show aaaaaaa/);
+    assert.equal(f.runs.get(41740664091).routed, 'new:new-1');
   });
 
   test('timed_out and startup_failure count as failures', async () => {
@@ -141,37 +136,6 @@ describe('a failed run on a push to the default branch', () => {
       const f = fixture();
       assert.equal((await f.ci.onWorkflowRun(completed(c))).body.routed, 'new:new-1');
     }
-  });
-
-  test('with no session recorded, a new session is started in the repo', async () => {
-    const f = fixture();
-    const r = await f.ci.onWorkflowRun(completed('failure'));
-    assert.equal(r.body.routed, 'new:new-1');
-    assert.equal(f.calls.fixes[0].name, 'data-layer');
-    assert.match(f.calls.fixes[0].prompt, /not running/);
-    assert.match(f.calls.fixes[0].prompt, /git show aaaaaaa/);
-  });
-
-  test('a session that has ended gets a new session instead', async () => {
-    const f = fixture({ pushes: [{ repo: 'JJGantt/data-layer', sha: SHA, claude_session_id: 'conv-1' }],
-                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'ended' }] });
-    assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'new:new-1');
-    assert.equal(f.calls.followUps.length, 0);
-  });
-
-  test('a follow-up that could not be delivered and was not saved falls back to a new session', async () => {
-    const f = fixture({ pushes: [{ repo: 'JJGantt/data-layer', sha: SHA, claude_session_id: 'conv-1' }],
-                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }],
-                        followUp: { status: 409, body: { error: 'that session is still opening' } } });
-    assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'new:new-1');
-  });
-
-  test('a follow-up saved for an asleep machine is left to arrive, not duplicated', async () => {
-    const f = fixture({ pushes: [{ repo: 'JJGantt/data-layer', sha: SHA, claude_session_id: 'conv-1' }],
-                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }],
-                        followUp: { status: 409, body: { error: 'the Mac is not responding', saved: 'dl-1' } } });
-    assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'saved:conv-1');
-    assert.equal(f.calls.fixes.length, 0);
   });
 
   test('when no session can be started at all, it is reported to the responder', async () => {
@@ -189,7 +153,7 @@ describe('runs that need nobody', () => {
       const f = fixture();
       const r = await f.ci.onWorkflowRun(completed(c));
       assert.equal(r.body.routed, null);
-      assert.equal(f.calls.followUps.length + f.calls.fixes.length + f.calls.reports.length, 0);
+      assert.equal(f.calls.fixes.length + f.calls.reports.length, 0);
       assert.equal(f.runs.get(41740664091).conclusion, c);
     }
   });
@@ -453,67 +417,84 @@ describe('the debounce timers after a restart', () => {
   });
 });
 
-describe('a failed debounced run goes to every session that pushed since the last pass', () => {
+describe('the failing test files are read from the run log', () => {
+  test('unittest FAIL and ERROR lines, an import that fails in a test file, and TAP not ok lines', () => {
+    const log = [
+      'tests\tRun bin/test all\t2026-12-05T07:03:24Z FAIL: test_swiping (test_emulator_memory.SlideshowRow.test_swiping)',
+      'ERROR: test_x (test_cloud.Sync.test_x)',
+      '  File "/home/runner/work/non-local-frame/non-local-frame/tests/run.py", line 40, in <module>',
+      '  File "/home/runner/work/non-local-frame/non-local-frame/tests/test_tag_describe.py", line 9, in <module>',
+      '  File "/home/runner/work/non-local-frame/non-local-frame/faces/tag.py", line 30, in <module>',
+      'not ok 3 - tests/web/app.test.mjs',
+      'FAILED (failures=2, expected failures=2)',
+    ].join('\n');
+    assert.deepEqual(failingTests(log), ['tests/test_cloud.py', 'tests/test_emulator_memory.py', 'tests/test_tag_describe.py', 'tests/web/app.test.mjs']);
+  });
+
+  test('a log with no failing test in it names none', () => {
+    assert.deepEqual(failingTests('##[error]Process completed with exit code 1.'), []);
+    assert.deepEqual(failingTests(null), []);
+  });
+});
+
+describe('a failed debounced run goes to one new session, never to the sessions that pushed', () => {
   // The default branch since the last pass at 0: conv-1 pushed 1, conv-2 pushed 2 and 3 in one push, conv-1 pushed 4.
   const history = [{ sha: sha('0'), files: [] },
                    { sha: sha('1'), message: 'Gallery: thumbnails\n\nbody', files: ['frame/gallery.qml'] },
-                   { sha: sha('2'), message: 'Watcher retries', files: ['frame/watch.py'] },
+                   { sha: sha('2'), message: 'Watcher retries', files: ['frame/watch.py', 'tests/test_watch.py'] },
                    { sha: sha('3'), message: 'Watcher docs', files: ['docs/software.md'] },
                    { sha: sha('4'), message: 'Gallery: close', files: ['frame/gallery.qml', 'tests/test_gallery.py'] }];
   const pushes = () => [{ repo: NLF, sha: sha('1'), claude_session_id: 'conv-1' }, { repo: NLF, sha: sha('3'), claude_session_id: 'conv-2' },
                         { repo: NLF, sha: sha('4'), claude_session_id: 'conv-1' }];
+  const both = () => [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident', label: 'Gallery work' },
+                      { id: 'pi-2', claude_session_id: 'conv-2', status: 'evicted' }];
+  const logFailing = (...mods) => async () => mods.map((m) => `FAIL: test_a (${m}.Case.test_a)`).join('\n');
   const failedRun = (over = {}) => ({ action: 'completed', repository: { full_name: NLF, default_branch: 'main' },
     workflow_run: { id: 77, run_attempt: 1, name: 'tests', head_sha: sha('4'), head_branch: 'main', event: 'workflow_dispatch',
                     html_url: 'https://github.com/JJGantt/non-local-frame/actions/runs/77', conclusion: 'failure', ...over } });
 
-  test('each conversation gets one follow-up with the log command, its own pushes, and what the others pushed', async () => {
-    const f = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(),
-                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident', label: 'Gallery work' },
-                                   { id: 'pi-2', claude_session_id: 'conv-2', status: 'evicted' }] });
-    const r = await f.ci.onWorkflowRun(failedRun());
-    assert.equal(r.body.routed, 'session:conv-1 session:conv-2');
-    assert.equal(f.calls.followUps.length, 2);
-    const [one, two] = f.calls.followUps;
-    assert.equal(one.row.id, 'mac-1');
-    assert.equal(two.row.id, 'pi-2');
-    for (const { text } of [one, two]) {
-      assert.match(text, /^\[CI\]/);
-      assert.match(text, /gh run view 77 -R JJGantt\/non-local-frame --log-failed/);
-      assert.match(text, /0000000\.\.4444444/);
-      assert.match(text, /Fix it only if the failing tests cover your own change; otherwise leave it to the session whose change they cover/);
-    }
-    assert.match(one.text, /Your pushes: 1111111 Gallery: thumbnails; 4444444 Gallery: close \(files frame\/gallery\.qml, tests\/test_gallery\.py\)/);
-    assert.match(one.text, /The same message went to: conversation conv-2, who pushed 2222222 Watcher retries; 3333333 Watcher docs \(files frame\/watch\.py, docs\/software\.md\)/);
-    assert.doesNotMatch(one.text, /thumbnails\n/);
-    assert.match(two.text, /Your pushes: 2222222 Watcher retries; 3333333 Watcher docs/);
-    assert.match(two.text, /the session "Gallery work" \(conv-1\), who pushed 1111111/);
-    assert.equal(f.calls.fixes.length, 0);
-  });
-
-  test('pushes from an ended session or made by hand go to one new session, and the others are told so', async () => {
-    const f = fixture({ runs: [passed(sha('0'))], history,
-                        pushes: [{ repo: NLF, sha: sha('1'), claude_session_id: 'conv-1' }, { repo: NLF, sha: sha('3'), claude_session_id: 'conv-2' }],
-                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' },
-                                   { id: 'pi-2', claude_session_id: 'conv-2', status: 'ended' }] });
-    const r = await f.ci.onWorkflowRun(failedRun());
-    assert.equal(r.body.routed, 'session:conv-1 new:new-1');
-    assert.equal(f.calls.followUps.length, 1);
-    assert.match(f.calls.followUps[0].text, /conversation conv-2 \(not running; given to a new session\)/);
-    assert.match(f.calls.followUps[0].text, /pushes made by hand or never recorded, who pushed 4444444/);
-    const { prompt, label } = f.calls.fixes[0];
-    assert.equal(label, 'Fix CI: non-local-frame 4444444');
-    assert.match(prompt, /are yours now: conversation conv-2 \(not running; given to a new session\): 2222222 .*pushes made by hand or never recorded: 4444444/);
-    assert.match(prompt, /The same message went to: conversation conv-1, who pushed 1111111/);
-    assert.match(prompt, /Fix it only if the failing tests cover one of those changes/);
-  });
-
-  test('a follow-up refused outright moves that session\'s pushes to the new session', async () => {
-    const f = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(),
-                        sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }, { id: 'pi-2', claude_session_id: 'conv-2', status: 'resident' }],
-                        followUp: { status: 409, body: { error: 'still opening' } } });
+  test('one new session gets the range with the push that changed a failing test named; no running session is woken', async () => {
+    const f = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(), sessions: both(), failedLog: logFailing('test_gallery') });
     const r = await f.ci.onWorkflowRun(failedRun());
     assert.equal(r.body.routed, 'new:new-1');
-    assert.match(f.calls.fixes[0].prompt, /conv-1.*conv-2/s);
+    const { prompt, label } = f.calls.fixes[0];
+    assert.equal(label, 'Fix CI: non-local-frame 4444444');
+    assert.match(prompt, /^\[CI\]/);
+    assert.match(prompt, /gh run view 77 -R JJGantt\/non-local-frame --log-failed/);
+    assert.match(prompt, /0000000\.\.4444444/);
+    assert.match(prompt, /The failing tests are in tests\/test_gallery\.py\. The push that changed them: 1111111 Gallery: thumbnails; 4444444 Gallery: close/);
+    assert.match(prompt, /conversation conv-1: 1111111 .*conversation conv-2: 2222222/);
+    assert.match(prompt, /No session that pushed was told/);
+    assert.doesNotMatch(prompt, /thumbnails\n/);
+  });
+
+  test('a failing test no push changed, or a log that cannot be read (logged as an error), still goes to one new session', async (t) => {
+    const f = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(), sessions: both(), failedLog: logFailing('test_other') });
+    assert.equal((await f.ci.onWorkflowRun(failedRun())).body.routed, 'new:new-1');
+    assert.match(f.calls.fixes[0].prompt, /tests\/test_other\.py\. No push in the range changed one/);
+    const errors = t.mock.method(console, 'error', () => {});
+    const g = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(), sessions: both(),
+                        failedLog: async () => { throw new Error('GitHub logs -> 410'); } });
+    assert.equal((await g.ci.onWorkflowRun(failedRun())).body.routed, 'new:new-1');
+    assert.match(g.calls.fixes[0].prompt, /The log names no failing test file/);
+    assert.match(String(errors.mock.calls[0].arguments[0]), /reading the log of run 77 .* failed/);
+  });
+
+  test('a run that fails again before a pass starts no second session', async (t) => {
+    const logs = t.mock.method(console, 'log', () => {});
+    const earlier = (routed, at = T0 - 10 * MIN) => ({ run_id: 70, attempt: 1, repo: NLF, workflow: 'tests', sha: sha('3'), branch: 'main',
+      event: 'workflow_dispatch', conclusion: 'failure', requested_at: new Date(at - 10 * MIN).toISOString(), completed_at: new Date(at).toISOString(), routed });
+    for (const routed of ['new:cmd-9', 'already:new', 'session:conv-1 new:cmd-9']) {
+      const f = fixture({ runs: [passed(sha('0')), earlier(routed)], history, pushes: pushes(), failedLog: logFailing('test_gallery') });
+      assert.equal((await f.ci.onWorkflowRun(failedRun())).body.routed, 'already:new');
+      assert.equal(f.calls.fixes.length, 0);
+    }
+    assert.match(String(logs.mock.calls[0].arguments[0]), /failed again before a pass/);
+    // A failure before the last pass belongs to another streak, and one routed only to sessions started none.
+    for (const run of [earlier('new:cmd-9', T0 - 60 * MIN), earlier('session:conv-1')]) {
+      const f = fixture({ runs: [run, passed(sha('0'))], history, pushes: pushes(), failedLog: logFailing('test_gallery') });
+      assert.equal((await f.ci.onWorkflowRun(failedRun())).body.routed, 'new:new-1');
+    }
   });
 
   test('when nothing at all can take the unreached pushes, it is reported', async () => {
@@ -523,21 +504,20 @@ describe('a failed debounced run goes to every session that pushed since the las
     assert.match(f.calls.reports[0], /could not be sent to any session/);
   });
 
-  test('with no passing run on record, or a comparison that fails, the head commit\'s push gets it as before', async (t) => {
+  test('with no passing run on record, or a comparison that fails, the head commit alone is described to the new session', async (t) => {
     t.mock.method(console, 'error', () => {});
     for (const over of [{ runs: [] }, { runs: [passed(sha('9'))] }]) {
-      const f = fixture({ history, pushes: pushes(), sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }], ...over });
-      assert.equal((await f.ci.onWorkflowRun(failedRun())).body.routed, 'session:conv-1');
-      assert.equal(f.calls.followUps.length, 1);
-      assert.match(f.calls.followUps[0].text, /for your push of 4444444/);
+      const f = fixture({ history, pushes: pushes(), sessions: both(), ...over });
+      assert.equal((await f.ci.onWorkflowRun(failedRun())).body.routed, 'new:new-1');
+      assert.match(f.calls.fixes[0].prompt, /for 4444444/);
     }
   });
 
-  test('a repo that is not debounced keeps per-commit routing: its dispatch runs are skipped, its push runs routed alone', async () => {
+  test('a repo that is not debounced: its dispatch runs are skipped, its push runs go to a new session without a comparison', async () => {
     const f = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(), debounced: {} });
     assert.match((await f.ci.onWorkflowRun(failedRun())).body.routed, /^skipped:/);
-    const g = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(), sessions: [{ id: 'mac-1', claude_session_id: 'conv-1', status: 'resident' }] });
-    assert.equal((await g.ci.onWorkflowRun(failedRun({ event: 'push' }))).body.routed, 'session:conv-1');
+    const g = fixture({ runs: [passed(sha('0'))], history, pushes: pushes(), sessions: both() });
+    assert.equal((await g.ci.onWorkflowRun(failedRun({ event: 'push' }))).body.routed, 'new:new-1');
     assert.equal(g.calls.compares.length, 0);
   });
 });

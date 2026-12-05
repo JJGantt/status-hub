@@ -1,17 +1,18 @@
-# CI results go back to the session that pushed
+# A failed CI run starts one new session
 
 GitHub Actions runs each repo's tests on every push to `main`, except in the repos the hub runs debounced
-(§ Debounced runs), where it starts one run once pushes pause. This sends a failed run to the Claude
-session whose push it was, so the session that broke something fixes it while it still has the
-context, and nobody depends on GitHub's email.
+(§ Debounced runs), where it starts one run once pushes pause. A failed run starts one new session in the
+repo to fix it. **It never wakes a running or parked session, not even the one that pushed**: those hold
+long contexts, and a turn in one costs far more than a new session that reads the commits and the repo's
+docs. Sending the failure to the sessions that pushed, each told to ignore it unless it was theirs, woke
+five sessions for one failure, each spending a turn to say it was not its own.
 
 ```
 git push ──pre-push hook──▶ POST /api/ci/pushes ──▶ ci_pushes (repo, sha → conversation)
 GitHub Actions run ──workflow_run webhook──▶ POST /api/ci/github ──▶ ci_runs
                                                    │ failed, push to the default branch
                                                    ▼
-                       follow-up to that conversation (followUpSession, routes/sessions.js)
-                       else a new session in the repo ("Fix CI: <repo> <sha>")
+                       one new session in the repo ("Fix CI: <repo> <sha>"), once per failing streak
                        else reported to the ops responder
 ```
 
@@ -21,7 +22,8 @@ GitHub Actions run ──workflow_run webhook──▶ POST /api/ci/github ─�
   `claude-config/shared/bin/ci-record-push`. It runs in the background and never blocks a push, and
   retries for about 3.5 minutes so a push made during a hub deploy (proxy 503) still lands; the hub
   upserts on (repo, sha), so a repeat is harmless. A push by hand records no conversation, and its
-  failures go to a new session.
+  failures go to a new session. The record names the pushing conversation in the new session's prompt
+  (debounced repos) and drives the debounce timers; it never routes a failure to that conversation.
 - **The webhook.** `POST /api/ci/github` is on `pub`: GitHub carries no hub credential, so the HMAC
   over the raw body with `GITHUB_WEBHOOK_SECRET` (a Fly secret; the Mac's copy is
   `~/.config/ci/github-webhook-secret`) is the auth. Only `workflow_run` is acted on.
@@ -30,11 +32,11 @@ GitHub Actions run ──workflow_run webhook──▶ POST /api/ci/github ─�
     are someone's choice and send nothing.
   - Only a push to the repo's default branch is routed, or, in a debounced repo, a `workflow_dispatch`
     run on it (§ Debounced runs). A pull request or another branch is recorded with `routed = skipped:…`.
-  - The conversation's newest resident or parked row gets the follow-up, so a parked session is
-    resumed with it; a session whose machine is down moves to one that is up with it (the hub's
-    `followUpSession`). A follow-up saved because no machine could take it counts as delivered. An
-    ended session, no record, or a follow-up refused outright starts a new session on the Pi, else the
-    Mac, else Fly; only when none takes it is it dead-lettered and reported.
+  - The new session starts on the Pi, else the Mac, else Fly; only when none takes it is it dead-lettered
+    and reported.
+  - **Once per failing streak.** Until a run passes, each new run on the branch fails the same way. When a
+    failed run since the last pass already started a session (`new:` or `already:new` in its `routed`),
+    the run starts none, records `already:new` and logs that it held back.
   - A run is started by `requested` (a new run) or `in_progress` (a re-run, which keeps the run id with a
     higher attempt and sends no `requested`). Deliveries can arrive out of order, so a start for an
     attempt already recorded changes nothing.
@@ -48,14 +50,14 @@ GitHub Actions run ──workflow_run webhook──▶ POST /api/ci/github ─�
     completed. Without `GH_TOKEN` only the report happens, and the hub logs an error at start.
 - **Not the incident agent.** It cannot edit or push (health/responder README § permissions), and a
   red test needs both. The responder hears only when no session could be given the failure.
-- **What the session is told** is `prompts()` in `lib/ci.js`: read the failed log, re-run it if GitHub
-  itself failed (no runner acquired), otherwise fix the code or the tests, and add cases for rule logic
-  its own push introduced. A GitHub-side failure (a macOS runner never acquired) arrives as a failure
+- **What the session is told** is `prompts()` (one commit) or `rangePrompts()` (a debounced range) in
+  `lib/ci.js`: read the failed log, re-run it if GitHub itself failed (no runner acquired), otherwise find
+  the change that broke it and fix the code or the tests. A GitHub-side failure (a macOS runner never acquired) arrives as a failure
   like any other; the session re-runs it.
 
-`ci_runs.routed` is the record of what happened to each failure: `session:<conversation>`,
-`saved:<conversation>`, `new:<command id>`, `skipped:…` or `unrouted:…`; a debounced run's failure lists
-one of those per recipient, space-separated.
+`ci_runs.routed` is the record of what happened to each failure: `new:<command id>`, `already:new`,
+`skipped:…` or `unrouted:…`. Rows from before every failure went to a new session also hold
+`session:<conversation>` and `saved:<conversation>`, space-separated per recipient.
 
 ## Debounced runs
 
@@ -83,15 +85,14 @@ push replaces. A repo listed in `DEBOUNCED` (`lib/ci.js`; today `JJGantt/non-loc
   `failed:<error>`. A failed dispatch is logged as an error (it reaches the responder) and covers
   nothing. On start the hub re-arms each repo from the pushes newer than both its last decision that is
   not a failure and the last run GitHub started on the branch, due when they would have been.
-- **A failure goes to everyone in the range.** A dispatched run covers every push since the last run
-  that passed. The hub asks GitHub for the commits between that run's sha and the failed one (compare
-  `base...head`) and gives each commit to the first recorded push tip at or after it: the branch's
-  history decides, not push times, so a record that arrived late still owns its commits. Each
-  conversation gets one follow-up (`rangePrompts`): the `gh run view … --log-failed` command, its own
-  commits and files, every other recipient with theirs, and to fix it only if the failing tests cover
-  its own change. Pushes whose session has ended or refused the follow-up, and commits no record
-  covers, go to one new session told they are its own. With no passing run on record, or when the
-  comparison fails, the head commit's push gets it the per-commit way.
+- **The new session is given the range.** A dispatched run covers every push since the last run that
+  passed. The hub asks GitHub for the commits between that run's sha and the failed one (compare
+  `base...head`) and gives each commit to the first recorded push tip at or after it, so a record that
+  arrived late still owns its commits. It reads the failed jobs' log and takes the failing test files
+  from it (`failingTests`: unittest `FAIL:`/`ERROR:` lines, a traceback through a `tests/test_*.py`, TAP
+  `not ok` lines), and names the push that changed one of them as the place to start. A log that cannot be
+  read is logged as an error and the prompt says no failing file is known. With no passing run on record,
+  or when the comparison fails, the prompt describes the head commit alone.
 
 ## Setup
 

@@ -7,7 +7,7 @@ const { createCi, verifySignature } = require('../lib/ci');
 const { fail, logged } = require('../lib/httpfail');
 
 module.exports = function (ctx) {
-  const { MACHINE_NAME, SUPABASE_KEY, SUPABASE_URL, followUpSession, gated, openSession, pub, sb, sbWrite } = ctx;
+  const { MACHINE_NAME, SUPABASE_KEY, SUPABASE_URL, gated, openSession, pub, sb, sbWrite } = ctx;
   const SECRET = process.env.GITHUB_WEBHOOK_SECRET || '';
   // GitHub access (a token with the `repo` scope): asks about a run whose completion never arrived,
   // compares commits, and starts the debounced runs (workflow_dispatch).
@@ -30,6 +30,22 @@ module.exports = function (ctx) {
     const c = await gh(`repos/${repo}/compare/${base}...${head}?per_page=250`);
     return { commits: (c.commits || []).map((x) => ({ sha: x.sha, message: x.commit && x.commit.message })),
              files: (c.files || []).map((f) => f.filename) };
+  }
+
+  // The log text of a run's failed jobs. GitHub answers the log request with a redirect to a signed
+  // storage URL, which fetch follows without the token.
+  async function failedLog(repo, runId) {
+    const { jobs = [] } = await gh(`repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`);
+    const texts = [];
+    for (const j of jobs.filter((x) => x.conclusion === 'failure')) {
+      const r = await fetch(`https://api.github.com/repos/${repo}/actions/jobs/${j.id}/logs`, {
+        headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'status-hub' },
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!r.ok) throw new Error(`GitHub job ${j.id} logs -> ${r.status}`);
+      texts.push(await r.text());
+    }
+    return texts.join('\n');
   }
 
   async function lookup(repo, runId) {
@@ -61,11 +77,11 @@ module.exports = function (ctx) {
 
   const ci = createCi({
     db: { upsert, select: sb, patch: (path, body) => sbWrite(path, 'PATCH', body) },
-    followUp: (row, text) => followUpSession(row, { text }),
     startFix,
     report: (msg, extra) => ops.report(msg, { service: 'status-hub:ci', ...(extra || {}) }),
     lookup: GH_TOKEN ? lookup : undefined,
     compare,
+    failedLog: GH_TOKEN ? failedLog : undefined,
     dispatch: (repo, workflow, ref) => gh(`repos/${repo}/actions/workflows/${workflow}/dispatches`, { ref }),
   });
 

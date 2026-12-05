@@ -46,11 +46,8 @@ const SHA_RE = /^[0-9a-f]{40}$/;
 function prompts({ repo, sha, workflow, runId, url }) {
   const s7 = sha.slice(0, 7);
   const read = `Read it with \`gh run view ${runId} -R ${repo} --log-failed\`. If GitHub itself failed (no runner acquired, runner lost), re-run it with \`gh run rerun ${runId} -R ${repo} --failed\` and stop there.`;
-  const fix = 'Otherwise fix whichever is wrong, the code or the tests, and push. Tests for behaviour you changed on purpose are updated, not deleted; if the work in this push added rule logic no test covers, add cases for it.';
-  return {
-    followUp: `[CI] The "${workflow}" run failed on ${repo} for your push of ${s7} (${url}). ${read} ${fix}`,
-    fresh: `[CI] The "${workflow}" run failed on ${repo} for ${s7} (${url}), and the session that pushed it is not running. ${read} ${fix} The commit's message and diff (\`git show ${s7}\`) say what it was for.`,
-  };
+  const fix = 'Otherwise fix whichever is wrong, the code or the tests, and push. Tests for behaviour changed on purpose are updated, not deleted.';
+  return `[CI] The "${workflow}" run failed on ${repo} for ${s7} (${url}). ${read} ${fix} The commit's message and diff (\`git show ${s7}\`) and the repo's docs say what it was for.`;
 }
 
 const firstLine = (m) => String(m || '').split('\n')[0].slice(0, 100);
@@ -66,40 +63,50 @@ function describeParty(p) {
   return `${commits} (${files})`;
 }
 
-// The messages for a failed debounced run. `parties` are the conversations that pushed in base..sha, each
-// { who, commits: [{sha, message}], files: [path] | null }.
-function rangePrompts({ repo, sha, base, workflow, runId, url }, parties) {
+// The test files a failed run's log names as failing: unittest's `FAIL: name (test_x.Class.name)` and
+// `ERROR: ...` lines, Python tracebacks through a tests/test_*.py file (a test file that fails to import),
+// and TAP `not ok` lines naming one. Runners and helpers (tests/run.py, tests/qmlharness.py) are not test
+// files and never count, so a session that only touched one of those is not taken for the owner.
+function failingTests(log) {
+  const out = new Set();
+  for (const line of String(log || '').split('\n')) {
+    let m = line.match(/\b(?:FAIL|ERROR): \S+ \((test_\w+)\./);
+    if (m) out.add(`tests/${m[1]}.py`);
+    m = line.match(/File "[^"]*?\/(tests\/(?:[\w-]+\/)*test_\w+\.py)"/);
+    if (m) out.add(m[1]);
+    m = line.match(/\bnot ok\b.*?\b(tests\/[\w./-]*test[\w.-]*\.(?:m?js|py))/);
+    if (m) out.add(m[1]);
+  }
+  return [...out].sort();
+}
+
+// The prompt for a failed debounced run. `parties` are the pushes in the range by conversation, each
+// { who, owner, commits: [{sha, message}], files: [path] | null }; `failing` the failing test files ([] when
+// the log named none or could not be read). `owner` marks a party whose push changed one of them.
+function rangePrompts({ repo, sha, base, workflow, runId, url }, parties, failing) {
   const s7 = sha.slice(0, 7), b7 = base.slice(0, 7);
-  const head = `[CI] The "${workflow}" run failed on ${repo} at ${s7} (${url}). The hub runs this repo's tests once pushes pause, so this run covers every push since the last run that passed (${b7}..${s7}; \`git log --stat ${b7}..${s7}\` lists them), and every session that pushed in it is sent this.`;
-  const read = `Which tests failed is in the log: \`gh run view ${runId} -R ${repo} --log-failed\`. If GitHub itself failed (no runner acquired, runner lost), re-run it with \`gh run rerun ${runId} -R ${repo} --failed\` and stop there.`;
-  const fix = 'If it is yours, fix whichever is wrong, the code or the tests, and push. Tests for behaviour you changed on purpose are updated, not deleted; if your work added rule logic no test covers, add cases for it.';
-  const others = (mine) => {
-    const rest = parties.filter((p) => !mine.includes(p));
-    return rest.length ? `The same message went to: ${rest.map((p) => `${p.who}, who pushed ${describeParty(p)}`).join('. ')}.`
-                       : 'No other session pushed in this range.';
-  };
-  return {
-    followUp: (p) => `${head} ${read} Your pushes: ${describeParty(p)}. ${others([p])} Fix it only if the failing tests cover your own change; otherwise leave it to the session whose change they cover. ${fix}`,
-    fresh: (mine) => `${head} ${read} These pushes were made by sessions that are not running, or by hand, and are yours now: ${mine.map((p) => `${p.who}: ${describeParty(p)}`).join('. ')}. ${others(mine)} Fix it only if the failing tests cover one of those changes; otherwise leave it to the session whose change they cover. ${fix} \`git show <sha>\` says what each commit was for.`,
-  };
+  const owners = parties.filter((p) => p.owner);
+  const which = !failing.length ? 'The log names no failing test file.'
+    : `The failing tests are in ${failing.join(', ')}. ${owners.length ? `The push that changed them: ${owners.map((p) => describeParty(p)).join('; ')}.` : 'No push in the range changed one.'}`;
+  return `[CI] The "${workflow}" run failed on ${repo} at ${s7} (${url}). It covers every push since the last run that passed (${b7}..${s7}; \`git log --stat ${b7}..${s7}\` lists them). ${which} The pushes in the range: ${parties.map((p) => `${p.who}: ${describeParty(p)}`).join('. ')}. No session that pushed was told; work from the commits and the repo's docs. Read the log with \`gh run view ${runId} -R ${repo} --log-failed\`. If GitHub itself failed (no runner acquired, runner lost), re-run it with \`gh run rerun ${runId} -R ${repo} --failed\` and stop there. Otherwise find which change broke it (\`git show <sha>\`), fix whichever is wrong, the code or the tests, and push. Tests for behaviour changed on purpose are updated, not deleted.`;
 }
 
 /**
  * deps:
  *   db.upsert(table, row) / db.select(path) / db.patch(path, body)
- *   followUp(row, text)          -> {status, body}   (routes/sessions.js followUpSession)
  *   startFix(repoName, prompt, label) -> {ok, id?, error?}
  *   report(message, context)     the ops responder
  *   now()                        ms
  *   dispatch(repo, workflow, ref)  starts a workflow_dispatch run; throws on failure
  *   compare(repo, base, head)    -> {commits: [{sha, message}] oldest first, files: [path]}
+ *   failedLog(repo, runId)       -> the failed jobs' log text; throws on failure
  *   setTimer(fn, ms) / clearTimer(handle)
  *   debounced                    the DEBOUNCED map, replaceable in tests
  */
 function createCi(deps) {
   // lookup(repo, runId): the run as GitHub has it now ({ status, conclusion, ...workflow_run fields,
   // default_branch }), or null. It recovers a completion whose webhook never arrived.
-  const { db, followUp, startFix, report, lookup, now = Date.now, dispatch, compare,
+  const { db, startFix, report, lookup, now = Date.now, dispatch, compare, failedLog,
           setTimer = setTimeout, clearTimer = clearTimeout, debounced = DEBOUNCED } = deps;
   const iso = (ms) => new Date(ms).toISOString();
   const enc = encodeURIComponent;
@@ -118,31 +125,36 @@ function createCi(deps) {
     return { status: 200, body: { ok: true } };
   }
 
-  // The conversation's newest row that can still take words, or null.
-  async function reachable(conv) {
-    const rows = await db.select(`desk_sessions?claude_session_id=eq.${encodeURIComponent(conv)}`
-      + '&status=in.(resident,evicted)&select=*&order=started.desc&limit=1');
-    return rows[0] || null;
+  // A failure never wakes a running session, not even the one that pushed: each holds a long context, and
+  // a turn there costs far more than a new session reading the commits and the docs. One new session per
+  // failing streak (the failed runs since the last pass on the branch): a run that fails again before a
+  // pass starts no second one.
+  async function streakHasFix(run, since) {
+    const prior = await db.select(`ci_runs?repo=eq.${enc(run.repo)}&branch=eq.${enc(run.branch)}&run_id=neq.${run.runId}&completed_at=gt.${enc(since || iso(0))}&routed=not.is.null&select=routed`);
+    return prior.some((r) => /(?:^| )(?:new:|already:new)/.test(r.routed));
+  }
+
+  async function startFixFor(run, prompt, since, context) {
+    const { repo, sha } = run;
+    if (await streakHasFix(run, since)) {
+      console.log(`[ci] run ${run.runId} on ${repo} failed again before a pass; the session already started for this streak has it`);
+      return 'already:new';
+    }
+    const name = repo.split('/')[1];
+    const s = await startFix(name, prompt, `Fix CI: ${name} ${sha.slice(0, 7)}`);
+    if (s.ok) return `new:${s.id}`;
+    report(`CI failure on ${repo} ${sha.slice(0, 7)} could not be sent to any session: ${s.error}`, { context });
+    return `unrouted:${s.error}`.slice(0, 300);
+  }
+
+  async function lastPass(run) {
+    const [ok] = await db.select(`ci_runs?repo=eq.${enc(run.repo)}&branch=eq.${enc(run.branch)}&conclusion=eq.success&sha=neq.${run.sha}&select=sha,completed_at&order=completed_at.desc&limit=1`);
+    return ok || null;
   }
 
   async function routeFailure(run) {
-    const { repo, sha } = run;
-    const text = prompts(run);
-    const pushed = (await db.select(`ci_pushes?repo=eq.${encodeURIComponent(repo)}&sha=eq.${sha}&select=claude_session_id`))[0];
-    const conv = pushed && pushed.claude_session_id;
-    const row = conv ? await reachable(conv) : null;
-    if (row) {
-      const r = await followUp(row, text.followUp);
-      if (r.status === 200) return `session:${conv}`;
-      // A 409 whose words were saved (machine asleep, dead-lettered) is still delivered later.
-      if (r.body && r.body.saved) return `saved:${conv}`;
-    }
-    const name = repo.split('/')[1];
-    const s = await startFix(name, text.fresh, `Fix CI: ${name} ${sha.slice(0, 7)}`);
-    if (s.ok) return `new:${s.id}`;
-    report(`CI failure on ${repo} ${sha.slice(0, 7)} could not be sent to any session: ${s.error}`,
-           { context: `${run.workflow} ${run.url}; pushed by ${conv || 'nobody recorded'}` });
-    return `unrouted:${s.error}`.slice(0, 300);
+    const ok = await lastPass(run);
+    return startFixFor(run, prompts(run), ok && ok.completed_at, `${run.workflow} ${run.url}`);
   }
 
   // ---- Debounced runs ----
@@ -220,7 +232,7 @@ function createCi(deps) {
   // record covers, go to one new session.
   async function routeRange(run) {
     const { repo, sha } = run;
-    const [ok] = await db.select(`ci_runs?repo=eq.${enc(repo)}&branch=eq.${enc(run.branch)}&conclusion=eq.success&sha=neq.${sha}&select=sha&order=completed_at.desc&limit=1`);
+    const ok = await lastPass(run);
     if (!ok || !ok.sha || !compare) return routeFailure(run);
     let cmp;
     try { cmp = await compare(repo, ok.sha, sha); } catch (e) {
@@ -258,32 +270,19 @@ function createCi(deps) {
       parties.set(key, p);
     }
     const list = [...parties.values()];
-    for (const p of list) {
-      p.row = p.conv ? await reachable(p.conv) : null;
-      const title = p.row && (p.row.custom_title || p.row.label);
-      p.who = !p.conv ? 'pushes made by hand or never recorded'
-        : `${title ? `the session "${title}" (${p.conv})` : `conversation ${p.conv}`}${p.row ? '' : ' (not running; given to a new session)'}`;
-    }
-    const text = rangePrompts({ ...run, base: ok.sha }, list);
-    const out = [], unreached = [];
-    for (const p of list) {
-      if (!p.row) { unreached.push(p); continue; }
-      const r = await followUp(p.row, text.followUp(p));
-      if (r.status === 200) out.push(`session:${p.conv}`);
-      else if (r.body && r.body.saved) out.push(`saved:${p.conv}`);
-      else unreached.push(p);
-    }
-    if (unreached.length) {
-      const name = repo.split('/')[1];
-      const s = await startFix(name, text.fresh(unreached), `Fix CI: ${name} ${sha.slice(0, 7)}`);
-      if (s.ok) out.push(`new:${s.id}`);
-      else {
-        report(`CI failure on ${repo} ${sha.slice(0, 7)} could not be sent to any session for ${unreached.length} of its pushers: ${s.error}`,
-               { context: `${run.workflow} ${run.url}; range ${ok.sha.slice(0, 7)}..${sha.slice(0, 7)}` });
-        out.push(`unrouted:${s.error}`);
+    let failing = [];
+    if (failedLog) {
+      try { failing = failingTests(await failedLog(repo, run.runId)); } catch (e) {
+        console.error(`[ci] reading the log of run ${run.runId} on ${repo} failed; nobody's push can be named as the cause:`, e.message || e);
       }
     }
-    return out.join(' ').slice(0, 500);
+    // The push that changed a failing test file is named in the prompt, for the new session to start from.
+    for (const p of list) {
+      p.owner = !!(p.files && p.files.some((f) => failing.includes(f)));
+      p.who = p.conv ? `conversation ${p.conv}` : 'pushes made by hand or never recorded';
+    }
+    return startFixFor(run, rangePrompts({ ...run, base: ok.sha }, list, failing), ok.completed_at,
+                       `${run.workflow} ${run.url}; range ${ok.sha.slice(0, 7)}..${sha.slice(0, 7)}`);
   }
 
   // GitHub's answer for a run we hold open, applied as if its `completed` delivery had arrived.
@@ -378,4 +377,4 @@ function createCi(deps) {
   return { recordPush, onWorkflowRun, checkMissing, reconcile, routeFailure, rearm, fire };
 }
 
-module.exports = { createCi, verifySignature, prompts, rangePrompts, MISSING_AFTER_MS, DEBOUNCED, QUIET_MS, CAP_MS };
+module.exports = { createCi, verifySignature, prompts, rangePrompts, failingTests, MISSING_AFTER_MS, DEBOUNCED, QUIET_MS, CAP_MS };

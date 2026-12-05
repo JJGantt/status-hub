@@ -512,7 +512,10 @@ function paintBody() {
   const body = el && el.querySelector('.sv-body');
   if (!body || !cur || !cur.scroll) return;
   const list = shown(cur);
-  const working = list.length > 0 && list[list.length - 1].kind !== 'reply';
+  const turning = list.length > 0 && list[list.length - 1].kind !== 'reply';
+  // Words sent and not yet back from the session count as working too: a parked session is still being
+  // resumed (on Fly, the machine woken first), and nothing else on screen says anything is happening.
+  const working = turning || pending.list(cur.key).length > 0;
   const items = list.map((e) => e.kind === 'prompt'
     // Queued (sent, not yet read) is dimmed; it takes its full colour and its real place when read.
     ? { key: 'p' + e.id, html: `<div class="sv-words${e.seen === false ? ' sv-queued' : ''}">${saidHtml(e.text)}</div>` }
@@ -521,10 +524,12 @@ function paintBody() {
       : e.kind === 'text'
         ? `<div class="sv-thought">${md(e.text)}</div>`
         : `<div class="sv-tool">${esc(e.text)}</div>` });
+  // The user's words the hub does not have yet: sent from here, on their way to being typed in.
+  for (const p of pending.list(cur.key)) items.push({ key: 'q' + p.cmd, html: `<div class="sv-words sv-queued">${saidHtml(p.text)}</div>` });
   if (working) items.push({ key: 'working', html: '<div class="sv-working"><span class="ai-caret">▍</span></div>' });
   // STOP is there exactly while the caret is: it interrupts the turn, as Esc at the keyboard does.
   const halt = el.querySelector('.sv-halt');
-  if (halt && !halt.disabled) halt.hidden = !working || !cur.head || cur.head.status !== 'resident' || !!cur.head.codex;
+  if (halt && !halt.disabled) halt.hidden = !turning || !cur.head || cur.head.status !== 'resident' || !!cur.head.codex;
   // The turn is over but work it started goes on: each background agent by its description, and a
   // background shell, under a pulsing caret, until the host says they have finished. Not a message.
   const bg = !working && cur.head && cur.head.background;
@@ -535,8 +540,6 @@ function paintBody() {
       lines.map(([k, t]) => `<div class="sv-bg-line"><span class="sv-bg-k">${k}</span>${t ? ' ' + esc(t) : ''}</div>`).join('') +
       '</div></div>' });
   }
-  // The user's words the hub does not have yet: sent from here, on their way to being typed in.
-  for (const p of pending.list(cur.key)) items.push({ key: 'q' + p.cmd, html: `<div class="sv-words sv-queued">${saidHtml(p.text)}</div>` });
   cur.scroll.change(() => syncKeyed(body, items));
 }
 

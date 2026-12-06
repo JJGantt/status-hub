@@ -183,8 +183,10 @@ with the same MCP servers, approvals off and full access.
 - **Which conversation.** Codex keeps no per-process record. Its native process holds its rollout
   (`$CODEX_HOME/sessions/…/rollout-<ts>-<thread id>.jsonl`) open for the whole session, so the thread is
   READ from the process's open files (`/proc/<pid>/fd` on Linux, `lsof` on the Mac), searching the
-  launched pid and its children because `codex` is a node wrapper around the binary. The thread id is
-  stored in `claude_session_id`.
+  launched pid and its children because `codex` is a node wrapper around the binary. The shallowest
+  process holding one wins: a session that runs `codex exec` (image jobs, sub-agents) has those under it,
+  each holding its own rollout, and taking any of theirs rebinds the session to a child's conversation.
+  The thread id is stored in `claude_session_id`.
 - **A launch that never opens a rollout drops off the list.** The tick finds a Codex process only
   through the rollout it holds, so a `codex` stuck before its first turn (a sign-in screen, a plan or
   model notice) is invisible to it, and after the 90s launch grace the row is `ended` with no

@@ -206,7 +206,7 @@ final class HealthSync {
                 }
                 self.post(rows, gone) { result in
                     switch result {
-                    case .failed: ClientLog.fail("health-sync-failed", ["step": "post"]); return done()
+                    case .failed(let why): ClientLog.fail("health-sync-failed", ["step": "post", "error": why]); return done()
                     case .wait(let seconds):
                         // The hub paces the history read (docs/HEALTH.md). Release this run so HealthKit's
                         // delivery is answered now, and pick the same anchor up once the gap has passed.
@@ -335,12 +335,15 @@ final class HealthSync {
         }
     }
 
-    private enum PostResult { case ok, wait(TimeInterval), failed }
+    // `failed` says why (the status, the transport error, or what could not be built), so a report from the
+    // phone can be told apart from the hub's own 502, which the hub reports itself.
+    private enum PostResult { case ok, wait(TimeInterval), failed(String) }
 
     private func post(_ samples: [[String: Any]], _ deleted: [String], done: @escaping (PostResult) -> Void) {
-        guard let url = URL(string: Auth.host + "/api/health/samples"), let token = Auth.token(),
-              let body = try? JSONSerialization.data(withJSONObject: ["samples": samples, "deleted": deleted])
-        else { return done(.failed) }
+        guard let url = URL(string: Auth.host + "/api/health/samples") else { return done(.failed("bad url")) }
+        guard let token = Auth.token() else { return done(.failed("no token")) }
+        guard let body = try? JSONSerialization.data(withJSONObject: ["samples": samples, "deleted": deleted])
+        else { return done(.failed("encode")) }
         var r = URLRequest(url: url)
         r.httpMethod = "POST"
         r.timeoutInterval = 60
@@ -353,7 +356,8 @@ final class HealthSync {
             if http?.statusCode == 503, let s = http?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) {
                 return done(.wait(s))
             }
-            done(.failed)
+            if let err { return done(.failed(ClientLog.describe(err))) }
+            done(.failed("status \(http?.statusCode ?? 0)"))
         }.resume()
     }
 

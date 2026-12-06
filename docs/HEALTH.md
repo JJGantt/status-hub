@@ -74,6 +74,9 @@ whether read access was granted, so what is reported (`ClientLog.fail`) is the r
 (`health-auth-failed`, `sleep-auth-failed`), an observer query's error (`health-sync-failed` /
 `sleep-sync-failed`, step `observer`), and every type whose background delivery was refused, in one line
 (`health-background-delivery-failed`, `sleep-background-delivery-failed`).
+A page the hub does not accept is `health-sync-failed` step `post`, with `error` saying why: `status N`
+(the hub's own 502 is also reported by the hub), the transport error (no answer reached the phone), `no
+token` or `encode`. The anchor is not committed, so the next delivery sends the same page again.
 
 ## Checking it
 

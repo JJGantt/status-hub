@@ -2174,7 +2174,9 @@ Fly keeps minutes of them. Writers merge keys with `rpc/voice_timing` (or, for t
 3s to 14s opens an incident at the ops responder instead of waiting to be noticed. Three stages:
 `hub:<audio_via>` (`hub_ms`; a dictation, which writes no row, is fed its hub time straight from
 `/api/voice-command`; any clip over a minute, a dictation or a command whose row carries `clip_s`, is
-judged under `hub:<audio_via>:long`, since its transcription alone takes seconds), `pickup` (`hub_enqueued` to `worker_start`) and `first_output` (`hub_received` to
+judged under `hub:<audio_via>:per-audio-min` as its hub time per minute of audio, because that time is
+mostly transcription and grows with the clip: whole-clip times of one-minute and fifteen-minute clips in
+one window read a run of long dictations as a regression), `pickup` (`hub_enqueued` to `worker_start`) and `first_output` (`hub_received` to
 the model's first output, what the user waits through). A command counts when realtime delivers its row
 with `first_output` stamped; the last fortnight is read once when realtime starts. A stage is reported,
 as a `console.error`, when the median of its last 5 commands is at least twice its median over the

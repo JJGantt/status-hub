@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { stagesOf, judge, makeTracker, RECENT_N } = require('../lib/latency');
+const { stagesOf, hubStage, judge, makeTracker, RECENT_N } = require('../lib/latency');
 
 const DAY = 86400000;
 const NOW = Date.parse('2026-11-22T20:00:00Z');
@@ -12,8 +12,10 @@ test('stagesOf: hub time keyed by how the audio came, pickup, and time to first 
     worker_start: '2026-11-22T13:57:38.000Z', first_output: '2026-11-22T13:57:42.000Z',
   }), { 'hub:live': 1400, pickup: 600, first_output: 6000 });
   assert.deepStrictEqual(stagesOf({ hub_ms: 900 }), { 'hub:upload': 900 });
-  // A clip over a minute is judged apart from short commands.
-  assert.deepStrictEqual(stagesOf({ hub_ms: 7917, audio_via: 'upload', clip_s: 1049.8 }), { 'hub:upload:long': 7917 });
+  // A clip over a minute is judged apart from short commands, per minute of audio.
+  assert.deepStrictEqual(stagesOf({ hub_ms: 9000, audio_via: 'upload', clip_s: 900 }), { 'hub:upload:per-audio-min': 600 });
+  assert.deepStrictEqual(hubStage('live', 1200, 120), ['hub:live:per-audio-min', 600]);
+  assert.deepStrictEqual(hubStage(undefined, 1200, 30), ['hub:upload', 1200]);
   assert.deepStrictEqual(stagesOf({ hub_ms: 900, clip_s: 20 }), { 'hub:upload': 900 });
   assert.deepStrictEqual(stagesOf(null), {});
   // A stamp missing or out of order is no sample, never a negative one.
@@ -81,4 +83,23 @@ test('tracker: a request is counted once its run has started answering, and only
   t.request(row);
   assert.strictEqual(t._series.get('hub:upload').length, 1);
   assert.strictEqual(t._series.get('first_output').length, 1);
+});
+
+test('tracker: a run of longer dictations that each go faster per minute is no regression', () => {
+  // Uploads over a minute from 2026-11-30 to 12-07: the recent five are 7-15 minute clips, whose
+  // whole-clip times doubled the median while each took less time per minute of audio than before.
+  const base = [[114.8, 2828], [69.7, 1221], [95.8, 1630], [439.2, 8092], [177.5, 2451], [67.1, 1762],
+    [60.2, 2173], [392.3, 3007], [71.1, 1883], [124.3, 2328], [229, 4371]];
+  const recent = [[417.5, 5272], [909, 10638], [83.7, 2130], [739.4, 7213], [564.6, 5846]];
+  const reports = [];
+  let t = NOW - 5 * DAY;
+  const tr = makeTracker({ report: (m) => reports.push(m), now: () => t });
+  for (const [clip, ms] of base) { t += 60000; tr.sample(...hubStage('upload', ms, clip)); }
+  t = NOW;
+  for (const [clip, ms] of recent) { t += 60000; tr.sample(...hubStage('upload', ms, clip)); }
+  assert.deepStrictEqual(reports, []);
+  // The same clips taking four times as long is reported: over twice the usual time per minute.
+  for (const [clip, ms] of recent) { t += 60000; tr.sample(...hubStage('upload', ms * 4, clip)); }
+  assert.strictEqual(reports.length, 1);
+  assert.match(reports[0], /hub:upload:per-audio-min/);
 });

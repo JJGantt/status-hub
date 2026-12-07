@@ -26,14 +26,22 @@ const ms = (a, b) => {
   return Number.isFinite(x) && Number.isFinite(y) && y >= x ? y - x : null;
 };
 
-// The stages of one command, as { stage: ms }. A stage is keyed by how the audio arrived, because a
-// streamed command and an uploaded one take different paths through the hub. A clip over a minute
-// (`clip_s`) is its own `:long` stage, as a dictation's is: transcribing seventeen minutes takes
-// seconds, which against short commands reads as a regression.
+// The hub stage of one clip, as [stage, ms]. A stage is keyed by how the audio arrived, because a
+// streamed command and an uploaded one take different paths through the hub. A clip over a minute is
+// judged per minute of audio, as `hub:<via>:per-audio-min`: its hub time is mostly transcription and
+// grows with its length, so whole-clip times of one-minute and fifteen-minute clips in one window read
+// a run of long dictations as a regression.
+function hubStage(via, hubMs, clipS) {
+  const v = via || 'upload';
+  if (clipS > 60) return [`hub:${v}:per-audio-min`, (hubMs / clipS) * 60];
+  return [`hub:${v}`, hubMs];
+}
+
+// The stages of one command, as { stage: ms }.
 function stagesOf(timing) {
   const t = timing || {};
   const out = {};
-  if (Number.isFinite(t.hub_ms)) out[`hub:${t.audio_via || 'upload'}${t.clip_s > 60 ? ':long' : ''}`] = t.hub_ms;
+  if (Number.isFinite(t.hub_ms)) { const [k, v] = hubStage(t.audio_via, t.hub_ms, t.clip_s); out[k] = v; }
   const pickup = ms(t.hub_enqueued, t.worker_start);
   if (pickup != null) out.pickup = pickup;
   const first = ms(t.hub_received, t.first_output);
@@ -126,4 +134,4 @@ function makeTracker({ report = (msg) => console.error(msg), now = () => Date.no
 // The hub's one tracker: fed by realtime (lib/realtime.js) and by dictations (routes/voice.js).
 const latency = makeTracker();
 
-module.exports = { latency, stagesOf, judge, makeTracker, RECENT_N, BASELINE_MIN_N, SLOW_RATIO, SLOW_MIN_MS };
+module.exports = { latency, stagesOf, hubStage, judge, makeTracker, RECENT_N, BASELINE_MIN_N, SLOW_RATIO, SLOW_MIN_MS };

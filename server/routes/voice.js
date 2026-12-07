@@ -1,7 +1,7 @@
 'use strict';
 const { transcribe, shortenPauses, diarize, clipSeconds, extFor, wordTimes, cutFrom } = require('../lib/transcribe');
 const { startAfter, timedLine } = require('../lib/recording');
-const { latency } = require('../lib/latency');
+const { latency, hubStage } = require('../lib/latency');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const express = require('express');
@@ -597,9 +597,9 @@ module.exports = function (ctx) {
         }
         return res.json({ transcript: '', enqueued: false, ...(damaged ? { capture: 'damaged', ...damaged } : {}) });
       }
-      // A dictation writes no row to be judged from, so its hub time is fed here. One over a minute is its
-      // own stage: transcribing nine minutes takes seconds, which against short commands reads as a regression.
-      if (dry) latency.sample(`hub:${timing.audio_via}${dur > 60 ? ':long' : ''}`, since(t0));
+      // A dictation writes no row to be judged from, so its hub time is fed here (one over a minute per
+      // minute of audio, lib/latency.js hubStage).
+      if (dry) latency.sample(...hubStage(timing.audio_via, since(t0), dur));
       if (dry) {
         res.json({ transcript, enqueued: false, ...(damaged ? { capture: 'damaged', ...damaged } : {}) });
         await keepDictation(id, { source, msgId, transcript, file: tmp, ct, size, dur });   // before the finally deletes the temp file

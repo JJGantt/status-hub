@@ -215,30 +215,35 @@ function createJobs(ctx) {
   //
   // The ledger is the row's own `notified` column, not an in-memory set: the hub restarts on every
   // deploy, and an in-memory set would either re-announce everything or lose whatever was in flight.
-  // A report is therefore announced exactly once, whatever happens to this process.
+  // Two ticks can run at once (the `reports` INSERT event and the backstop, or two inserts close
+  // together), and both read the row as unannounced, so the push goes only to the tick that CLAIMS it:
+  // a PATCH conditional on notified=false that returns the row only to the one that flipped it. A claim
+  // that fails sends nothing and leaves the row for the next tick.
   async function reportTick() {
     let rows = [];
     try { rows = await sb('reports?notified=eq.false&select=id,title,summary&order=created&limit=5'); }
     catch (e) { console.error('[reports] unannounced report read failed:', e); return; }
     for (const r of rows) {
-      const body = String(r.summary || '').trim() || 'Tap to read the write-up.';
-      // report_id rides in the APNs payload so tapping the notification opens that page rather than
-      // dumping you on the dashboard to go find it.
-      // Not awaited: a push that reaches no device is retried for a few minutes (lib/pushretry.js), and
-      // the flag below is flipped at once so the next tick does not send it a second time meanwhile.
-      pushRetried(pushAll, `[reports] push for ${r.id}:`, ['report', r.title || 'Report', body, `report:${r.id}`,
-        { payload: { report_id: r.id, url: `/report/${r.id}` } }]);
+      let won = false;
       try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/reports?id=eq.${encodeURIComponent(r.id)}`, {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/reports?id=eq.${encodeURIComponent(r.id)}&notified=eq.false`, {
           method: 'PATCH',
           headers: {
             apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`,
-            'Content-Type': 'application/json', Prefer: 'return=minimal',
+            'Content-Type': 'application/json', Prefer: 'return=representation',
           },
           body: JSON.stringify({ notified: true }),
         });
         if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`);
-      } catch (e) { console.error(`[reports] marking ${r.id} notified failed, it will be announced again:`, e); }
+        won = (await res.json()).length > 0;
+      } catch (e) { console.error(`[reports] claiming ${r.id} failed, it will be tried again:`, e); continue; }
+      if (!won) continue;   // another tick claimed it and announces it
+      const body = String(r.summary || '').trim() || 'Tap to read the write-up.';
+      // report_id rides in the APNs payload so tapping the notification opens that page rather than
+      // dumping you on the dashboard to go find it.
+      // Not awaited: a push that reaches no device is retried for a few minutes (lib/pushretry.js).
+      pushRetried(pushAll, `[reports] push for ${r.id}:`, ['report', r.title || 'Report', body, `report:${r.id}`,
+        { payload: { report_id: r.id, url: `/report/${r.id}` } }]);
     }
   }
 

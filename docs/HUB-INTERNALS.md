@@ -1670,7 +1670,7 @@ answers with a markdown line, `![caption](https://<hub>/img/<name>)`, for the mo
 
 | surface | what draws it |
 |---|---|
-| phone, web, TV | `mdInline` in `shared.js` turns that line into an inline `<img>`; a tap opens the full-screen viewer (tap the picture for full size, anywhere else to close) |
+| phone, web, TV | `mdInline` in `shared.js` turns that line into an inline `<img>`; a tap opens the full-screen viewer (`imgview.js`): two fingers anywhere on the screen zoom about the point between them, one finger pans once zoomed, a tap off the picture or on the X in the top-right corner closes it, and a tap on the picture does nothing |
 | watch | `Markdown.swift` lifts it into its own block, `HubImage`, loaded with `X-Hub-Token`; a tap opens it full screen with the Digital Crown zooming |
 
 The `<img src>` is always rebuilt as this origin's `/img/<name>`, whatever host the line names, so a

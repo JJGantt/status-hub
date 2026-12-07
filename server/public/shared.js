@@ -2,6 +2,7 @@
 // Imports only leaf modules (handoff.js) so it fully initializes before any card module evaluates (avoids the
 // circular-import temporal-dead-zone that bites a shared `const` imported from core.js).
 import { openHandoff } from './handoff.js';
+import { openImage } from './imgview.js';
 
 // Every page's uncaught error reaches the hub as a client-log line with `ev: 'error'`, and the hub hands
 // it to the ops responder (health/responder). Here, in the first module every page evaluates, so it is
@@ -486,30 +487,14 @@ document.addEventListener('click', (e) => {
 // it is drawn over everything.
 window.__openHandoff = (id) => (window.__openHandoffTab ? window.__openHandoffTab(id) : openHandoff(id));
 
-// A tap on an inline image opens it over everything, fitted to the screen; a tap on the picture toggles
-// it to full size (scrollable, for reading a mockup's detail), a tap anywhere else closes it. Caught in
-// the capture phase so the card the reply sits in never also takes the tap as its own.
+// A tap on an inline image opens it in the full-screen viewer (imgview.js). Caught in the capture phase
+// so the card the reply sits in never also takes the tap as its own.
 document.addEventListener('click', (e) => {
   const fig = e.target.closest && e.target.closest('.md-img[data-img]');
   if (!fig) return;
   e.preventDefault();
   e.stopPropagation();
-  const ov = document.createElement('div');
-  ov.className = 'md-imgview';
-  const img = document.createElement('img');
-  img.src = fig.dataset.img;
-  img.alt = '';
-  ov.appendChild(img);
-  ov.addEventListener('click', (ev) => {
-    if (ev.target === img) {
-      const big = !ov.classList.contains('zoom');
-      ov.classList.toggle('zoom', big);
-      img.style.width = big ? Math.max(img.naturalWidth / (window.devicePixelRatio || 1), window.innerWidth * 2) + 'px' : '';
-      return;
-    }
-    ov.remove();
-  });
-  document.body.appendChild(ov);
+  openImage(fig.dataset.img);
 }, true);
 // A tap on an inline player plays it; the card the reply sits in never also takes the tap as its own.
 document.addEventListener('click', (e) => {

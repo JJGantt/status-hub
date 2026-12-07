@@ -1072,10 +1072,9 @@ body.tv .hmonths{margin-left:0;font-size:11px}
 .md-audio{display:block;margin:.4em 0}
 .md-audio audio{display:block;width:100%;max-width:420px}
 .md-audiocap{display:block;font-size:.85em;color:#9aa5b3;margin-bottom:.25em}
-.md-imgview{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.94);display:flex;align-items:center;justify-content:center;overflow:auto;-webkit-overflow-scrolling:touch}
-.md-imgview img{max-width:100vw;max-height:100vh;object-fit:contain}
-.md-imgview.zoom{display:block}
-.md-imgview.zoom img{max-width:none;max-height:none}
+.md-imgview{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.94);display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.md-imgview img{max-width:100vw;max-height:100vh;object-fit:contain;transform-origin:50% 50%;will-change:transform;pointer-events:none}
+.md-imgx{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:calc(env(safe-area-inset-right) + 10px);width:40px;height:40px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font:26px/40px system-ui,sans-serif;padding:0;cursor:pointer;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
 /* A bare URL is one unbroken word, often wider than a phone. */
 .md-p a,.md-l a,.md-q a,.md-tbl a{overflow-wrap:anywhere}
 .md-h{font-weight:700;color:#eef1f5;margin:.6em 0 .25em;line-height:1.25}

@@ -130,8 +130,7 @@ reads as an order and dispatches the same request again. So a fresh launch with 
 that one file; a system prompt so every surface still shows only the user's words). The note is scoped to
 the request the session was opened with, and says outright that a LATER message asking for a session is
 carried out with `start_session`: a system prompt stays in force for every turn, so an unscoped "do not
-start another session" is read as a standing ban, and a Codex session told by Jared to start a Claude one
-did the work itself instead. `start_session`
+start another session" reads as a standing ban that stops the session dispatching anything asked of it later. `start_session`
 refuses a prompt the calling session was itself started with (`desk.redispatch`, keyed on
 `HUB_SESSION_ID`, which only the launchers set).
 

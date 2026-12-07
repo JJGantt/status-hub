@@ -12,7 +12,7 @@ function createRealtime(ctx) {
     dirtyNutDay, dirtyRows, dirtySettings, dirtySurfHist, dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand, pushDay,
     pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute, reportTick, handoffChanged, tabChanged, screenChanged, requestView, sb, settleReply,
     surfAlarms, syncBadge, takeUsage, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
-    musicChanged, musicRequestDone,
+    musicChanged, musicRequestDone, frameReports,
   } = ctx;
 
   // Supabase client used only for the Realtime subscription (push). Data reads use sb() REST.
@@ -198,6 +198,9 @@ function createRealtime(ctx) {
         (p) => { seen(); tabChanged(p.new); })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'screen_shares' },
         (p) => { seen(); screenChanged(p.new); })
+      // Send screenshot from an admin phone (lib/framereports.js): the report becomes a session.
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'frame_admin_reports' },
+        (p) => { seen(); frameReports.inserted(p.new); })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reports' },
         () => { seen(); reportTick().catch((e) => console.error('[report] error', e.message)); })
       .subscribe((status) => {
@@ -208,6 +211,7 @@ function createRealtime(ctx) {
         if (status === 'SUBSCRIBED') lastRealtimeEvent = Date.now();
         // Whatever arrived while the socket was down was missed, so re-decide from the current state.
         if (status === 'SUBSCRIBED') surfAlarms.tick('subscribe');
+        if (status === 'SUBSCRIBED') frameReports.sweep();
       });
   }
 

@@ -127,7 +127,11 @@ recently active session. The Pi clones from GitHub if it has no checkout; the Ma
 "start a session in X and have it…" when the router leaves the addressing in — which the new session
 reads as an order and dispatches the same request again. So a fresh launch with a prompt carries
 `voice-pipeline/orchestrator/dispatched-session.txt` as `--append-system-prompt` (both launchers read
-that one file; a system prompt so every surface still shows only the user's words), and `start_session`
+that one file; a system prompt so every surface still shows only the user's words). The note is scoped to
+the request the session was opened with, and says outright that a LATER message asking for a session is
+carried out with `start_session`: a system prompt stays in force for every turn, so an unscoped "do not
+start another session" is read as a standing ban, and a Codex session told by Jared to start a Claude one
+did the work itself instead. `start_session`
 refuses a prompt the calling session was itself started with (`desk.redispatch`, keyed on
 `HUB_SESSION_ID`, which only the launchers set).
 

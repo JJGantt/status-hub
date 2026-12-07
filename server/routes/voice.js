@@ -1514,8 +1514,9 @@ module.exports = function (ctx) {
   const FOR_THE_AGENT = [
     /\s*\[Where Jared was when he asked: [^\]]*\]\s*$/,
     /\s*\[This reply is read aloud\.[^\]]*\]\s*$/,
-    // Speak mode's note (SPEAK_NOTE). resolvePrompt strips it upstream; this is the backstop.
-    /\s*<speak-mode>[\s\S]*?<\/speak-mode>\s*$/,
+    // Speak mode's note (SPEAK_NOTE) and a dispatched session's note (voice-pipeline
+    // orchestrator/dispatched-session.txt). resolvePrompt strips them upstream; this is the backstop.
+    /\s*<(speak-mode|dispatch-note)>[\s\S]*?<\/\1>\s*$/,
   ];
   // Both wordings the stub has had (orchestrator/src/handoff.js): stored turns keep the older one.
   const UNRESOLVED_STASH = /^\[(?:Jared's message is in \S+?\. |A message from Jared, too long to type into this terminal\. It is in \S+).*\]\s*$/s;

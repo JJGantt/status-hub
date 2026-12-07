@@ -125,12 +125,12 @@ recently active session. The Pi clones from GitHub if it has no checkout; the Ma
 
 **A dispatched session is told it IS the dispatch.** Its prompt is the user's words verbatim, and those can still begin
 "start a session in X and have it…" when the router leaves the addressing in — which the new session
-reads as an order and dispatches the same request again. So a fresh launch with a prompt carries
-`voice-pipeline/orchestrator/dispatched-session.txt` as `--append-system-prompt` (both launchers read
-that one file; a system prompt so every surface still shows only the user's words). The note is scoped to
-the request the session was opened with, and says outright that a LATER message asking for a session is
-carried out with `start_session`: a system prompt stays in force for every turn, so an unscoped "do not
-start another session" reads as a standing ban that stops the session dispatching anything asked of it later. `start_session`
+reads as an order and dispatches the same request again. So a fresh launch with a prompt appends
+`voice-pipeline/orchestrator/dispatched-session.txt`, a `<dispatch-note>` tag, to that first message (both
+launchers and the Mac's orchestrator read that one file, and `transcripts.js` `resolvePrompt` cuts the tag
+wherever a prompt is shown, so every surface still shows only the user's words). It rides on the message,
+not the system prompt, because a system prompt holds for every turn: there "do not dispatch this again"
+reads as a ban on any session he asks for later. `start_session`
 refuses a prompt the calling session was itself started with (`desk.redispatch`, keyed on
 `HUB_SESSION_ID`, which only the launchers set).
 

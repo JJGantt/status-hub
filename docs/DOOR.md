@@ -250,8 +250,9 @@ or the stairs in front of the main entrance). Logging only: nothing acts on it.
   carry `phone_battery` for that.
 - **Upload:** a chunk every 30 s and when watching stops, `POST /api/home-trace` → table `home_trace`
   (data-layer 00221), one row per chunk; the hub validates it (`lib/hometrace.js`, `test/hometrace.test.js`).
-  A failed upload keeps the chunk and sends it again at the next cut, reported once per run of failures
-  (`home-trace-failed`). `GET /api/home-trace/summary` feeds the pane's Trace section.
+  A failed upload keeps the chunk and sends it again at the next cut. The first failure of a run is a counted
+  occurrence (`home-trace-failed`, `ClientLog.warn`); still failing ten cuts in a row (about five minutes) it
+  is raised as an error, once per run (`TraceUploadReport` in `TracePolicy.swift`, cases in `apps/tests`). `GET /api/home-trace/summary` feeds the pane's Trace section.
 - **Retention:** about 60 days is enough; there is no pruning yet (todo).
 
     select started_at, jsonb_array_length(fixes) fixes, jsonb_array_length(alt) alt, activity, modes

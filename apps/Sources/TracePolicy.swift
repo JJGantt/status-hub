@@ -25,3 +25,19 @@ enum TracePolicy {
         }
     }
 }
+
+/// How a failed near-home trace upload is reported (HomeTrace.send). A failed chunk is kept and sent again
+/// at the next cut, 30 s later, so the first failure of a run is one the app outlasts by itself: an
+/// occurrence. Still failing after `raiseAfter` cuts in a row (about five minutes) it is raised as an error,
+/// once per run. Pure, tested in apps/tests.
+enum TraceUploadReport {
+    enum Level: Equatable { case none, warn, fail }
+    static let raiseAfter = 10
+
+    /// What to report for the `streak`-th failed cut in a row (1 is the first).
+    static func level(streak: Int) -> Level {
+        if streak == 1 { return .warn }
+        if streak == raiseAfter { return .fail }
+        return .none
+    }
+}

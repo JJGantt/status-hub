@@ -165,5 +165,12 @@ if let d = wa.distances(ll(mainXY.x + 20, mainXY.y + 20)), let m = d["main"] { c
 let wm = walk([(mainXY.x + 80, mainXY.y - 40), (mainXY.x + 6, mainXY.y - 10), (mainXY.x + 6, mainXY.y), (mainXY.x + 1, mainXY.y)], blocks: [walkway])
 check(wm.fires.map(\.f.door) == ["main"], "with the walkway block, walking in to the main door fires main")
 
+// How a failed near-home trace upload is reported (Sources/TracePolicy.swift, TraceUploadReport).
+typealias TUR = TraceUploadReport
+check(TUR.level(streak: 1) == .warn, "the first failed upload of a run is an occurrence")
+check((2..<TUR.raiseAfter).allSatisfy { TUR.level(streak: $0) == .none }, "failures that follow are not reported again")
+check(TUR.level(streak: TUR.raiseAfter) == .fail, "still failing after \(TUR.raiseAfter) cuts is raised as an error")
+check(TUR.level(streak: TUR.raiseAfter + 1) == .none && TUR.level(streak: 100) == .none, "raised once per run")
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 if failures > 0 { exit(1) }

@@ -12,7 +12,8 @@ import Foundation
 /// once he has been stationary for two minutes, each switch recorded in the chunk's `modes`.
 ///
 /// A chunk is cut every `chunkEvery` seconds and when watching stops. A chunk whose upload fails is kept
-/// and sent again at the next cut; the failure is reported once per run of failures.
+/// and sent again at the next cut; a run of failures is counted once and raised only if it lasts
+/// (TraceUploadReport).
 @MainActor
 final class HomeTrace {
     static let shared = HomeTrace()
@@ -34,7 +35,7 @@ final class HomeTrace {
     /// The step counter's walking start/stop signal: [t received, t it happened, resume|pause].
     private var pedev: [[Any]] = []
     private var unsent: [[String: Any]] = []
-    private var failing = false
+    private var failStreak = 0
 
     private(set) var mode = TracePolicy.Mode.low
     private(set) var lastActivity = TracePolicy.Activity.unknown
@@ -172,10 +173,15 @@ final class HomeTrace {
         }
         unsent = left + unsent
         if let why {
-            if !failing { ClientLog.fail("home-trace-failed", ["error": why, "kept": unsent.count]) }
-            failing = true
+            failStreak += 1
+            let fields: [String: Any] = ["error": why, "kept": unsent.count, "streak": failStreak]
+            switch TraceUploadReport.level(streak: failStreak) {
+            case .warn: ClientLog.warn("home-trace-failed", fields)
+            case .fail: ClientLog.fail("home-trace-failed", fields)
+            case .none: break
+            }
         } else {
-            failing = false
+            failStreak = 0
         }
     }
 

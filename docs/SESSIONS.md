@@ -507,7 +507,10 @@ attaching to a running session would replay its whole history as though it were 
 The reconcile pass is what attaches a watcher, so the launch path runs one the moment it binds a new
 session to its transcript (`tickSoon` on the Mac, `reconcileSoon` in pi-desk) rather than leaving it to
 the next interval: a 30s tick is as long as the hub waits for a launch's first frame
-(`unconfirmedThread`, § 12), and a session noticed late is reported as empty. The watcher's first append
+(`unconfirmedThread`, § 12), and a session noticed late is reported as empty. The bind comes from claude's
+process record, which can be several seconds before claude creates the transcript itself (longer on a
+loaded Pi), so a watch whose transcript does not exist yet watches its directory and attaches the moment
+the file appears (`awaitTranscript` in `sessionWatch.js`), never waiting for the next tick. The watcher's first append
 backfills the turn in progress from its start (`loadPrefix`), so nothing written before it attached is lost.
 
 **The tick still does both of these jobs**, deliberately. Liveness

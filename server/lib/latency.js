@@ -30,10 +30,15 @@ const ms = (a, b) => {
 // streamed command and an uploaded one take different paths through the hub. A clip over a minute is
 // judged per minute of audio, as `hub:<via>:per-audio-min`: its hub time is mostly transcription and
 // grows with its length, so whole-clip times of one-minute and fifteen-minute clips in one window read
-// a run of long dictations as a regression.
+// a run of long dictations as a regression. A clip of 30s to a minute is its own stage,
+// `hub:<via>:30-60s`: under a minute the hub's fixed cost (the stream's end, the remux, the request)
+// still outweighs transcription, so per minute it reads slow, yet whole it takes about twice what a
+// short command does (live medians over a fortnight: 618ms up to 15s, 1326ms at 30-60s), so a run of
+// three such commands among short ones read as a regression.
 function hubStage(via, hubMs, clipS) {
   const v = via || 'upload';
   if (clipS > 60) return [`hub:${v}:per-audio-min`, (hubMs / clipS) * 60];
+  if (clipS > 30) return [`hub:${v}:30-60s`, hubMs];
   return [`hub:${v}`, hubMs];
 }
 

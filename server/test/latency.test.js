@@ -17,6 +17,9 @@ test('stagesOf: hub time keyed by how the audio came, pickup, and time to first 
   assert.deepStrictEqual(hubStage('live', 1200, 120), ['hub:live:per-audio-min', 600]);
   assert.deepStrictEqual(hubStage(undefined, 1200, 30), ['hub:upload', 1200]);
   assert.deepStrictEqual(stagesOf({ hub_ms: 900, clip_s: 20 }), { 'hub:upload': 900 });
+  // A clip of 30s to a minute is its own stage, judged whole.
+  assert.deepStrictEqual(hubStage('live', 1720, 39.6), ['hub:live:30-60s', 1720]);
+  assert.deepStrictEqual(hubStage('live', 1720, 60), ['hub:live:30-60s', 1720]);
   assert.deepStrictEqual(stagesOf(null), {});
   // A stamp missing or out of order is no sample, never a negative one.
   assert.deepStrictEqual(stagesOf({ hub_enqueued: '2026-11-22T13:57:37Z', worker_start: '2026-11-22T13:57:30Z' }), {});
@@ -83,6 +86,25 @@ test('tracker: a request is counted once its run has started answering, and only
   t.request(row);
   assert.strictEqual(t._series.get('hub:upload').length, 1);
   assert.strictEqual(t._series.get('first_output').length, 1);
+});
+
+test('tracker: a run of half-minute commands among short ones is no regression', () => {
+  // Live watch commands on 2026-12-08: short ones at ~0.5-0.9s, then three of 36-43s at 1.7-1.9s, which
+  // is what clips of that length always take. Judged in one stage they read as a slowdown.
+  const reports = [];
+  let t = NOW - 5 * DAY;
+  const tr = makeTracker({ report: (m) => reports.push(m), now: () => t });
+  for (let i = 0; i < 20; i++) { t += 60000; tr.sample(...hubStage('live', 650, 8)); }
+  for (let i = 0; i < 12; i++) { t += 60000; tr.sample(...hubStage('live', 1330, 45)); }
+  t = NOW;
+  for (const [clip, ms] of [[9.4, 511], [5.2, 621], [43.1, 1927], [36, 1807], [39.6, 1720]]) {
+    t += 60000; tr.sample(...hubStage('live', ms, clip));
+  }
+  assert.deepStrictEqual(reports, []);
+  // Half-minute commands taking three times as long are still reported.
+  for (let i = 0; i < 5; i++) { t += 60000; tr.sample(...hubStage('live', 4000, 40)); }
+  assert.strictEqual(reports.length, 1);
+  assert.match(reports[0], /hub:live:30-60s/);
 });
 
 test('tracker: a run of longer dictations that each go faster per minute is no regression', () => {

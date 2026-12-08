@@ -3,7 +3,7 @@
 // the code is fresh; the winner is the first arrival.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { judgeArrival, summarize, message, leadSeconds, leavingHome, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS } = require('../lib/lobby');
+const { judgeArrival, summarize, message, leadSeconds, leavingHome, wentDown, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS } = require('../lib/lobby');
 
 const t0 = Date.parse('2026-11-28T03:00:00Z');
 const race = { id: 'r1', created_at: new Date(t0).toISOString(), reason: 'test' };
@@ -60,4 +60,26 @@ test('an approach with no recent leaving, or only leaving after it, is an arriva
   assert.equal(leavingHome(at, {}).leaving, false);
   assert.equal(leavingHome(at, { opens: [at - LEFT_HOME_MS - 1000], leaves: [at - LEFT_HOME_MS - 1] }).leaving, false);
   assert.equal(leavingHome(at, { opens: [at + 5000] }).leaving, false);
+});
+
+test('an approach counts only after a ride down, with no ride up since', () => {
+  const at = Date.parse('2026-12-08T00:12:02Z');
+  const ride = (iso, outcome) => ({ at: iso, outcome });
+  // 2026-12-08: he had not left since riding up on the 6th; GPS drift indoors fired the north door.
+  const upstairs = wentDown(at, [ride('2026-12-06T05:44:58Z', 'unlocked'), ride('2026-12-06T05:42:46Z', 'down')]);
+  assert.equal(upstairs.out, false);
+  assert.match(upstairs.why, /went up/);
+  assert.equal(wentDown(at, [ride('2026-12-07T23:00:00Z', 'down'), ride('2026-12-06T05:44:58Z', 'unlocked')]).out, true);
+  for (const up of ['no_exit', 'disabled', 'unlock_failed']) {
+    assert.equal(wentDown(at, [ride('2026-12-07T23:10:00Z', up), ride('2026-12-07T23:00:00Z', 'down')]).out, false);
+  }
+});
+
+test('a not_ride, a ride after the approach, or no ride at all does not count as going down', () => {
+  const at = Date.parse('2026-12-08T00:12:02Z');
+  assert.equal(wentDown(at, [{ at: '2026-12-07T23:10:00Z', outcome: 'not_ride' }, { at: '2026-12-07T23:00:00Z', outcome: 'down' }]).out, true);
+  assert.equal(wentDown(at, [{ at: '2026-12-08T00:13:00Z', outcome: 'down' }]).out, false);
+  const none = wentDown(at, []);
+  assert.equal(none.out, false);
+  assert.match(none.why, /no elevator ride down/);
 });

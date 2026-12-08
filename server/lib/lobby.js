@@ -78,4 +78,15 @@ function leavingHome(at, { opens = [], leaves = [] }) {
   return { leaving: true, why: `not raced: ${what} ${Math.round((at - latest) / 1000)} s before, so he was leaving` };
 }
 
-module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, leavingHome };
+// Whether he is out of the building at `at`: an approach can only be him coming back if the last
+// elevator ride the phone saw before it went DOWN. Any ride up (unlocked, no_exit, disabled,
+// unlock_failed) means he is upstairs again; `not_ride` is not a ride. No ride at all is not out.
+function wentDown(at, rides = []) {
+  const last = rides.filter((r) => r.outcome !== 'not_ride' && Date.parse(r.at) <= at)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  if (last && last.outcome === 'down') return { out: true, why: null };
+  return { out: false, why: last ? `not raced: the last elevator ride (${last.at}) went up, so he is upstairs`
+    : 'not raced: no elevator ride down on record, so he is upstairs' };
+}
+
+module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, leavingHome, wentDown };

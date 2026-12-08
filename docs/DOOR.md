@@ -200,10 +200,10 @@ geofence; tested in `apps/tests/main.swift`).
   starts no race; its row is kept with `live` false and `error` saying why. A failed read of either is
   reported and the race goes ahead.
   Compare each row's `at + eta_s` with when he actually reached the door in the near-home trace.
-- **Indoor GPS drift fires it.** `lobby_approaches` 5 (2026-12-08 00:12 UTC, north, live) fired while he was in
-  the apartment: walking around inside (steps counted) with fixes wandering 30 m west of the building and then jumping
-  back east at 20-23 m accuracy read as closing on the north door at 1.2 m/s. Nothing in the rule knows he never left
-  the building; an approach needs evidence that he went out (an elevator ride down, a Bluetooth `leave`) before it can count.
+- **Only after a ride down.** The hub races an approach only when the last elevator ride before it
+  (`elevator_rides`, `not_ride` aside) went `down`; any ride up since, or no ride at all, records it with
+  `not raced: ...` in `error` (`lib/lobby.js` `wentDown`). Without this, GPS drifting indoors while he walks
+  around the apartment reads as closing on a lobby door and opens it. A failed read of the rides does not race.
 
 ## PIN by text or email
 

@@ -8,7 +8,7 @@
 // race shows which path won and how long each took.
 const express = require('express');
 const ops = require('../lib/report');
-const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, leavingHome } = require('../lib/lobby');
+const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, leavingHome, wentDown } = require('../lib/lobby');
 const gmail = require('../lib/gmail');
 
 // A race nobody's phone reported within this long, with at least one path sent, is a failure: the
@@ -172,6 +172,19 @@ module.exports = function (ctx) {
       return { leaving: false, why: null };
     }
   }
+  // Whether he rode the elevator down since he last came up (lib/lobby.js wentDown). A failed read is
+  // reported and the approach is not raced: opening a building door for him while he is upstairs is
+  // the worse mistake.
+  async function wentDownBefore(at) {
+    const when = Number.isFinite(at) ? at : Date.now();
+    try {
+      const rides = await sb(`elevator_rides?select=at,outcome&outcome=neq.not_ride&at=lte.${new Date(when).toISOString()}&order=at.desc&limit=1`);
+      return wentDown(when, rides);
+    } catch (e) {
+      console.error('[lobby] reading the last elevator ride failed:', e);
+      return { out: false, why: 'not raced: the last elevator ride could not be read' };
+    }
+  }
   async function recentSummaries() {
     const races = await sb('lobby_races?select=id,created_at,reason,door&order=created_at.desc&limit=10');
     const ids = races.map((r) => r.id);
@@ -220,6 +233,10 @@ module.exports = function (ctx) {
       accuracy_m: num('accuracy_m'), lat: num('lat'), lng: num('lng') };
     try {
       row.live = await lobbyLive();
+      if (row.live) {
+        const down = await wentDownBefore(Date.parse(row.at));
+        if (!down.out) { row.live = false; row.error = down.why; }
+      }
       if (row.live) {
         const left = await leftHome(Date.parse(row.at));
         if (left.leaving) { row.live = false; row.error = left.why; }

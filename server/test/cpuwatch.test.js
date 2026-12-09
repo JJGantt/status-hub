@@ -43,23 +43,23 @@ describe('reading /proc/stat', () => {
 });
 
 describe('the average against the line', () => {
-  test('ordinary load (1% of a core) reports nothing and rides on the beat', () => {
+  test('ordinary load (3% of a core, what the hub runs at on shared-cpu-1x) reports nothing and rides on the beat', () => {
     const m = machine();
-    const info = m.tick(400, 0.01);
+    const info = m.tick(400, 0.03);
     assert.deepEqual(m.errors, []);
-    assert.ok(Math.abs(info.cpu_avg - 0.01) < 1e-6);
+    assert.ok(Math.abs(info.cpu_avg - 0.03) < 1e-6);
     assert.equal(info.cpu_span_h, 6);
   });
-  test('an average past half the line over six hours is raised once, and cleared when it falls back', () => {
+  test('an average past 4.5% over six hours is raised once, and cleared when it falls back', () => {
     const m = machine();
     m.tick(120, 0.01);
-    m.tick(400, 0.05);
+    m.tick(400, 0.06);
     assert.equal(m.errors.length, 1);
-    assert.match(m.errors[0], /averaged 3\.1\d% of a core .* past 3\.13%/);
+    assert.match(m.errors[0], /averaged 4\.5\d% of a core .* past 4\.50%/);
     m.tick(400, 0.01);
     assert.equal(m.errors.length, 1);
     assert.ok(m.logs.some((l) => /back to/.test(l)));
-    m.tick(400, 0.05);
+    m.tick(400, 0.06);
     assert.equal(m.errors.length, 2, 'a second episode is raised again');
   });
   test('a busy first hour after a restart is not judged until an hour has passed', () => {

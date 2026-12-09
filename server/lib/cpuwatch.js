@@ -5,14 +5,16 @@
 // while it averages below that line; once the credit is spent Fly holds it to the line, the rest shows as
 // steal, and every request waits (health WATCHLIST, "Status hub CPU throttled"). So two things are reported,
 // each once per episode, as errors the responder turns into an incident:
-//   - the average over the last WINDOW climbing past HIGH, half the line, long before any credit runs out;
+//   - the average over the last WINDOW climbing past HIGH, about three quarters of the line, before any
+//     credit runs out (credit drains only above the line). Ordinary load on shared-cpu-1x is 2-3% of a
+//     core (about 0.7% of it the 30 s dashboard rebuild), so half the line (3.13%) sat on normal use;
 //   - steal at all over the last STEAL_WINDOW, which is the throttle (or a neighbour) actually biting.
 // Read from /proc/stat at the heartbeat the hub already sends every minute (lib/jobs.js), since an average
 // is a reading over time and no event carries it.
 const fs = require('fs');
 
 const BASELINE = 0.0625;
-const HIGH = BASELINE / 2;
+const HIGH = 0.045;
 const WINDOW_MS = 6 * 3600e3;
 const MIN_SPAN_MS = 3600e3;          // an average over less than an hour is a restart's start-up, not the load
 const STEAL_WINDOW_MS = 5 * 60e3;

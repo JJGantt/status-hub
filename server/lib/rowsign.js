@@ -1,0 +1,53 @@
+'use strict';
+// Hub-signed command rows (docs/HUB-INTERNALS.md § Signed command rows). Anything holding the Supabase
+// service key can insert a row into a command table, so a consumer that acts on a row the hub alone
+// writes (the door's Bluetooth commander for door_commands) refuses one the hub did not sign.
+//
+// The key is Ed25519, its 32-byte seed the base64url HUB_SIGNING_KEY (a Fly secret on this app only).
+// The public key is compiled into each consumer; rotating HUB_SIGNING_KEY means updating it there too.
+//
+// A token is `<table>.v1.<field>....<epoch ms>.<nonce>.<signature>`, the signature over everything
+// before it. The consumer checks the fields against the row and the time against its own clock, and the
+// table holds tokens unique, so a captured token cannot be replayed into a second row.
+const crypto = require('crypto');
+
+const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
+const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
+
+function createRowSigner(signingKey) {
+  const seed = Buffer.from(String(signingKey || ''), 'base64url');
+  if (seed.length !== 32) throw new Error('HUB_SIGNING_KEY must be 32 bytes, base64url');
+  const priv = crypto.createPrivateKey({ key: Buffer.concat([PKCS8_ED25519, seed]), format: 'der', type: 'pkcs8' });
+  const publicKey = crypto.createPublicKey(priv).export({ format: 'der', type: 'spki' }).subarray(12).toString('base64url');
+
+  function token(table, fields, now = Date.now()) {
+    for (const f of [table, ...fields]) {
+      if (!/^[A-Za-z0-9_:-]+$/.test(String(f))) throw new Error(`unsignable field ${JSON.stringify(f)}`);
+    }
+    const body = [table, 'v1', ...fields, String(now), crypto.randomBytes(12).toString('base64url')].join('.');
+    return `${body}.${crypto.sign(null, Buffer.from(body), priv).toString('base64url')}`;
+  }
+
+  return { token, publicKey };
+}
+
+// The consumer's check, here so the hub's tests prove a token it makes is one a consumer accepts. The
+// Python consumer carries the same rules (data-layer door/hubsig.py).
+function verifyRowToken(publicKey, tok, table, fields, { now = Date.now(), maxAgeMs = 60e3 } = {}) {
+  const parts = String(tok || '').split('.');
+  if (parts.length !== fields.length + 5) return false;
+  const sig = parts.pop();
+  const body = parts.join('.');
+  if (parts[0] !== table || parts[1] !== 'v1') return false;
+  if (fields.some((f, i) => parts[2 + i] !== String(f))) return false;
+  const at = Number(parts[2 + fields.length]);
+  if (!Number.isFinite(at) || Math.abs(now - at) > maxAgeMs) return false;
+  try {
+    const key = crypto.createPublicKey({ key: Buffer.concat([SPKI_ED25519, Buffer.from(publicKey, 'base64url')]), format: 'der', type: 'spki' });
+    return crypto.verify(null, Buffer.from(body), key, Buffer.from(sig, 'base64url'));
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { createRowSigner, verifyRowToken };

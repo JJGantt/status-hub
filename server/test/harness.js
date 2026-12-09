@@ -87,7 +87,7 @@ const DEVICE_TOKEN = 'test-device-token';
 const OWNER_TOKEN = 'test-owner-token';
 const OWNER_KEY = 'test-anthropic-key';
 const PASSWORD_TOKEN = sha256hex('status-hub:' + PASSWORD);
-const SIGNING_KEY = 'test-hub-signing-key';
+const SIGNING_KEY = 'dGVzdC1odWItc2lnbmluZy1rZXktMzItYnl0ZXMhISE';
 
 // Start the hub on a free port. Resolves once it is listening and has loaded its sessions.
 async function startHub(supa, env = {}) {

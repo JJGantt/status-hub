@@ -108,7 +108,7 @@ module.exports = function (ctx) {
         && m.services['door-listener'].ago_s <= m.services['door-listener'].every_s);
     },
     insert: async (want, reason) => {
-      const r = await rest('door_commands', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ want, reason }) });
+      const r = await rest('door_commands', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ want, reason, token: ctx.rowSigner.token('door_commands', [want]) }) });
       if (!r.ok) throw new Error(`door_commands insert ${r.status}`);
       return (await r.json())[0];
     },

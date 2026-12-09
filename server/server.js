@@ -14,6 +14,7 @@ const apns = require('./lib/apns');
 const livemic = require('./lib/livemic');
 const upgrade = require('./lib/upgrade');
 const { createAuth, createGate, publishFallbackConfig } = require('./lib/auth');
+const { createRowSigner } = require('./lib/rowsign');
 const { etNowString, etStringAt } = require('./lib/dates');
 const { lateMoment } = require('./lib/score');
 const { timed } = require('./lib/timed');
@@ -46,6 +47,7 @@ if (!HUB_SIGNING_KEY) {
   console.error('HUB_SIGNING_KEY is not set; refusing to start');
   process.exit(1);
 }
+const rowSigner = createRowSigner(HUB_SIGNING_KEY);   // lib/rowsign.js: door_commands carry its token
 const auth = createAuth({ password: HUB_PASSWORD, deviceToken: TV_TOKEN, signingKey: HUB_SIGNING_KEY,
                           supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_KEY });
 auth.start();
@@ -194,7 +196,7 @@ const { MACHINE_NAME, deadLetter, desk, followUpSession, machineAwake, openSessi
 
 require('./routes/failures')({ followUpSession, gated, openSession, sb, sbWrite, sessionVerb, transferSession });
 require('./routes/ci')({ MACHINE_NAME, SUPABASE_KEY, SUPABASE_URL, followUpSession, gated, openSession, pub, sb, sbWrite });
-const { lanJoined, presenceEvent, doorEvent, doorCommandChanged, unlockFront } = require('./routes/switchbot')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });
+const { lanJoined, presenceEvent, doorEvent, doorCommandChanged, unlockFront } = require('./routes/switchbot')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb, rowSigner });
 const { lobbyRace, startRace } = require('./routes/lobby')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });
 const { handlePin } = require('./routes/doorpin')({ SUPABASE_KEY, SUPABASE_URL, gated, pushAll, sb, startRace, unlockFront });
 require('./routes/withings')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });

@@ -792,6 +792,16 @@ native app on its own address, never the kiosk, the machine clients or a signed-
 memory, so a restart clears it. There is no all-addresses cap: anyone could trip it on purpose. The
 watch's fallback (`voice-fallback`) keeps its own count of the same kind (data-layer `00163`).
 
+**Signed command rows** (`lib/rowsign.js`). A consumer that acts on a row only the hub writes does not
+trust the row for being there, since anything holding the Supabase service key can insert one. The hub
+puts a `token` on it, `<table>.v1.<fields>.<epoch ms>.<nonce>.<Ed25519 signature>`, signed with the key
+whose 32-byte seed is `HUB_SIGNING_KEY`; the consumer verifies it with the public key compiled into it,
+checks the fields match the row and the time is within 60 s, and the table keeps tokens unique so one
+cannot be copied into a second row. Signed today: `door_commands` (want), checked by data-layer
+`door/hubsig.py` before the Bluetooth commander touches the lock. Rotating `HUB_SIGNING_KEY` signs every
+browser out AND changes the public key, which then has to be replaced in each consumer
+(`HUB_PUBLIC_KEY` in `door/hubsig.py`) before their commands are accepted again.
+
 **From a shell, call it with `bin/hub <METHOD> <path> [json | @file]`** (`bin/hub GET /api/status`), on the
 Mac or the Pi. It reads the kiosk token from `$HUB_TOKEN` or this repo's gitignored `.env` and hands
 it to curl on a config descriptor, so the token is never in a command line, its output or `ps`. Do

@@ -22,7 +22,7 @@ const CRED_S = 12 * 3600;
 // How long after this process starts a share's first-picture time still includes the start itself.
 const STARTUP_MS = 30000;
 
-module.exports = function ({ gated, sb, sbInsert, sbWrite }) {
+module.exports = function ({ gated, sb, sbInsert, sbWrite, rowSigner }) {
   const SECRET = process.env.TURN_SECRET, HOST = process.env.TURN_HOST;
   if (!SECRET || !HOST) console.error('[screen] TURN_SECRET or TURN_HOST is not set: shares will connect only where the two ends can reach each other');
 
@@ -63,6 +63,8 @@ module.exports = function ({ gated, sb, sbInsert, sbWrite }) {
     try {
       const ok = await sbInsert('screen_shares', {
         id, target: 'mac', offer: b.offer, ice: iceServers('mac'),
+        // The Mac answers only a share the hub signed, for this id and this offer (lib/rowsign.js).
+        token: rowSigner.token('screen_shares', [id, crypto.createHash('sha256').update(b.offer).digest('base64url')]),
         session: typeof b.session === 'string' ? b.session.slice(0, 64) : null,
         source: String(req.get('user-agent') || '').slice(0, 200) || null,
       });

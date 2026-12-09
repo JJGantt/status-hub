@@ -16,9 +16,10 @@ closes the ask itself.
    video offer with a data channel `input`, waits for its relay candidate (at most 2 s; no trickle), and posts it
    (`POST /api/screen`).
 2. The hub (`routes/screenshare.js`) inserts a `screen_shares` row carrying the offer and the Mac's own
-   TURN credentials.
-3. The Mac's screen agent (data-layer `src/screenAgent.ts`, inside the handoff agent's process) claims
-   the row and starts `hands/bin/screenshare` (data-layer `hands/screenshare.swift`), which answers as soon as its own relay candidate is in (at most 2.5 s).
+   TURN credentials, and the hub's signature over its id and offer (`token`, HUB-INTERNALS § Signed command
+   rows).
+3. The Mac's screen agent (data-layer `src/screenAgent.ts`, inside the handoff agent's process) refuses a
+   row whose token does not verify (marked `failed`, reported), then claims the row and starts `hands/bin/screenshare` (data-layer `hands/screenshare.swift`), which answers as soon as its own relay candidate is in (at most 2.5 s).
    The agent writes the answer back; the phone's held `GET /api/screen/:id?wait=20` is woken by the
    row's realtime update and returns it.
 4. Media flows peer to peer, or through the TURN relay. Input comes back on the data channel and the

@@ -207,7 +207,7 @@ const { musicChanged, musicRequestDone } = require('./routes/music')({ gated, sb
 
 const prompts = require('./routes/prompts')({ auth, gated, pushAll, pushSessions, sb });
 const handoffs = require('./routes/handoffs')({ gated, pushAll, pushSessions, sb, sbInsert });
-const screenshare = require('./routes/screenshare')({ gated, sb, sbInsert, sbWrite });
+const screenshare = require('./routes/screenshare')({ gated, sb, sbInsert, sbWrite, rowSigner });
 const tabs = require('./routes/tabs')({ auth, gated, pushSessions, sb, sbWrite });
 
 require('./routes/streams')({ gated });

@@ -798,9 +798,10 @@ puts a `token` on it, `<table>.v1.<fields>.<epoch ms>.<nonce>.<Ed25519 signature
 whose 32-byte seed is `HUB_SIGNING_KEY`; the consumer verifies it with the public key compiled into it,
 checks the fields match the row and the time is within 60 s, and the table keeps tokens unique so one
 cannot be copied into a second row. Signed today: `door_commands` (want), checked by data-layer
-`door/hubsig.py` before the Bluetooth commander touches the lock. Rotating `HUB_SIGNING_KEY` signs every
+`door/hubsig.py` before the Bluetooth commander touches the lock; `screen_shares` (id and the sha256 of
+the offer), checked by data-layer `src/hubsig.ts` before the Mac's screen agent streams the screen. Rotating `HUB_SIGNING_KEY` signs every
 browser out AND changes the public key, which then has to be replaced in each consumer
-(`HUB_PUBLIC_KEY` in `door/hubsig.py`) before their commands are accepted again.
+(`HUB_PUBLIC_KEY` in `door/hubsig.py` and `src/hubsig.ts`) before their commands are accepted again.
 
 **From a shell, call it with `bin/hub <METHOD> <path> [json | @file]`** (`bin/hub GET /api/status`), on the
 Mac or the Pi. It reads the kiosk token from `$HUB_TOKEN` or this repo's gitignored `.env` and hands

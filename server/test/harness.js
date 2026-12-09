@@ -14,7 +14,8 @@ const SERVER = path.join(__dirname, '..', 'server.js');
 const sha256hex = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 // PostgREST, as far as the hub uses it: GET with eq./in./is.null filters, POST (insert), PATCH, DELETE,
-// and GET rpc/<function> (`rpc` below). Every table starts empty. `tables` is exposed so a test can seed or inspect rows.
+// and GET rpc/<function> (`rpc` below). Every table starts empty. `tables` is exposed so a test can seed or inspect rows,
+// and `reads` lists every GET as `table?query`, so a test can check what a route asked for.
 function fakeSupabase() {
   const tables = {};
   const matches = (row, params) => {
@@ -44,7 +45,11 @@ function fakeSupabase() {
       if (api.failWrites && req.method !== 'GET') { res.statusCode = 500; return res.end('{}'); }
       // `slowReads[table]` holds a read back that long, so a test can land a write inside it.
       if (req.method === 'GET') {
-        const answer = () => res.end(JSON.stringify(rows.filter((r) => matches(r, u.searchParams))));
+        api.reads.push(u.pathname.slice(9) + u.search);
+        // A plain column list is honoured, so a route that reads a column it did not select gets nothing.
+        const cols = (u.searchParams.get('select') || '*').split(',');
+        const pick = cols.every((c) => /^\w+$/.test(c)) ? (r) => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]])) : (r) => r;
+        const answer = () => res.end(JSON.stringify(rows.filter((r) => matches(r, u.searchParams)).map(pick)));
         return api.slowReads[m[1]] ? setTimeout(answer, api.slowReads[m[1]]) : answer();
       }
       const hit = rows.filter((r) => matches(r, u.searchParams));
@@ -70,7 +75,7 @@ function fakeSupabase() {
     muscle_volume: () => ({ window: [], bouts: [], days: [], targets: { _default: 14 } }),
     desk_sessions_state: () => ({ numbers: {}, focus: { session_id: null, pinned: false, pending: false } }),
   };
-  api = { tables, rpc, failWrites: false, slowReads: {}, close: () => server.close() };
+  api = { tables, rpc, failWrites: false, slowReads: {}, reads: [], close: () => server.close() };
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
     api.url = `http://127.0.0.1:${server.address().port}`;
     resolve(api);

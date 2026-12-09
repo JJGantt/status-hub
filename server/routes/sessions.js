@@ -9,7 +9,7 @@ const { fail } = require('../lib/httpfail');
 module.exports = function (ctx) {
   const {
     DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, cleanSaid, convOfRow, ensureLog, gated, liveLine,
-    markSeen, numbered, rowConv, sb, sbInsert, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll, pendingPrompt, openHandoff, sessionTabs,
+    markSeen, numbered, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll, pendingPrompt, openHandoff, sessionTabs,
   } = ctx;
 
   // ---- desk control: repo picker -> a fresh Claude session on a machine ----
@@ -119,14 +119,37 @@ module.exports = function (ctx) {
   // says how many there are, and `?parked=all` (the phone's pane, scrolled to its end) asks for the rest.
   const PARKED = 25;
 
+  // Every desk_sessions column the list reads, less the reply and the prompt (`withText`).
+  const LIST_COLUMNS = ['id', 'claude_session_id', 'label', 'custom_title', 'repo', 'worker', 'status', 'working',
+    'bg_agents', 'bg_shells', 'bg_shell', 'active_at', 'reply_at', 'started', 'seen_at', 'hidden_at', 'summary', 'agent'].join(',');
+  // The ids go in the URL, so a long list (`?parked=all`) is read in batches.
+  const TEXT_BATCH = 100;
+  async function withText(rows) {
+    const batches = [];
+    for (let i = 0; i < rows.length; i += TEXT_BATCH) batches.push(rows.slice(i, i + TEXT_BATCH));
+    const got = await Promise.all(batches.map((b) =>
+      sb(`desk_sessions?select=id,last_reply,last_prompt&id=in.(${b.map((s) => encodeURIComponent(s.id)).join(',')})`)));
+    const byId = new Map(got.flat().filter(Boolean).map((t) => [t.id, t]));
+    for (const s of rows) {
+      const t = byId.get(s.id);
+      s.last_reply = t ? t.last_reply : null;
+      s.last_prompt = t ? t.last_prompt : null;
+    }
+  }
+
   async function buildSessions({ brief: allBrief = false, parked = PARKED } = {}) {
     // The NUMBER the user says out loud, the PINS and the SHOWN session (`focus`: the most recently pinned,
     // else the most recently active running one — what a wall's reply column shows) are
     // desk_sessions_state() in Postgres (data-layer 00164), the one definition the voice tools read too.
     // Pins are a set and head the list; each row says whether it is one. `pinned` says the shown session
     // is a pin rather than automatic.
+    // ONLY THE COLUMNS SOMETHING RENDERS, and never the long text for every row. `select=*` over every
+    // session ever started was 6 MB a build (last_prompt alone 3.7 MB: pasted messages), and a build runs
+    // on every desk_sessions change and every client fetch — on the hub's one core, which is the
+    // reply-time of every other route. The reply and prompt are fetched below for the rows being sent.
+    // Paged, because a single read stops at Supabase's 1000-row cap and the rows past it would vanish.
     const [sessions, state] = await Promise.all([
-      sb('desk_sessions?select=*&order=last_seen.desc'),
+      sbRange(`desk_sessions?select=${LIST_COLUMNS}&order=id`),
       sb('rpc/desk_sessions_state'),
     ]);
     for (const s of sessions || []) rowConv.set(s.id, s.claude_session_id || s.id);
@@ -204,10 +227,12 @@ module.exports = function (ctx) {
     const full = allBrief ? brief : (s) => ({ ...brief(s), last_reply: cleanSaid(s.last_reply) });
     const parkedAll = listed.filter((s) => s.status === 'evicted').sort(byActivity);
     const evicted = parkedAll.filter((s, i) => i < parked || pins.has(s.id));
+    const resident = listed.filter((s) => s.status === 'resident').sort(byActivity);
+    await withText([...resident, ...evicted]);
     return {
       // Resident = running now, reachable over Remote Control. Evicted = closed to free the machine
       // but resumable with full context, which is the distinction the panel has to make obvious.
-      resident: listed.filter((s) => s.status === 'resident').sort(byActivity).map(full),
+      resident: resident.map(full),
       evicted: evicted.map((s, i) => (i === 0 ? full(s) : brief(s))),
       parked_total: parkedAll.length,
       focus,

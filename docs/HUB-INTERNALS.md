@@ -1189,6 +1189,11 @@ capped payload. `?parked=all` lists every one — the phone's sessions pane asks
 scrolled to its end. Everything parked stays resumable by voice either way: the voice tools read
 `desk_sessions` themselves.
 
+A build reads every row's SHORT columns (`LIST_COLUMNS`, paged past Supabase's 1000-row cap) and the
+reply and prompt only for the rows it sends (`withText`). Never `select=*`: the list is rebuilt on every
+`desk_sessions` change and every client fetch, and the prompts of every session ever started (pasted
+messages included) are megabytes, read and parsed on the hub's one core each time.
+
 `POST /api/sessions/transfer` hands a session to the other home machine (a Fly session goes to the
 Pi), or to Fly when that one cannot take it. Two paths, matching the voice tool exactly: if the
 source machine is up it closes the session and flushes the mirror first; if it is not, the old row is

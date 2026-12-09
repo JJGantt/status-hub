@@ -1,0 +1,91 @@
+'use strict';
+// THE HUB'S OWN CPU, against the line a shared Fly VM is held to.
+//
+// A shared-cpu VM is guaranteed 1/16 of each core (6.25%) and bursts above it on a credit that refills
+// while it averages below that line; once the credit is spent Fly holds it to the line, the rest shows as
+// steal, and every request waits (health WATCHLIST, "Status hub CPU throttled"). So two things are reported,
+// each once per episode, as errors the responder turns into an incident:
+//   - the average over the last WINDOW climbing past HIGH, half the line, long before any credit runs out;
+//   - steal at all over the last STEAL_WINDOW, which is the throttle (or a neighbour) actually biting.
+// Read from /proc/stat at the heartbeat the hub already sends every minute (lib/jobs.js), since an average
+// is a reading over time and no event carries it.
+const fs = require('fs');
+
+const BASELINE = 0.0625;
+const HIGH = BASELINE / 2;
+const WINDOW_MS = 6 * 3600e3;
+const MIN_SPAN_MS = 3600e3;          // an average over less than an hour is a restart's start-up, not the load
+const STEAL_WINDOW_MS = 5 * 60e3;
+const STEAL_HIGH = 0.005;            // half a percent of the machine's time withheld
+
+/** The first line of /proc/stat as cumulative ticks: { busy, steal, total }, or null when unreadable. */
+function parseStat(text) {
+  const line = String(text || '').split('\n').find((l) => /^cpu\s/.test(l));
+  if (!line) return null;
+  const f = line.trim().split(/\s+/).slice(1).map(Number);
+  if (f.length < 8 || f.some((n) => !Number.isFinite(n))) return null;
+  // user nice system idle iowait irq softirq steal [guest guest_nice — already counted in user/nice]
+  const [user, nice, system, idle, iowait, irq, softirq, steal] = f;
+  const busy = user + nice + system + irq + softirq;
+  return { busy, steal, total: busy + idle + iowait + steal };
+}
+
+/**
+ * The rule, pure: given the samples so far ({ t, busy, steal, total }, oldest first) and what is already
+ * raised, what the readings are and which reports are now due.
+ */
+function judge(samples, raised = {}) {
+  const now = samples[samples.length - 1];
+  const since = (ms) => samples.find((s) => s.t >= now.t - ms) || samples[0];
+  const frac = (a, b, key) => (b.total - a.total > 0 ? (b[key] - a[key]) / (b.total - a.total) : 0);
+  const first = since(WINDOW_MS);
+  const span = now.t - first.t;
+  const avg = frac(first, now, 'busy');
+  const stealNow = frac(since(STEAL_WINDOW_MS), now, 'steal');
+  const high = span >= MIN_SPAN_MS && avg > HIGH;
+  const stealing = now.t - since(STEAL_WINDOW_MS).t > 0 && stealNow > STEAL_HIGH;
+  return {
+    avg, span, steal: stealNow,
+    raiseHigh: high && !raised.high, clearHigh: !high && !!raised.high,
+    raiseSteal: stealing && !raised.steal, clearSteal: !stealing && !!raised.steal,
+  };
+}
+
+const pct = (x) => (100 * x).toFixed(2) + '%';
+
+function createCpuWatch({ read = () => fs.readFileSync('/proc/stat', 'utf8'), now = Date.now, log = console } = {}) {
+  const samples = [];
+  const raised = { high: false, steal: false };
+  let unreadable = false;
+  /** One reading; answers the figures to ride on the heartbeat, or null where there is no /proc (a Mac). */
+  function sample() {
+    let s;
+    try { s = parseStat(read()); }
+    catch (e) {
+      if (e.code === 'ENOENT') return null;   // not Linux: local development
+      if (!unreadable) log.error('[cpuwatch] /proc/stat could not be read:', e.message);
+      unreadable = true;
+      return null;
+    }
+    if (!s) {
+      if (!unreadable) log.error('[cpuwatch] /proc/stat had no cpu line it could read');
+      unreadable = true;
+      return null;
+    }
+    unreadable = false;
+    const t = now();
+    samples.push({ t, ...s });
+    while (samples.length > 2 && samples[1].t <= t - WINDOW_MS) samples.shift();
+    const j = judge(samples, raised);
+    if (j.raiseHigh) log.error(`[cpuwatch] the hub's CPU averaged ${pct(j.avg)} of a core over the last ${(j.span / 3600e3).toFixed(1)} h, past ${pct(HIGH)}: a shared-cpu-1x VM is held to ${pct(BASELINE)} once its burst credit is spent`);
+    if (j.clearHigh) log.log(`[cpuwatch] the hub's CPU average is back to ${pct(j.avg)}`);
+    if (j.raiseSteal) log.error(`[cpuwatch] Fly withheld ${pct(j.steal)} of the hub's CPU time over the last 5 min (steal): its shared-CPU burst credit is spent, or a neighbour is taking the core`);
+    if (j.clearSteal) log.log(`[cpuwatch] steal is back to ${pct(j.steal)}`);
+    if (j.raiseHigh || j.clearHigh) raised.high = j.raiseHigh;
+    if (j.raiseSteal || j.clearSteal) raised.steal = j.raiseSteal;
+    return { cpu_avg: +j.avg.toFixed(4), cpu_span_h: +(j.span / 3600e3).toFixed(2), cpu_steal: +j.steal.toFixed(4) };
+  }
+  return { sample };
+}
+
+module.exports = { createCpuWatch, parseStat, judge, BASELINE, HIGH };

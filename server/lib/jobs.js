@@ -4,6 +4,7 @@
 // server.js; `start` arms the timers once the server is listening.
 const ops = require('./report');
 const weightReminder = require('./weightReminder');
+const { createCpuWatch } = require('./cpuwatch');
 const { createCreatineCheck } = require('./creatine');
 const { taskDeadline } = require('./score');
 const { createListAudio, itemAudioPaths, KEEP_REMOVED_DAYS } = require('./listaudio');
@@ -285,8 +286,10 @@ function createJobs(ctx) {
 
     // The hub's heartbeat comes from this loop: it runs every minute doing real work, so a hub whose event
     // loop is wedged goes quiet to the responder the same way a dead one does.
-    setInterval(() => { ops.beat(60); dueTick().catch((e) => console.error('[due] error', e.message)); }, 60000);
-    ops.beat(60);   // at boot too, so a restart does not leave a minute's gap on top of the deploy's own
+    // Each beat also reads the machine's CPU against the shared-VM line and carries the figures (lib/cpuwatch.js).
+    const cpu = createCpuWatch();
+    setInterval(() => { ops.beat(60, cpu.sample()); dueTick().catch((e) => console.error('[due] error', e.message)); }, 60000);
+    ops.beat(60, cpu.sample());   // at boot too, so a restart does not leave a minute's gap on top of the deploy's own
 
     // A BACKSTOP, not the mechanism — an INSERT on `reports` fires reportTick directly (startRealtime).
     // This only covers an event the subscription missed while deaf, so it is minutes rather than the 20s

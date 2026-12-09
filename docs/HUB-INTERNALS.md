@@ -1775,6 +1775,13 @@ it does to the hub), and its heartbeat go to the ops responder (health/responder
 every machine and service and starts the agent; it also detects a machine going silent, without
 depending on Supabase.
 
+**The hub watches its own CPU** (`lib/cpuwatch.js`), because it runs on a shared-cpu-1x VM: Fly holds a
+shared VM to 6.25% of a core once its burst credit is spent, and at that line every request waits. Each
+minute's heartbeat reads `/proc/stat` and carries `cpu_avg` (over the last six hours), `cpu_span_h` and
+`cpu_steal` (last five minutes) in its `info`. An average past 3.13% (half the line, judged once an hour
+of samples exists) or steal past 0.5% is logged as an error, once per episode, which opens an incident:
+find what is spending the CPU, or move the VM to performance-1x in `server/fly.toml`.
+
 **Every client failure reaches it by default, through `/api/clientlog`.** A page's uncaught errors, its
 `console.error`, and every same-origin `fetch` that fails or answers 4xx (`public/shared.js`; not while the
 page is hidden, when iOS kills its requests) are `ev: 'error'` lines. The iPhone app's native failures go

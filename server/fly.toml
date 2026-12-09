@@ -15,13 +15,15 @@ primary_region = "iad"
   min_machines_running = 1
 
 [[vm]]
-  # A dedicated core, not shared-cpu: the hub's own work averages about 6% of a core, which is a shared-1x
-  # machine's whole baseline, so once Fly's burst balance runs out it holds the VM to that share (the rest
-  # shows as steal) and every request waits; dashboard builds took 10-60 s and phone and Mac calls timed out.
-  size = "performance-1x"
+  # Shared, and its average has to stay well under a shared-1x core's baseline (6.25%): Fly lets the VM
+  # burst to a whole core on a credit that refills below that line, and once it is spent holds the VM to
+  # the baseline (the rest shows as steal), so every request waits; dashboard builds took 10-60 s and
+  # phone and Mac calls timed out at a 5.9% average. performance-1x (a dedicated core, 2 GB) removes the
+  # cap, and is the answer if the hub's own work genuinely grows.
+  size = "shared-cpu-1x"
   # Not 256 MB: node holds ~100 MB, and at 256 MB ffmpeg's shared libraries no longer fit in the
   # page cache beside it, so every ffmpeg launch (the watch's live remux, the speaker check, a
   # re-encode) re-reads them off disk and takes 7-20 s instead of a fraction of one. Every voice
   # command waits on at least one of those. 1 GB since the end check on a streamed watch command
-  # (lib/liveend.js) runs `claude -p`, about 250 MB while it answers. 2 GB is performance-1x's smallest.
-  memory = "2gb"
+  # (lib/liveend.js) runs `claude -p`, about 250 MB while it answers.
+  memory = "1gb"

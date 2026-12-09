@@ -812,6 +812,12 @@ the Pi and on Fly) check it against the public keys in voice-pipeline `orchestra
 (`refuseUnsigned`, called on every pending row before anything else). A new signer, or a rotated key, is
 a change to that list.
 
+`voice_requests` work the same way: every row the hub enqueues goes through `signVoiceRequest`
+(`routes/voice.js` `enqueue`), whose token covers the id and the sha256 of the fields the voice worker acts
+on (transcript, alt_transcript, source, always_on, about_id, attachments, route). The worker checks it
+against voice-pipeline `shared/voicesign.py`, where the hub is one signer among the voice writers. A new
+insert into `voice_requests` here goes through `enqueue`, or the worker refuses it.
+
 The `app_settings` rows that decide whether the door may open, `door_unlock_modes` and `presence_devices`,
 are signed the same way (`lib/signedsetting.js`): the hub writes a MAC beside each (`<key>_mac`, keyed
 from `HUB_SIGNING_KEY`), and a value without a valid one reads as unset, turning every unlocking approach
@@ -819,7 +825,7 @@ off and relock on, and is reported. Change them through the hub (`POST /api/door
 editing the row; a hand edit switches the approaches off. Rotating `HUB_SIGNING_KEY` signs every
 browser out AND changes the public key, which then has to be replaced in each consumer
 (`HUB_PUBLIC_KEY` in `door/hubsig.py` and `src/hubsig.ts`, and `hub` in voice-pipeline
-`orchestrator/src/desksign.js`) before their commands are accepted again.
+`orchestrator/src/desksign.js` and `shared/voicesign.py`) before their commands are accepted again.
 
 **From a shell, call it with `bin/hub <METHOD> <path> [json | @file]`** (`bin/hub GET /api/status`), on the
 Mac or the Pi. It reads the kiosk token from `$HUB_TOKEN` or this repo's gitignored `.env` and hands

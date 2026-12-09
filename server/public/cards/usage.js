@@ -1,5 +1,6 @@
 // Claude usage: two hairline bars pinned across the very top of every wall (the TV walls and the phone
-// home, all `body.tv`), filling left to right — the 5-hour window on top, the weekly one under it. Fixed
+// home, all `body.tv`), filling left to right — the 5-hour window on top, the weekly one under it. A plan
+// with no 5-hour limit has no 5-hour reading (`five_hour` null), and only the weekly bar is drawn. Fixed
 // and overlaid, so nothing on the page moves to make room. The server computes the fills
 // (`claude_usage`, lib/usage.js buildUsage); this only paints them.
 export function render(s) {
@@ -16,6 +17,8 @@ export function render(s) {
   }
   const paint = (id, w) => {
     const f = document.getElementById(id);
+    f.parentElement.hidden = !w;
+    if (!w) return;
     f.style.width = `${w.pct}%`;
     f.classList.toggle('ub-hot', w.pct >= 90);
     f.classList.toggle('ub-warm', w.pct >= 75 && w.pct < 90);

@@ -8,8 +8,9 @@ struct UsageWindow: Decodable {
     let resets_in_min: Int?
 }
 
+/// `five_hour` is null on a plan with no 5-hour limit, and only the weekly row is shown.
 struct UsageFeed: Decodable {
-    let five_hour: UsageWindow
+    let five_hour: UsageWindow?
     let seven_day: UsageWindow
 }
 
@@ -41,7 +42,7 @@ struct UsageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let f = usage.feed {
-                row("5h", f.five_hour)
+                if let five = f.five_hour { row("5h", five) }
                 row("Week", f.seven_day)
             }
         }

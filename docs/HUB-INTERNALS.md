@@ -2116,7 +2116,9 @@ Two 2px bars pinned across the top of every `body.tv` page (the TV walls and the
 fixed and overlaid, so nothing else on the page moves. The frame carries `claude_usage`
 (`buildUsage`: each window's fill, reset time and minutes to reset) from the newest row of Supabase
 `claude_usage`, which arrives over realtime; the 15-minute backstop re-reads it. A window whose reset
-has passed paints empty until the next turn reports the new one.
+has passed paints empty until the next turn reports the new one. A plan with no 5-hour limit (Ultra)
+has no 5-hour reading: `five_hour` is null in the frame and in `/api/usage`, and the walls, the phone and
+the watch draw the weekly window alone.
 
 ## Watch battery bar
 

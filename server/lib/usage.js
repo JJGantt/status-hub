@@ -16,7 +16,8 @@ function createUsage({ sb }) {
     return usageCache.row;
   }
   // Fills 0-100 for the bars, and the minutes to each reset for whatever later shows them. A window whose
-  // reset has passed is empty until the next turn reports the new one.
+  // reset has passed is empty until the next turn reports the new one. A plan with no 5-hour limit has no
+  // 5-hour reading (five_hour_pct null, data-layer 00301), and `five_hour` is then null.
   function buildUsage(r) {
     if (!r) return null;
     const win = (pct, resets) => {
@@ -25,7 +26,7 @@ function createUsage({ sb }) {
       return { pct: over ? 0 : Math.max(0, Math.min(100, Number(pct) || 0)),
                resets_at: over ? null : resets, resets_in_min: over || ms === null ? null : Math.round(ms / 60000) };
     };
-    return { five_hour: win(r.five_hour_pct, r.five_hour_resets_at), seven_day: win(r.seven_day_pct, r.seven_day_resets_at),
+    return { five_hour: r.five_hour_pct == null ? null : win(r.five_hour_pct, r.five_hour_resets_at), seven_day: win(r.seven_day_pct, r.seven_day_resets_at),
              observed_at: r.observed_at };
   }
 

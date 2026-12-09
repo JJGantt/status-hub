@@ -60,3 +60,11 @@ test('his Wi-Fi devices are set through the hub and a hand edit of the row is ig
     headers: { 'X-Hub-Token': h.DEVICE_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ x: 'phone' }) });
   assert.equal(bad.status, 400);
 });
+
+test('a lobby race the hub starts is signed for its door', async () => {
+  await post('/api/lobby/open', { reason: 'test', door: 'north' });
+  const row = (supa.tables.lobby_races || []).at(-1);
+  assert.ok(row, 'no lobby_races row');
+  assert.ok(verifyRowToken(PUB, row.token, 'lobby_races', ['north']));
+  assert.equal(verifyRowToken(PUB, row.token, 'lobby_races', ['main']), false);
+});

@@ -201,7 +201,7 @@ require('./routes/ci')({ MACHINE_NAME, SUPABASE_KEY, SUPABASE_URL, followUpSessi
 const signedSettings = createSignedSettings({ signingKey: HUB_SIGNING_KEY, sb, putSetting,
   report: (msg) => ops.report(msg, { service: 'status-hub:switchbot' }) });
 const { lanJoined, presenceEvent, doorEvent, doorCommandChanged, unlockFront } = require('./routes/switchbot')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb, rowSigner, signedSettings });
-const { lobbyRace, startRace } = require('./routes/lobby')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb, signedSettings });
+const { lobbyRace, startRace } = require('./routes/lobby')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb, signedSettings, rowSigner });
 const { handlePin } = require('./routes/doorpin')({ SUPABASE_KEY, SUPABASE_URL, gated, pushAll, sb, startRace, unlockFront });
 require('./routes/withings')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });
 require('./routes/gmailpush')({ SUPABASE_KEY, SUPABASE_URL, handlePin, pub, sb });

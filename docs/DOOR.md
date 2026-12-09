@@ -158,7 +158,9 @@ messages to the phone, whose Shortcuts automation (a Message or Mail trigger, Ru
 door on the first to land and then reports which one it was.
 
 - **A race** is a `lobby_races` row (data-layer 00219) with a one-time `nonce`, started by
-  `POST /api/lobby/open` (`{reason}`) or the data MCP's `front_door` op `lobby`. Every path sends
+  `POST /api/lobby/open` (`{reason}`) or the data MCP's `front_door` op `lobby`, which calls that route.
+  The hub writes every race and signs it (`token`, HUB-INTERNALS § Signed command rows); the hub and the
+  Mac's iMessage sender act only on a signed race, and report one that is not. Every path sends
   `open-lobby-7731 <door> <nonce> <path>`:
   - `email`: the hub, through the Gmail API (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
     `GOOGLE_REFRESH_TOKEN` on Fly), to `app_settings.lobby_icloud_email`. iCloud mail reaches Apple Mail

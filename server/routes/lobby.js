@@ -18,6 +18,7 @@ const NO_ARRIVAL_MS = 90e3;
 // a race this much earlier than the measured time a race takes (docs/DOOR.md § Lobby approach).
 const LEEWAY_S = 5;
 
+const { verifyRowToken } = require('../lib/rowsign');
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL, gated, pub, sb } = ctx;
   const report = (msg) => ops.report(msg, { service: 'status-hub:lobby' });
@@ -65,6 +66,13 @@ module.exports = function (ctx) {
   const started = new Set();
   async function raceStarted(race) {
     if (!race || started.has(race.id)) return;
+    // Every race is started by the hub (this file, and POST /api/lobby/open for the data MCP), which signs
+    // it; a row anything else wrote is reported and never sent (lib/rowsign.js).
+    if (!verifyRowToken(ctx.rowSigner.publicKey, race.token, 'lobby_races', [race.door || 'main'])) {
+      started.add(race.id);
+      report(`Lobby race ${race.id} was not started by the hub (no valid token); not sending it`);
+      return;
+    }
     started.add(race.id);
     setTimeout(() => started.delete(race.id), 10 * 60e3);
     const sent = [await send(race, 'email', sendEmail)];
@@ -84,7 +92,7 @@ module.exports = function (ctx) {
       const reason = typeof (req.body || {}).reason === 'string' ? req.body.reason.slice(0, 60) : 'hub';
       const door = (req.body || {}).door || 'main';
       if (!DOORS.includes(door)) return res.status(400).json({ error: `door must be one of ${DOORS.join(', ')}` });
-      const race = await insert('lobby_races', { reason, door }, true);
+      const race = await insert('lobby_races', { reason, door, token: ctx.rowSigner.token('lobby_races', [door]) }, true);
       raceStarted(race);
       res.json({ id: race.id, started: race.created_at });
     } catch (e) {
@@ -267,7 +275,7 @@ module.exports = function (ctx) {
 
   // Start a race from inside the hub (the PIN by text or email): the row, its paths sent.
   async function startRace(reason, door = 'main') {
-    const race = await insert('lobby_races', { reason, door }, true);
+    const race = await insert('lobby_races', { reason, door, token: ctx.rowSigner.token('lobby_races', [door]) }, true);
     raceStarted(race);
     return race;
   }

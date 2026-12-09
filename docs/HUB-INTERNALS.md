@@ -799,7 +799,9 @@ whose 32-byte seed is `HUB_SIGNING_KEY`; the consumer verifies it with the publi
 checks the fields match the row and the time is within 60 s, and the table keeps tokens unique so one
 cannot be copied into a second row. Signed today: `door_commands` (want), checked by data-layer
 `door/hubsig.py` before the Bluetooth commander touches the lock; `screen_shares` (id and the sha256 of
-the offer), checked by data-layer `src/hubsig.ts` before the Mac's screen agent streams the screen.
+the offer), checked by data-layer `src/hubsig.ts` before the Mac's screen agent streams the screen;
+`lobby_races` (door), checked by `routes/lobby.js` itself and by data-layer `src/lobby.ts` before a message
+goes to his phone.
 
 The `app_settings` rows that decide whether the door may open, `door_unlock_modes` and `presence_devices`,
 are signed the same way (`lib/signedsetting.js`): the hub writes a MAC beside each (`<key>_mac`, keyed

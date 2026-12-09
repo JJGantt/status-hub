@@ -3,6 +3,7 @@
 // circular-import temporal-dead-zone that bites a shared `const` imported from core.js).
 import { openHandoff } from './handoff.js';
 import { openImage } from './imgview.js';
+import { requestFailureVerdict } from './reqfail.js';
 
 // Every page's uncaught error reaches the hub as a client-log line with `ev: 'error'`, and the hub hands
 // it to the ops responder (health/responder). Here, in the first module every page evaluates, so it is
@@ -55,7 +56,10 @@ console.error = (...args) => {
 // and not once the page is unloading: a reload cancels every request still in flight and WebKit rejects
 // each as "Load failed". That is the common case, not a rare one: a phone returning to the hub after a
 // deploy reloads (safeReload, from core.js's visibilitychange) at the same instant it refetches its cards.
-let leaving = false;
+// A request in flight when the page went hidden is cut by the suspend, and its failure lands only once the
+// page is back in front; `hiddenAt` is what tells it apart from a failure the page met while visible.
+let leaving = false, hiddenAt = 0;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') hiddenAt = Date.now(); });
 addEventListener('pagehide', () => { leaving = true; });
 addEventListener('pageshow', () => { leaving = false; });   // back from the back-forward cache
 const pageFetch = window.fetch.bind(window);
@@ -67,18 +71,33 @@ window.fetch = async (input, init) => {
   // The hub never answered, so this is the connection: the phone's network dropping every request in
   // flight at once while the hub keeps serving. A card refetches on its next update, so it is counted
   // under one fingerprint, raised past its watch; a hub that is really down is caught by its own beat.
+  const startedAt = Date.now();
   const say = (why, noAnswer) => {
     if (!watched) return;
     lastRequestFailure = { why, at: Date.now() };
-    if (document.visibilityState === 'hidden' || leaving) return;
-    if (Date.now() - wokeAt < 3000) reportPageOccurrence(`request failed after the page was frozen ${Math.round(frozeFor / 1000)}s: ${method} ${url.pathname}: ${why}`);
-    else if (noAnswer) reportPageOccurrence(`request got no answer from the network: ${why}`, `${method} ${url.pathname}`);
-    else reportPageError(`request failed: ${method} ${url.pathname}: ${why}`);
+    const verdict = requestFailureVerdict({ hidden: document.visibilityState === 'hidden', leaving, now: Date.now(),
+      startedAt, hiddenAt, wokeAt, noAnswer });
+    if (verdict === 'suspended') reportPageOccurrence(`request cut by the page being suspended: ${why}`, `${method} ${url.pathname}`);
+    else if (verdict === 'frozen') reportPageOccurrence(`request failed after the page was frozen ${Math.round(frozeFor / 1000)}s: ${method} ${url.pathname}: ${why}`);
+    else if (verdict === 'noanswer') reportPageOccurrence(`request got no answer from the network: ${why}`, `${method} ${url.pathname}`);
+    else if (verdict === 'error') reportPageError(`request failed: ${method} ${url.pathname}: ${why}`);
   };
   let r;
   try { r = await pageFetch(input, init); } catch (e) {
     if (!(e && e.name === 'AbortError')) say(e && e.message || String(e), e instanceof TypeError);
     throw e;
+  }
+  // Reading the answer fails too: a body cut mid-stream by a suspend parses as truncated JSON ("The string did
+  // not match the expected pattern"). It goes through the same rule as the request's own failure, and the
+  // call site's console.error for it is then held to the console like any other.
+  if (watched) for (const m of ['json', 'text']) {
+    const read = r[m].bind(r);
+    r[m] = async () => {
+      try { return await read(); } catch (e) {
+        if (!(e && e.name === 'AbortError')) say(e && e.message || String(e), false);
+        throw e;
+      }
+    };
   }
   if (!r.ok && r.status < 500) say(`HTTP ${r.status}`);
   // A 5xx is the hub's to report (it did, when it answered it), or Fly's proxy answering while the hub

@@ -87,6 +87,7 @@ const DEVICE_TOKEN = 'test-device-token';
 const OWNER_TOKEN = 'test-owner-token';
 const OWNER_KEY = 'test-anthropic-key';
 const PASSWORD_TOKEN = sha256hex('status-hub:' + PASSWORD);
+const SIGNING_KEY = 'test-hub-signing-key';
 
 // Start the hub on a free port. Resolves once it is listening and has loaded its sessions.
 async function startHub(supa, env = {}) {
@@ -99,7 +100,7 @@ async function startHub(supa, env = {}) {
     env: {
       PATH: process.env.PATH, HOME: spool, TZ: process.env.TZ || 'UTC',
       PORT: String(port), SUPABASE_URL: supa.url, SUPABASE_KEY: 'test-service-key',
-      HUB_PASSWORD: PASSWORD, TV_TOKEN: DEVICE_TOKEN,
+      HUB_PASSWORD: PASSWORD, TV_TOKEN: DEVICE_TOKEN, HUB_SIGNING_KEY: SIGNING_KEY,
       CG_OWNER_TOKEN_SHA256: sha256hex(OWNER_TOKEN), CG_OWNER_KEY_SHA256: sha256hex(OWNER_KEY),
       OPS_TOKEN: '', OPS_URLS: 'http://127.0.0.1:9', OPS_SPOOL: path.join(spool, 'ops-spool.jsonl'),
       ...env,
@@ -166,5 +167,5 @@ const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.
 const WKWEBVIEW = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
 const NAV = { 'Sec-Fetch-Mode': 'navigate', Accept: 'text/html' };
 
-module.exports = { fakeSupabase, startHub, setCookie, sha256hex, PASSWORD, DEVICE_TOKEN, PASSWORD_TOKEN,
+module.exports = { fakeSupabase, startHub, setCookie, sha256hex, PASSWORD, DEVICE_TOKEN, PASSWORD_TOKEN, SIGNING_KEY,
                    OWNER_TOKEN, OWNER_KEY, SAFARI, WKWEBVIEW, NAV };

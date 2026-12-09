@@ -3,8 +3,10 @@
 // (`X-Hub-Token`, or `Authorization: Bearer`):
 //
 //   - a SESSION, `s.<id>.<secret>`: what /login sets. One `hub_sessions` row per browser (data-layer
-//     00153), holding only the secret's SHA-256, so any one of them, or all, can be revoked without
-//     touching the password (`revoke`).
+//     00153), holding only `secret_mac`, an HMAC of the secret's SHA-256 keyed by a key derived from
+//     HUB_SIGNING_KEY (data-layer 00308). The key is a Fly secret held only here, so a row written by
+//     anyone else holding the database key never signs anyone in. Any one session, or all, can be
+//     revoked without touching the password (`revoke`).
 //   - the DEVICE token, TV_TOKEN: the kiosk, the bedroom TV, and every machine client (bin/hub, the
 //     voice worker, the responder). Sent in a header. A browser that can only be given a URL (the
 //     Pi's kiosk) loads a PAGE once with it as `?token=`, and the gate trades that for the DEVICE
@@ -113,12 +115,15 @@ function guessLimit({ windowMs = GUESS_WINDOW_MS, max = GUESS_MAX } = {}) {
 // the device cookie, which are checked against random secrets and never against the password.
 const passwordShaped = (v) => !!v && !/^[sd]\./.test(v);
 
-function createAuth({ password, deviceToken, supabaseUrl, supabaseKey }) {
+function createAuth({ password, deviceToken, signingKey, supabaseUrl, supabaseKey }) {
+  if (!signingKey) throw new Error('createAuth: signingKey (HUB_SIGNING_KEY) is required');
+  const SESSION_KEY = crypto.createHmac('sha256', signingKey).update('status-hub session mac').digest();
+  const sessionMac = (secret) => crypto.createHmac('sha256', SESSION_KEY).update(sha256hex(secret)).digest('hex');
   const PASSWORD_TOKEN = sha256hex('status-hub:' + password);
   const DEVICE_COOKIE = deviceToken
     ? 'd.' + crypto.createHmac('sha256', deviceToken).update('status-hub device cookie').digest('hex') : '';
 
-  const sessions = new Map();   // id -> { secret_sha256, revoked_at, created_at, via, user_agent, ip }
+  const sessions = new Map();   // id -> { secret_mac, revoked_at, created_at, via, user_agent, ip }
   let ready = false;
 
   async function rest(path, init = {}) {
@@ -132,13 +137,13 @@ function createAuth({ password, deviceToken, supabaseUrl, supabaseKey }) {
   }
 
   function remember(row) {
-    sessions.set(row.id, { secret_sha256: row.secret_sha256, revoked_at: row.revoked_at || null,
+    sessions.set(row.id, { secret_mac: row.secret_mac, revoked_at: row.revoked_at || null,
       created_at: row.created_at, via: row.via, user_agent: row.user_agent || '', ip: row.ip || '' });
   }
 
   // Every row, revoked ones included (a revoked id must still be recognised as revoked).
   async function load() {
-    const r = await rest('hub_sessions?select=id,secret_sha256,created_at,via,user_agent,ip,revoked_at');
+    const r = await rest('hub_sessions?select=id,secret_mac,created_at,via,user_agent,ip,revoked_at');
     const rows = await r.json();
     sessions.clear();
     for (const row of rows) remember(row);
@@ -156,7 +161,7 @@ function createAuth({ password, deviceToken, supabaseUrl, supabaseKey }) {
   // A realtime change to hub_sessions (a revocation made in SQL). The payload is the row itself.
   function onChange(p) {
     if (p.eventType === 'DELETE') { if (p.old && p.old.id) sessions.delete(p.old.id); return; }
-    if (p.new && p.new.id && p.new.secret_sha256) remember(p.new);
+    if (p.new && p.new.id) remember(p.new);
   }
 
   const clientIp = (req) => String(req.headers['fly-client-ip'] || req.ip || '');
@@ -175,7 +180,7 @@ function createAuth({ password, deviceToken, supabaseUrl, supabaseKey }) {
       const [, id, secret] = value.split('.');
       if (!ready) return { kind: 'pending' };
       const s = id && secret && sessions.get(id);
-      if (s && !s.revoked_at && safeEqual(sha256hex(secret), s.secret_sha256)) return { kind: 'session', id };
+      if (s && s.secret_mac && !s.revoked_at && safeEqual(sessionMac(secret), s.secret_mac)) return { kind: 'session', id };
       return null;
     }
     if (DEVICE_COOKIE && value.startsWith('d.')) return safeEqual(value, DEVICE_COOKIE) ? { kind: 'device' } : null;
@@ -214,7 +219,7 @@ function createAuth({ password, deviceToken, supabaseUrl, supabaseKey }) {
   async function mint(req, via) {
     const id = crypto.randomUUID();
     const secret = crypto.randomBytes(32).toString('base64url');
-    const row = { id, secret_sha256: sha256hex(secret), via,
+    const row = { id, secret_mac: sessionMac(secret), via,
                   user_agent: String(req.headers['user-agent'] || '').slice(0, 300), ip: clientIp(req) };
     await rest('hub_sessions', { method: 'POST', body: JSON.stringify(row), headers: { Prefer: 'return=minimal' } });
     remember({ ...row, created_at: new Date().toISOString() });

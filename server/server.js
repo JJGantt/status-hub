@@ -41,7 +41,13 @@ if (!HUB_PASSWORD) {
 }
 // Device token: the kiosk, the bedroom TV and every machine client (lib/auth.js says how each sends it).
 const TV_TOKEN = process.env.TV_TOKEN || '';
-const auth = createAuth({ password: HUB_PASSWORD, deviceToken: TV_TOKEN, supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_KEY });
+const HUB_SIGNING_KEY = process.env.HUB_SIGNING_KEY;
+if (!HUB_SIGNING_KEY) {
+  console.error('HUB_SIGNING_KEY is not set; refusing to start');
+  process.exit(1);
+}
+const auth = createAuth({ password: HUB_PASSWORD, deviceToken: TV_TOKEN, signingKey: HUB_SIGNING_KEY,
+                          supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_KEY });
 auth.start();
 publishFallbackConfig({ auth, supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_KEY });
 // Groq Whisper for the in-app voice button (same model the ESP/Jarvis path uses).

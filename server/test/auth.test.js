@@ -275,6 +275,29 @@ describe('sessions across a restart', () => {
       assert.equal((await second.req('/api/todos', { headers: { Cookie: `hub=${dead}` } })).status, 401);
     } finally { await second.stop(); }
   });
+  test('a session row written without the signing key signs nobody in', async () => {
+    const id = '11111111-2222-3333-4444-555555555555', secret = 'forged-secret';
+    // What anyone holding the database key could write: the plain hash (the old scheme), or a MAC under
+    // any key but the hub's.
+    const forged = [
+      { secret_sha256: h.sha256hex(secret) },
+      { secret_mac: h.sha256hex(secret) },
+      { secret_mac: require('crypto').createHmac('sha256', 'not-the-key').update(h.sha256hex(secret)).digest('hex') },
+    ];
+    for (const cols of forged) {
+      supa.tables.hub_sessions.push({ id, via: 'login', created_at: new Date().toISOString(), revoked_at: null, ...cols });
+      const fresh = await h.startHub(supa);
+      try {
+        assert.equal((await fresh.req('/api/todos', { headers: { Cookie: `hub=s.${id}.${secret}` } })).status, 401);
+      } finally {
+        await fresh.stop();
+        supa.tables.hub_sessions = supa.tables.hub_sessions.filter((r) => r.id !== id);
+      }
+    }
+  });
+  test('the hub refuses to start without its signing key', async () => {
+    await assert.rejects(h.startHub(supa, { HUB_SIGNING_KEY: '' }));
+  });
   test('a session that cannot be stored is not issued', async () => {
     const broken = await h.startHub(supa, {});
     supa.failWrites = true;

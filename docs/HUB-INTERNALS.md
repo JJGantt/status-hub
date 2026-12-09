@@ -746,7 +746,10 @@ uses is `cg_orders_model_first` / `cg_orders_model_second` (§7).
 (`X-Hub-Token`, or `Authorization: Bearer`):
 
 - **A session**, `s.<id>.<secret>`: what `POST /login` sets, one `hub_sessions` row per browser
-  (data-layer `00153`, only the secret's SHA-256 stored). Ten years, like every hub cookie. Held in
+  (data-layer `00153`). The row holds only `secret_mac`, an HMAC of the secret's SHA-256 under a key
+  derived from `HUB_SIGNING_KEY` (data-layer `00308`), a Fly secret held only by this app, so a row
+  inserted by anything else holding the database key never signs anyone in. Rotating
+  `HUB_SIGNING_KEY` signs every browser out. Ten years, like every hub cookie. Held in
   memory, loaded at boot (a session cookie answers 503 until the load lands, never a bounce to
   /login) and kept current by realtime, so a revocation made in SQL applies at once.
 - **The device token** `TV_TOKEN`: the kiosk, the bedroom TV, and every machine client, in the header.
@@ -773,7 +776,7 @@ below), and the password-derived token when `HUB_PASSWORD` is changed (the nativ
 for it again).
 
 Every comparison is constant-time (`safeEqual`). The server refuses to start without
-`HUB_PASSWORD`.
+`HUB_PASSWORD` or `HUB_SIGNING_KEY`.
 
 **Guessing is limited per client address** (`guessLimit` in lib/auth.js). The password and the
 password-derived token are only as strong as the password, so every way to try one draws on one

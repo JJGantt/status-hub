@@ -8,11 +8,14 @@
 //                visible by then and only the request's own timeline shows what killed it.
 //   'frozen'     counted: the page woke from a freeze it stayed `visible` through less than 3 s ago.
 //   'noanswer'   counted: no HTTP answer at all, the connection's doing; the card refetches on its next update.
+//   'server'     counted: reading the answer to a 5xx failed, the page Fly's proxy serves while the hub restarts
+//                for a deploy parsed as JSON. The 5xx itself is the hub's to report, or its heartbeat's.
 //   'error'      raised: anything else, an answer the page could not use while it was in front of him.
-export function requestFailureVerdict({ hidden, leaving, now, startedAt, hiddenAt, wokeAt, noAnswer }) {
+export function requestFailureVerdict({ hidden, leaving, now, startedAt, hiddenAt, wokeAt, noAnswer, status }) {
   if (hidden || leaving) return 'none';
   if (hiddenAt >= startedAt) return 'suspended';
   if (now - wokeAt < 3000) return 'frozen';
   if (noAnswer) return 'noanswer';
+  if (status >= 500) return 'server';
   return 'error';
 }

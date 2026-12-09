@@ -72,13 +72,14 @@ window.fetch = async (input, init) => {
   // flight at once while the hub keeps serving. A card refetches on its next update, so it is counted
   // under one fingerprint, raised past its watch; a hub that is really down is caught by its own beat.
   const startedAt = Date.now();
-  const say = (why, noAnswer) => {
+  const say = (why, noAnswer, status) => {
     if (!watched) return;
     lastRequestFailure = { why, at: Date.now() };
     const verdict = requestFailureVerdict({ hidden: document.visibilityState === 'hidden', leaving, now: Date.now(),
-      startedAt, hiddenAt, wokeAt, noAnswer });
+      startedAt, hiddenAt, wokeAt, noAnswer, status });
     if (verdict === 'suspended') reportPageOccurrence(`request cut by the page being suspended: ${why}`, `${method} ${url.pathname}`);
     else if (verdict === 'frozen') reportPageOccurrence(`request failed after the page was frozen ${Math.round(frozeFor / 1000)}s: ${method} ${url.pathname}: ${why}`);
+    else if (verdict === 'server') reportPageOccurrence(`reading a ${status} answer failed: ${why}`, `${method} ${url.pathname}`);
     else if (verdict === 'noanswer') reportPageOccurrence(`request got no answer from the network: ${why}`, `${method} ${url.pathname}`);
     else if (verdict === 'error') reportPageError(`request failed: ${method} ${url.pathname}: ${why}`);
   };
@@ -94,7 +95,7 @@ window.fetch = async (input, init) => {
     const read = r[m].bind(r);
     r[m] = async () => {
       try { return await read(); } catch (e) {
-        if (!(e && e.name === 'AbortError')) say(e && e.message || String(e), false);
+        if (!(e && e.name === 'AbortError')) say(e && e.message || String(e), false, r.status);
         throw e;
       }
     };

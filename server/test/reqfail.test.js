@@ -38,3 +38,13 @@ test('no HTTP answer at all is counted as the connection', async () => {
   const { requestFailureVerdict } = await load();
   assert.strictEqual(requestFailureVerdict({ ...base, noAnswer: true }), 'noanswer');
 });
+
+test('failing to read a 5xx answer is counted, a 2xx or 4xx one is raised', async () => {
+  const { requestFailureVerdict } = await load();
+  // Fly's proxy answered 502 with its own page while the hub restarted, and the card parsed it as JSON.
+  assert.strictEqual(requestFailureVerdict({ ...base, status: 502 }), 'server');
+  assert.strictEqual(requestFailureVerdict({ ...base, status: 200 }), 'error');
+  assert.strictEqual(requestFailureVerdict({ ...base, status: 404 }), 'error');
+  // A hidden page keeps its own verdict whatever the status.
+  assert.strictEqual(requestFailureVerdict({ ...base, status: 502, hidden: true }), 'none');
+});

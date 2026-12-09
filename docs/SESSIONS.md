@@ -98,11 +98,12 @@ so the user record that follows does not say it twice.
 
 - **`desk_commands`** — the commands. `pending → running → done | error | expired`, with `claimed_by`
   so a machine can sweep only its own abandoned claims. A command a sender took back from a silent
-  machine is `error` with a detail starting `rerouted:`.
+  machine is `error` with a detail starting `rerouted:`. Every row carries a `token` its writer signed;
+  a session host runs only a row whose token verifies (HUB-INTERNALS.md § Signed command rows), so a
+  command is written through code that signs it (data-layer `desk.ts`, the hub, the hosts themselves,
+  the responder), never by hand-inserting a row.
 - **`desk_pins`** — one row per pinned conversation, with when it was pinned (`pin_session` /
   `unpin_session`). The shown session is computed from these and `active_at`, not stored.
-- **`desk_queue`** — inert: nothing writes it and nothing reads it but pi-desk's startup, which routes
-  out any row left in it once, as a command (`drainQueue`). Do not write to it.
 - **`desk_dead_letters`** — everything no machine, Fly included, could run, with its whole payload.
 - **`transcripts` bucket** — mirrored transcript tails, `<claude_session_id>/<offset>.part`. Each
   machine uploads a transcript as it is written — the transcript watcher's file event, coalesced over a

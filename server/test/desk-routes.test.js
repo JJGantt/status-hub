@@ -107,6 +107,10 @@ describe('words for a session whose machine is down (/api/sessions/followup)', (
     const c = supa.tables.desk_commands[0];
     assert.equal(c.kind, 'resume_mirrored');
     assert.equal(c.payload.target, 'pi');
+    // Signed by the hub over exactly what was stored (voice-pipeline orchestrator/src/desksign.js checks it).
+    const { createRowSigner, verifyRowToken, payloadDigest } = require('../lib/rowsign');
+    assert.ok(verifyRowToken(createRowSigner(h.SIGNING_KEY).publicKey, c.token, 'desk_commands',
+      [c.id, c.kind, payloadDigest(JSON.parse(JSON.stringify(c.payload)))], { maxAgeMs: 3600e3 }));
     assert.equal(c.payload.prompt, 'carry on');
     assert.equal(c.payload.msg, 'm-1');
     assert.equal(supa.tables.desk_sessions[0].status, 'transferred');

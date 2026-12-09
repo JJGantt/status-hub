@@ -5,10 +5,11 @@ const crypto = require('crypto');
 const express = require('express');
 const { NAME: MACHINE_NAME, createDesk, failoverOrder, machineOf, routeCommand, settle } = require('../lib/failover');
 const { fail } = require('../lib/httpfail');
+const { signDeskCommand } = require('../lib/rowsign');
 
 module.exports = function (ctx) {
   const {
-    DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, cleanSaid, convOfRow, ensureLog, gated, liveLine,
+    rowSigner, DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, cleanSaid, convOfRow, ensureLog, gated, liveLine,
     markSeen, numbered, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll, pendingPrompt, openHandoff, sessionTabs,
   } = ctx;
 
@@ -18,7 +19,7 @@ module.exports = function (ctx) {
   // the Pi and on Fly, the orchestrator on the Mac). Where a command goes when its machine cannot take it
   // is lib/failover.js — the same rules as data-layer's desk.ts.
   const MACHINE_COLOR = { mac: '#7d848f', pi: '#4fae72', fly: '#9a7fe0' };
-  const desk = createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, DESK_STALE_S });
+  const desk = createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, rowSigner, DESK_STALE_S });
   const { machineAwake } = desk;
 
   /**
@@ -602,7 +603,7 @@ module.exports = function (ctx) {
         if (row.status !== 'resident' || !(await machineAwake(from))) return res.json({ name, live: false });
         const cmdId = crypto.randomUUID();
         await sbWrite('desk_commands', 'POST',
-          { id: cmdId, kind: 'rename_session', payload: { session: id, name, target: from } });
+          signDeskCommand(rowSigner, { id: cmdId, kind: 'rename_session', payload: { session: id, name, target: from } }));
         return res.json({ id: cmdId, name, live: true });
       }
 

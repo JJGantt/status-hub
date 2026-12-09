@@ -13,6 +13,7 @@
 // work dead-lettered, and that is a console.error.
 
 const crypto = require('crypto');
+const { signDeskCommand } = require('./rowsign');
 
 const DESK_WORKER = { pi: 'pi-desk', mac: 'desk', fly: 'fly-desk' };
 const NAME = { pi: 'Pi', mac: 'Mac', fly: 'Fly machine' };
@@ -114,7 +115,7 @@ async function routeCommand(kind, payload, order, deps) {
  * sees (lib/realtime.js), which is what answers a waiting `send`; the one read at the deadline is the net
  * under a channel that has gone deaf, not a poll.
  */
-function createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, DESK_STALE_S = 90 }) {
+function createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, rowSigner, DESK_STALE_S = 90 }) {
   const CONFIRM_MS = Number(process.env.DESK_CONFIRM_MS || 20000);
   const FLY_DESK_URL = process.env.FLY_DESK_URL || 'https://jared-desk-fly.fly.dev';
   const FLY_WAKE_MS = Number(process.env.FLY_WAKE_TIMEOUT_MS || 120000);
@@ -175,7 +176,7 @@ function createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, DESK_STALE_S = 90 }) {
   function send(id, kind, payload) {
     return awaitVerdict(id, async () => {
       const r = await fetch(`${SUPABASE_URL}/rest/v1/desk_commands`, {
-        method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify({ id, kind, payload }),
+        method: 'POST', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(signDeskCommand(rowSigner, { id, kind, payload })),
       }).catch((e) => ({ ok: false, status: e.message }));
       return r.ok ? null : `could not write the command (${r.status})`;
     });

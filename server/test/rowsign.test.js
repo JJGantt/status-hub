@@ -39,3 +39,15 @@ test('a field that could forge the token layout is refused at signing, as is a s
   assert.throws(() => s.token('door_commands', ['un.locked']));
   assert.throws(() => createRowSigner('short'));
 });
+
+test('a desk command carries the hub token over its id, kind and payload digest', () => {
+  const { payloadDigest, signDeskCommand } = require('../lib/rowsign');
+  // The vector voice-pipeline orchestrator/src/desksign.js and data-layer src/desksign.ts compute too.
+  assert.equal(payloadDigest({ prompt: 'hi é', name: 'x', nested: { b: [1, null, true], a: 'z' } }),
+    'L2_KzUjZ6Fah5-b8bu-gqOL-08nv7W5swEAFIgSOR-A');
+  const row = signDeskCommand(s, { id: 'abc-1', kind: 'open_session', payload: { prompt: 'hi', name: 'x' } });
+  assert.ok(verifyRowToken(s.publicKey, row.token, 'desk_commands', ['abc-1', 'open_session', payloadDigest({ name: 'x', prompt: 'hi' })],
+    { maxAgeMs: 3600e3 }));
+  assert.equal(verifyRowToken(s.publicKey, row.token, 'desk_commands', ['abc-1', 'open_session', payloadDigest({ name: 'x', prompt: 'rm' })],
+    { maxAgeMs: 3600e3 }), false);
+});

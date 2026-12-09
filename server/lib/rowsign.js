@@ -50,4 +50,21 @@ function verifyRowToken(publicKey, tok, table, fields, { now = Date.now(), maxAg
   }
 }
 
-module.exports = { createRowSigner, verifyRowToken };
+// The payload of a desk command, as its token carries it: sha256 of canonical JSON (keys sorted at every
+// level, since Postgres stores jsonb in its own key order). Must match voice-pipeline
+// orchestrator/src/desksign.js, which verifies desk commands; the test pins a vector.
+function canonical(v) {
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? 'null' : canonical(x))).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v === undefined ? null : v);
+}
+const payloadDigest = (payload) =>
+  crypto.createHash('sha256').update(canonical(payload === undefined ? null : payload)).digest('base64url');
+
+/** A desk_commands row with the hub's token on it. */
+const signDeskCommand = (signer, row) => ({ ...row, token: signer.token('desk_commands', [row.id, row.kind, payloadDigest(row.payload)]) });
+
+module.exports = { createRowSigner, verifyRowToken, payloadDigest, signDeskCommand };

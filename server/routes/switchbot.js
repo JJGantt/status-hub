@@ -256,11 +256,13 @@ module.exports = function (ctx) {
   // ── Arrival approaches (docs/DOOR.md § Arrival) ──
   // Which approaches may unlock: app_settings.door_unlock_modes (data-layer 00215), so each can be tested
   // alone. Read per decision; it is one small row and the decisions are rare.
+  // Signed by the hub (lib/signedsetting.js): a value anything else wrote reads as unset, which turns every
+  // unlocking approach off and keeps relock on.
   const MODES = ['elevator', 'wifi', 'bluetooth', 'relock', 'lobby'];
   async function modes() {
-    const row = (await sb('app_settings?select=value&key=eq.door_unlock_modes'))[0];
-    let m = {};
-    try { m = JSON.parse((row && row.value) || '{}'); } catch (e) { report(`app_settings.door_unlock_modes is not JSON: ${e.message}`); }
+    const value = await ctx.signedSettings.read('door_unlock_modes');
+    let m = { relock: true };
+    try { if (value != null) m = JSON.parse(value); } catch (e) { report(`app_settings.door_unlock_modes is not JSON: ${e.message}`); }
     return Object.fromEntries(MODES.map((k) => [k, m[k] === true]));
   }
   // Also carries app_settings.elevator_thresholds ({"minRise": 5, ...}, ElevatorDetector.Thresholds keys),
@@ -277,13 +279,24 @@ module.exports = function (ctx) {
     try {
       const next = { ...(await modes()) };
       for (const k of MODES) if (typeof (req.body || {})[k] === 'boolean') next[k] = req.body[k];
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/app_settings?on_conflict=key`, { method: 'POST',
-        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json',
-                   Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({ key: 'door_unlock_modes', value: JSON.stringify(next), updated_at: new Date().toISOString() }) });
-      if (!r.ok) throw new Error(`${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`);
+      await ctx.signedSettings.write('door_unlock_modes', JSON.stringify(next));
       res.json(next);
     } catch (e) { console.error('[switchbot] setting modes failed:', e); report(`Setting door unlock modes failed: ${e.message || e}`); res.status(502).json({ error: 'failed' }); }
+  });
+
+  // Which Wi-Fi MACs are his ({"<mac>": "phone" | "watch"}), signed like the modes, so it is set here and
+  // never by editing the row. GET answers {} for a value the hub did not write.
+  gated.get('/api/presence/devices', async (req, res) => {
+    try { res.json(JSON.parse((await ctx.signedSettings.read('presence_devices')) || '{}')); }
+    catch (e) { console.error('[switchbot] reading presence_devices failed:', e); res.status(502).json({ error: 'unreachable' }); }
+  });
+  gated.post('/api/presence/devices', express.json(), async (req, res) => {
+    const b = req.body || {};
+    const ok = b && typeof b === 'object' && !Array.isArray(b)
+      && Object.entries(b).every(([mac, who]) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac) && (who === 'phone' || who === 'watch'));
+    if (!ok) return res.status(400).json({ error: 'expected {"<lowercase mac>": "phone" | "watch"}' });
+    try { await ctx.signedSettings.write('presence_devices', JSON.stringify(b)); res.json(b); }
+    catch (e) { console.error('[switchbot] setting presence_devices failed:', e); report(`Setting presence devices failed: ${e.message || e}`); res.status(502).json({ error: 'failed' }); }
   });
 
   // Wi-Fi joins heard by the presence listeners (data-layer presence/, table lan_joins).
@@ -344,9 +357,9 @@ module.exports = function (ctx) {
   }
   async function wifiArrival(row) {
     if (!row || !/^(Discover|Request)$/.test(String(row.message || ''))) return;
-    const devRow = (await sb('app_settings?select=value&key=eq.presence_devices'))[0];
+    const devValue = await ctx.signedSettings.read('presence_devices');   // signed, like the modes
     let devices = {};
-    try { devices = JSON.parse((devRow && devRow.value) || '{}'); } catch (e) { report(`app_settings.presence_devices is not JSON: ${e.message}`); return; }
+    try { devices = JSON.parse(devValue || '{}'); } catch (e) { report(`app_settings.presence_devices is not JSON: ${e.message}`); return; }
     const who = devices[String(row.mac).toLowerCase()];
     if (!who) return;
     if (!(await cameBack(row.at, `${who} joined the Wi-Fi`))) return;

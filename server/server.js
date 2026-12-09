@@ -15,6 +15,7 @@ const livemic = require('./lib/livemic');
 const upgrade = require('./lib/upgrade');
 const { createAuth, createGate, publishFallbackConfig } = require('./lib/auth');
 const { createRowSigner } = require('./lib/rowsign');
+const { createSignedSettings } = require('./lib/signedsetting');
 const { etNowString, etStringAt } = require('./lib/dates');
 const { lateMoment } = require('./lib/score');
 const { timed } = require('./lib/timed');
@@ -196,8 +197,11 @@ const { MACHINE_NAME, deadLetter, desk, followUpSession, machineAwake, openSessi
 
 require('./routes/failures')({ followUpSession, gated, openSession, sb, sbWrite, sessionVerb, transferSession });
 require('./routes/ci')({ MACHINE_NAME, SUPABASE_KEY, SUPABASE_URL, followUpSession, gated, openSession, pub, sb, sbWrite });
-const { lanJoined, presenceEvent, doorEvent, doorCommandChanged, unlockFront } = require('./routes/switchbot')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb, rowSigner });
-const { lobbyRace, startRace } = require('./routes/lobby')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });
+// The settings that decide whether the door may open are trusted only as the hub wrote them (lib/signedsetting.js).
+const signedSettings = createSignedSettings({ signingKey: HUB_SIGNING_KEY, sb, putSetting,
+  report: (msg) => ops.report(msg, { service: 'status-hub:switchbot' }) });
+const { lanJoined, presenceEvent, doorEvent, doorCommandChanged, unlockFront } = require('./routes/switchbot')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb, rowSigner, signedSettings });
+const { lobbyRace, startRace } = require('./routes/lobby')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb, signedSettings });
 const { handlePin } = require('./routes/doorpin')({ SUPABASE_KEY, SUPABASE_URL, gated, pushAll, sb, startRace, unlockFront });
 require('./routes/withings')({ SUPABASE_KEY, SUPABASE_URL, gated, pub, sb });
 require('./routes/gmailpush')({ SUPABASE_KEY, SUPABASE_URL, handlePin, pub, sb });

@@ -22,3 +22,41 @@ test('a screen share the hub records is signed for its id and its offer', async 
   assert.ok(verifyRowToken(PUB, row.token, 'screen_shares', [row.id, digest]));
   assert.equal(verifyRowToken(PUB, row.token, 'screen_shares', [row.id, crypto.createHash('sha256').update('x').digest('base64url')]), false);
 });
+
+// The settings that decide whether the door may open (lib/signedsetting.js).
+const get = (path) => fetch(`${hub.base}${path}`, { headers: { 'X-Hub-Token': h.DEVICE_TOKEN } }).then((r) => r.json());
+const post = (path, body) => fetch(`${hub.base}${path}`, { method: 'POST',
+  headers: { 'X-Hub-Token': h.DEVICE_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+
+test('unlock modes the hub wrote are read back as written', async () => {
+  await post('/api/door/modes', { elevator: true, wifi: true, relock: false });
+  const m = await get('/api/door/modes');
+  assert.equal(m.elevator, true);
+  assert.equal(m.wifi, true);
+  assert.equal(m.relock, false);
+});
+
+test('unlock modes written without the hub read as every unlock off and relock on', async () => {
+  await post('/api/door/modes', { elevator: false, wifi: false, bluetooth: false, relock: true });
+  const row = supa.tables.app_settings.find((r) => r.key === 'door_unlock_modes');
+  row.value = JSON.stringify({ elevator: true, wifi: true, bluetooth: true, lobby: true, relock: false });
+  const m = await get('/api/door/modes');
+  assert.deepEqual(m, { elevator: false, wifi: false, bluetooth: false, relock: true, lobby: false });
+});
+
+test('unlock modes with no MAC at all read as unset', async () => {
+  supa.tables.app_settings = supa.tables.app_settings.filter((r) => r.key !== 'door_unlock_modes_mac');
+  const m = await get('/api/door/modes');
+  assert.equal(m.wifi, false);
+  assert.equal(m.relock, true);
+});
+
+test('his Wi-Fi devices are set through the hub and a hand edit of the row is ignored', async () => {
+  assert.deepEqual(await post('/api/presence/devices', { 'aa:bb:cc:dd:ee:ff': 'phone' }), { 'aa:bb:cc:dd:ee:ff': 'phone' });
+  assert.deepEqual(await get('/api/presence/devices'), { 'aa:bb:cc:dd:ee:ff': 'phone' });
+  supa.tables.app_settings.find((r) => r.key === 'presence_devices').value = '{"11:22:33:44:55:66":"phone"}';
+  assert.deepEqual(await get('/api/presence/devices'), {});
+  const bad = await fetch(`${hub.base}/api/presence/devices`, { method: 'POST',
+    headers: { 'X-Hub-Token': h.DEVICE_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ x: 'phone' }) });
+  assert.equal(bad.status, 400);
+});

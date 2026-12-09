@@ -153,7 +153,7 @@ module.exports = function (ctx) {
     return v ? JSON.parse(v) : [];
   }
   async function lobbyLive() {
-    const v = await setting('door_unlock_modes');
+    const v = await ctx.signedSettings.read('door_unlock_modes');   // signed (lib/signedsetting.js)
     return !!(v && JSON.parse(v).lobby === true);
   }
   // Whether he had just left home when an approach fired (lib/lobby.js leavingHome). A failed read

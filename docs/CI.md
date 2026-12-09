@@ -7,7 +7,7 @@ responder through GitHub's run-failed email: gmail-watcher's triage skips that m
 turns on what the rest of this page describes.
 
 GitHub Actions runs each repo's tests on every push to `main`, except in the repos the hub runs debounced
-(§ Debounced runs), where it starts one run once pushes pause. A failed run starts one new session in the
+(§ Debounced runs), where it starts one run a night. A failed run starts one new session in the
 repo to fix it. **It never wakes a running or parked session, not even the one that pushed**: those hold
 long contexts, and a turn in one costs far more than a new session that reads the commits and the repo's
 docs. Sending the failure to the sessions that pushed, each told to ignore it unless it was theirs, woke
@@ -77,9 +77,12 @@ push replaces. A repo listed in `DEBOUNCED` (`lib/ci.js`; today `JJGantt/non-loc
   `ci_pushes`, which is what re-arms the timers after a restart. A commit that reaches `main` without a
   record (the GitHub web editor, a machine without the hook) arms nothing, but the next run tests it,
   since a run tests whatever `main` is.
-- **The timer**, one per repo in memory, is reset by each push to the default branch and comes due when
-  the branch has had no push for 10 minutes, or when the oldest untested push is 60 minutes old,
-  whichever is first. It is a clock arrival, not a poll. When it fires the hub calls
+- **The timer**, one per repo in memory, comes due at the first 3 AM New York time (`RUN_HOUR`,
+  `RUN_TZ`) after the oldest untested push, so a day's pushes are tested together in at most one run a
+  night, and a day with no push runs nothing. It is a clock arrival, not a poll. Each session runs the
+  tests covering its own change before it pushes, so the nightly run is the net under those. The cap
+  is cost: non-local-frame is private, so its runs bill Actions minutes (2,000 a month on the plan), and
+  one run of its 7 jobs bills about 27; a run per pause in pushing was about 20 runs, 500 minutes, a day. When it fires the hub calls
   `POST repos/{repo}/actions/workflows/tests.yml/dispatches` with `ref: main`, and GitHub runs the newest
   commit. The repo's workflow therefore needs `on: workflow_dispatch`, and drops `on: push`, or every
   push still runs too.

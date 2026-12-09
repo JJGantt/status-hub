@@ -5,7 +5,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
-const { createCi, verifySignature, failingTests, MISSING_AFTER_MS, QUIET_MS, CAP_MS } = require('../lib/ci');
+const { createCi, verifySignature, failingTests, MISSING_AFTER_MS, nextRunAt } = require('../lib/ci');
 
 const SHA = 'a'.repeat(40);
 const T0 = Date.parse('2026-11-03T20:00:00Z');
@@ -306,43 +306,62 @@ describe('a completion whose webhook never arrived', () => {
   });
 });
 
-// ---- Debounced runs: the hub starts one run once pushes to the default branch pause ----
+// ---- Debounced runs: the hub starts one run a night of every push to the default branch since the last ----
 
 const NLF = 'JJGantt/non-local-frame';
 const MIN = 60e3;
 const sha = (c) => c.repeat(40);
+const HOUR = 60 * MIN, DAY = 24 * HOUR;
+// T0 is 3 PM Eastern; the first run time after it is 3 AM Eastern the next morning.
+const RUN = Date.parse('2026-11-04T08:00:00Z');
+const toRun = (f) => f.tick(RUN - f.now());
 const push = (f, s, over = {}) => f.ci.recordPush({ repo: NLF, sha: s, branch: 'main', claude_session_id: 'conv-1', ...over });
 // A run that passed at `s`, the last thing tested.
 const passed = (s, at = T0 - 30 * MIN) => ({ run_id: 1, attempt: 1, repo: NLF, workflow: 'tests', sha: s, branch: 'main', event: 'push',
   conclusion: 'success', requested_at: new Date(at).toISOString(), completed_at: new Date(at + 5 * MIN).toISOString() });
 
-describe('a debounced repo is run once pushes pause', () => {
-  test('one run of the newest commit, ten minutes after the last of several pushes', async () => {
+describe('the nightly run time', () => {
+  test('is the next 3 AM in New York, in both standard and daylight time', () => {
+    assert.equal(nextRunAt(T0), RUN);
+    assert.equal(nextRunAt(Date.parse('2026-07-01T06:59:00Z')), Date.parse('2026-07-01T07:00:00Z'));
+    assert.equal(nextRunAt(Date.parse('2026-07-01T07:00:00Z')), Date.parse('2026-07-02T07:00:00Z'));
+    assert.equal(nextRunAt(Date.parse('2026-12-10T03:30:00Z')), Date.parse('2026-12-10T08:00:00Z'));
+  });
+
+  test('across a clock change it is still 3 AM on the wall clock', () => {
+    // 2026-03-08 springs forward at 2 AM: 3 AM EDT is 07:00Z. 2026-11-01 falls back at 2 AM: 3 AM EST is 08:00Z.
+    assert.equal(nextRunAt(Date.parse('2026-03-08T05:00:00Z')), Date.parse('2026-03-08T07:00:00Z'));
+    assert.equal(nextRunAt(Date.parse('2026-11-01T04:00:00Z')), Date.parse('2026-11-01T08:00:00Z'));
+  });
+});
+
+describe('a debounced repo is run once a night', () => {
+  test('one run of the newest commit at the next run time, however many pushes came before it', async () => {
     const f = fixture();
-    await push(f, sha('1'));
-    await f.tick(4 * MIN); await push(f, sha('2'));
-    await f.tick(4 * MIN); await push(f, sha('3'));
-    await f.tick(QUIET_MS - 1);
+    for (let i = 1; i <= 9; i++) { await push(f, sha(String(i))); await f.tick(HOUR); }
+    assert.equal(f.calls.dispatches.length, 0);
+    await f.tick(RUN - f.now() - 1);
     assert.equal(f.calls.dispatches.length, 0);
     await f.tick(1);
     assert.deepEqual(f.calls.dispatches.map(({ repo, workflow, ref }) => ({ repo, workflow, ref })),
                      [{ repo: NLF, workflow: 'tests.yml', ref: 'main' }]);
-    assert.equal(f.calls.dispatches[0].at, T0 + 8 * MIN + QUIET_MS);
-    assert.deepEqual(f.dispatches.map((d) => [d.sha, d.outcome]), [[sha('3'), 'dispatched']]);
+    assert.equal(f.calls.dispatches[0].at, RUN);
+    assert.deepEqual(f.dispatches.map((d) => [d.sha, d.outcome]), [[sha('9'), 'dispatched']]);
     assert.equal(f.timers.length, 0);
   });
 
-  test('pushes that never pause are run once the oldest untested one is an hour old, and the next window starts fresh', async () => {
+  test('a push after the run waits for the next night, and a night with no push runs nothing', async () => {
     const f = fixture();
-    for (let i = 0; i < 20; i++) {
-      await push(f, sha((i % 9 + 1).toString()).slice(0, 39) + String(i % 10));
-      await f.tick(5 * MIN);
-      if (f.calls.dispatches.length) break;
-    }
+    await push(f, sha('1'));
+    await toRun(f);
+    await f.tick(HOUR);
+    await push(f, sha('2'));
+    await f.tick(DAY - HOUR - 1);
     assert.equal(f.calls.dispatches.length, 1);
-    assert.equal(f.calls.dispatches[0].at, T0 + CAP_MS);
-    await push(f, sha('e'));
-    await f.tick(QUIET_MS);
+    await f.tick(1);
+    assert.equal(f.calls.dispatches.length, 2);
+    assert.equal(f.calls.dispatches[1].at, RUN + DAY);
+    await f.tick(3 * DAY);
     assert.equal(f.calls.dispatches.length, 2);
   });
 
@@ -351,7 +370,7 @@ describe('a debounced repo is run once pushes pause', () => {
     await push(f, sha('1'), { branch: 'experiment' });
     await f.ci.recordPush({ repo: 'JJGantt/data-layer', sha: sha('2'), branch: 'main' });
     assert.equal(f.timers.length, 0);
-    await f.tick(2 * CAP_MS);
+    await f.tick(2 * DAY);
     assert.equal(f.calls.dispatches.length, 0);
   });
 
@@ -360,7 +379,7 @@ describe('a debounced repo is run once pushes pause', () => {
                      { sha: sha('2'), files: ['README.md', 'frame/NOTES.md'] }];
     const f = fixture({ runs: [passed(sha('0'))], history });
     await push(f, sha('1')); await push(f, sha('2'));
-    await f.tick(QUIET_MS);
+    await toRun(f);
     assert.equal(f.calls.dispatches.length, 0);
     assert.match(f.dispatches[0].outcome, /^skipped:only docs/);
   });
@@ -369,7 +388,7 @@ describe('a debounced repo is run once pushes pause', () => {
     const history = [{ sha: sha('0'), files: [] }, { sha: sha('1'), files: ['docs/plan.html'] }, { sha: sha('2'), files: ['frame/app.py'] }];
     const f = fixture({ runs: [passed(sha('0'))], history });
     await push(f, sha('1')); await push(f, sha('2'));
-    await f.tick(QUIET_MS);
+    await toRun(f);
     assert.equal(f.calls.dispatches.length, 1);
     assert.deepEqual(f.calls.compares, [[sha('0'), sha('2')]]);
   });
@@ -378,7 +397,7 @@ describe('a debounced repo is run once pushes pause', () => {
     const errors = t.mock.method(console, 'error', () => {});
     const f = fixture({ runs: [passed(sha('9'))], history: [{ sha: sha('0'), files: [] }] });
     await push(f, sha('1'));
-    await f.tick(QUIET_MS);
+    await toRun(f);
     assert.equal(f.calls.dispatches.length, 1);
     assert.match(String(errors.mock.calls[0].arguments[0]), /comparing .* failed; dispatching anyway/);
   });
@@ -387,7 +406,7 @@ describe('a debounced repo is run once pushes pause', () => {
     const errors = t.mock.method(console, 'error', () => {});
     const f = fixture({ dispatchError: 'GitHub repos/x/dispatches -> 403' });
     await push(f, sha('1'));
-    await f.tick(QUIET_MS);
+    await toRun(f);
     assert.match(f.dispatches[0].outcome, /^failed:GitHub .* 403/);
     assert.match(String(errors.mock.calls[0].arguments[0]), /dispatching tests\.yml on JJGantt\/non-local-frame failed/);
     assert.equal(await f.ci.rearm(), 1);
@@ -396,7 +415,7 @@ describe('a debounced repo is run once pushes pause', () => {
 });
 
 describe('the debounce timers after a restart', () => {
-  test('untested pushes are re-armed, due when they would have been', async () => {
+  test('untested pushes are re-armed for the next run time', async () => {
     const at = (m) => new Date(T0 + m * MIN).toISOString();
     const f = fixture({
       pushes: [{ repo: NLF, sha: sha('1'), branch: 'main', pushed_at: at(-40) }, { repo: NLF, sha: sha('2'), branch: 'main', pushed_at: at(-8) },
@@ -404,7 +423,7 @@ describe('the debounce timers after a restart', () => {
       dispatches: [{ repo: NLF, sha: sha('1'), at: at(-30), outcome: 'dispatched' }],
     });
     assert.equal(await f.ci.rearm(), 1);
-    await f.tick(5 * MIN - 1);
+    await f.tick(RUN - T0 - 1);
     assert.equal(f.calls.dispatches.length, 0);
     await f.tick(1);
     assert.equal(f.calls.dispatches.length, 1);
@@ -418,8 +437,8 @@ describe('the debounce timers after a restart', () => {
     assert.equal(f.timers.length, 0);
   });
 
-  test('pushes waiting longer than the cap are run straight away', async () => {
-    const f = fixture({ pushes: [{ repo: NLF, sha: sha('1'), branch: 'main', pushed_at: new Date(T0 - 2 * CAP_MS).toISOString() }] });
+  test('pushes whose run time passed while the hub was down are run straight away', async () => {
+    const f = fixture({ pushes: [{ repo: NLF, sha: sha('1'), branch: 'main', pushed_at: new Date(T0 - 2 * DAY).toISOString() }] });
     await f.ci.rearm();
     await f.tick(0);
     assert.equal(f.calls.dispatches.length, 1);

@@ -9,8 +9,8 @@
 // incident agent is not used: it cannot edit or push, and a red test needs exactly that.
 //
 // For a repo in DEBOUNCED the hub starts the runs itself instead: pushes to the default branch arm a
-// timer, and one run of the newest commit is dispatched once pushes pause (`onPush`, `fire`, table
-// ci_dispatches). Its failure goes to every conversation that pushed since the last run that passed
+// timer, and one run of the newest commit is dispatched at the next nightly run time (`onPush`, `fire`,
+// table ci_dispatches). Its failure goes to every conversation that pushed since the last run that passed
 // (`routeRange`).
 //
 // Everything outside this file is passed in, so the routing rules are tested without the network
@@ -25,9 +25,31 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 // Repos whose CI the hub runs itself, debounced (docs/CI.md § Debounced runs). The workflow has to accept
 // workflow_dispatch; `ref` is the default branch, the only one whose pushes arm the timer.
 const DEBOUNCED = { 'JJGantt/non-local-frame': { workflow: 'tests.yml', ref: 'main' } };
-// One run once the branch has had no push for QUIET_MS, or once the oldest untested push is CAP_MS old.
-const QUIET_MS = 10 * 60e3;
-const CAP_MS = 60 * 60e3;
+// At most one run a day: every push since the last run is tested together at the next RUN_HOUR in RUN_TZ.
+// The suite bills about 27 Actions minutes a run against 2,000 a month; a run per pause in pushing was
+// about 20 runs a day. Each session runs the tests covering its own change before it pushes.
+const RUN_HOUR = 3;
+const RUN_TZ = 'America/New_York';
+
+// Milliseconds the zone is ahead of UTC at the instant `ms`.
+function zoneOffset(ms, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric',
+    month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })
+    .formatToParts(new Date(ms)).map((x) => [x.type, Number(x.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
+}
+
+// The first moment strictly after `ms` when the wall clock in `tz` reads `hour`:00.
+function nextRunAt(ms, hour = RUN_HOUR, tz = RUN_TZ) {
+  const local = new Date(ms + zoneOffset(ms, tz));
+  for (let d = 0; d < 3; d++) {
+    const wall = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + d, hour);
+    let at = wall - zoneOffset(wall, tz);
+    at = wall - zoneOffset(at, tz);
+    if (at > ms) return at;
+  }
+  throw new Error('no run time found');
+}
 // A range whose every changed file is one of these needs no run.
 const docsOnly = (f) => /^(docs|hardware)\//.test(f) || /\.md$/i.test(f);
 // GitHub's compare lists at most 300 files; a list that long may be cut, so it never counts as docs only.
@@ -165,7 +187,7 @@ function createCi(deps) {
 
   // ---- Debounced runs ----
   // Per repo, the pushes not yet covered by a run: the oldest and newest push times, the newest sha, and
-  // the one timer, which is a clock arrival (the moment a run is due), never a poll.
+  // the one timer, which is a clock arrival (the next run time after the oldest untested push), never a poll.
   const pending = new Map();
 
   function onPush(repo, sha, at) {
@@ -173,7 +195,7 @@ function createCi(deps) {
     p.oldest = Math.min(p.oldest, at);
     if (at >= p.newest) { p.newest = at; p.sha = sha; }
     if (p.timer) clearTimer(p.timer);
-    const due = Math.min(p.newest + QUIET_MS, p.oldest + CAP_MS);
+    const due = nextRunAt(p.oldest);
     p.timer = setTimer(() => fire(repo).catch((e) => console.error(`[ci] the debounced run of ${repo} failed:`, e)),
                        Math.max(0, due - now()));
     pending.set(repo, p);
@@ -383,4 +405,4 @@ function createCi(deps) {
   return { recordPush, onWorkflowRun, checkMissing, reconcile, routeFailure, rearm, fire };
 }
 
-module.exports = { createCi, verifySignature, prompts, rangePrompts, failingTests, MISSING_AFTER_MS, DEBOUNCED, QUIET_MS, CAP_MS };
+module.exports = { createCi, verifySignature, prompts, rangePrompts, failingTests, MISSING_AFTER_MS, DEBOUNCED, RUN_HOUR, RUN_TZ, nextRunAt };

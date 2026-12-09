@@ -23,14 +23,17 @@ const path = require('path');
 const { pipeline } = require('stream/promises');
 const { fail, logged } = require('../lib/httpfail');
 const { stallMessage } = require('../lib/streamstall');
+const { signVoiceRequest } = require('../lib/rowsign');
 
 const BOOT_MS = Date.now();
 
 module.exports = function (ctx) {
   const {
     CLIENT_NOW_RE, GROQ_API_KEY, SUPABASE_KEY, SUPABASE_URL, VOICE_RESET_SENTINEL,
-    dirtySettings, gated, noteRinger, pushVoice, putSetting, sb, sbWrite, settingsAll, watchBattery,
+    dirtySettings, gated, noteRinger, pushVoice, putSetting, rowSigner, sb, sbWrite, settingsAll, watchBattery,
   } = ctx;
+  // Every voice_requests row the hub writes carries its token (lib/rowsign.js): the worker acts on no other.
+  const enqueue = (row) => sbWrite('voice_requests', 'POST', signVoiceRequest(rowSigner, row));
 
   // De-dupe resent sends: the durable outboxes (photos, and every voice clip) re-POST when a screen-lock
   // or a dropped connection killed the ack after the server had already enqueued. A client_msg_id turns
@@ -629,7 +632,7 @@ module.exports = function (ctx) {
         (him.why ? ` (${him.why})` : ''));
       if (!him.ok) return res.json({ transcript, enqueued: false, notHim: true });
       const about = aboutId(req.query.about);
-      await sbWrite('voice_requests', 'POST', { id, transcript, source, focus: 'hub', ...(rewindId ? { rewind_id: rewindId } : {}),
+      await enqueue({ id, transcript, source, focus: 'hub', ...(rewindId ? { rewind_id: rewindId } : {}),
         ...(about ? { about_id: about } : {}),
         // `route=fast`: the watch's Hub Fast complication. The worker runs it in fast mode on the
         // Console key (voice-pipeline docs/ROUTING.md § The fast route); anything else is the standard route.
@@ -1039,7 +1042,7 @@ module.exports = function (ctx) {
       // A command is acted on: the hub enqueues what arrived exactly as an upload would have.
       if (words && !e.dry && !e.consumed) {
         const rid = crypto.randomUUID();
-        await sbWrite('voice_requests', 'POST', { id: rid, transcript: words, source: e.source, focus: 'hub', always_on: false,
+        await enqueue({ id: rid, transcript: words, source: e.source, focus: 'hub', always_on: false,
           timing: { audio_via: 'stream-recovered', hub_enqueued: new Date().toISOString(), bytes: audio.length,
             cut_off: { verdict: 'silent', held_s: +e.held.toFixed(1), of_s: +e.secs.toFixed(1) } } });
         e.recovered = rid;
@@ -1314,7 +1317,7 @@ module.exports = function (ctx) {
     if (words) {
       rid = crypto.randomUUID();
       const heldS = adtsSeconds(audio);
-      await sbWrite('voice_requests', 'POST', { id: rid, transcript: words, source: 'watch-cmd', focus: 'hub', always_on: false,
+      await enqueue({ id: rid, transcript: words, source: 'watch-cmd', focus: 'hub', always_on: false,
         capture_start: new Date(startedAt).toISOString(),
         timing: { audio_via: 'stream-recovered', hub_enqueued: new Date().toISOString(), bytes: audio.length,
           cut_off: { verdict, held_s: heldS != null ? +heldS.toFixed(1) : null, view: meta.view || 'chat', flow: meta.flow || null } } });
@@ -1400,7 +1403,7 @@ module.exports = function (ctx) {
       const id = crypto.randomUUID();   // chosen here so the caller can wait on it (/api/voice-reply/:id)
       const source = req.body && req.body.shared === true ? 'share' : 'web';
       const about = aboutId(req.body && req.body.about);
-      await sbWrite('voice_requests', 'POST', { id, transcript: text, source, focus: 'hub', ...(about ? { about_id: about } : {}),
+      await enqueue({ id, transcript: text, source, focus: 'hub', ...(about ? { about_id: about } : {}),
         ...(attachments.length ? { attachments } : {}), ...(client_now ? { client_now } : {}),
         ...(location ? { location } : {}) });
       markSeen(msgId, id);
@@ -1475,7 +1478,7 @@ module.exports = function (ctx) {
       await putSetting('voice_reset_at', new Date().toISOString());
       dirtySettings();
       pushVoice('reset', null);
-      await sbWrite('voice_requests', 'POST', { transcript: VOICE_RESET_SENTINEL, source: 'web', focus: 'hub' });
+      await enqueue({ id: crypto.randomUUID(), transcript: VOICE_RESET_SENTINEL, source: 'web', focus: 'hub' });
       res.json({ ok: true });
     } catch (e) { fail(res, e); }
   });

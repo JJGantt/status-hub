@@ -67,4 +67,24 @@ const payloadDigest = (payload) =>
 /** A desk_commands row with the hub's token on it. */
 const signDeskCommand = (signer, row) => ({ ...row, token: signer.token('desk_commands', [row.id, row.kind, payloadDigest(row.payload)]) });
 
-module.exports = { createRowSigner, verifyRowToken, payloadDigest, signDeskCommand };
+// A voice request's token covers the fields the voice worker acts on, in canonical JSON: absent is null,
+// `always_on` a boolean, `attachments` a list (null and empty alike). Must match voice-pipeline
+// shared/voicesign.py, which verifies them; the tests pin the same vector there.
+const VOICE_COVERED = ['transcript', 'alt_transcript', 'source', 'always_on', 'about_id', 'attachments', 'route'];
+function voiceCovered(row) {
+  const out = {};
+  for (const k of VOICE_COVERED) out[k] = row[k] ?? null;
+  out.always_on = !!out.always_on;
+  if (out.attachments == null) out.attachments = [];
+  return out;
+}
+const voiceDigest = (row) => crypto.createHash('sha256').update(canonical(voiceCovered(row))).digest('base64url');
+
+/** A voice_requests row with every covered field written out and the hub's token on it: what every insert sends. */
+function signVoiceRequest(signer, row) {
+  const full = { ...row, ...voiceCovered(row) };
+  if (!(Array.isArray(row.attachments) && row.attachments.length)) delete full.attachments;
+  return { ...full, token: signer.token('voice_requests', [full.id, voiceDigest(full)]) };
+}
+
+module.exports = { createRowSigner, verifyRowToken, payloadDigest, signDeskCommand, voiceDigest, signVoiceRequest };

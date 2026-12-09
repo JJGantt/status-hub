@@ -166,7 +166,7 @@ require('./routes/healthdata')({ SUPABASE_KEY, SUPABASE_URL, gated, sbWrite });
 
 const { cleanSaid, markSeen, seenMsgIds, settleReply } = require('./routes/voice')({
   CLIENT_NOW_RE, GROQ_API_KEY, SUPABASE_KEY, SUPABASE_URL, VOICE_RESET_SENTINEL,
-  dirtySettings, gated, noteRinger, pushVoice, putSetting, sb, sbWrite, settingsAll, watchBattery,
+  dirtySettings, gated, noteRinger, pushVoice, putSetting, rowSigner, sb, sbWrite, settingsAll, watchBattery,
 });
 
 const { overdueCount, pushAll } = require('./routes/notify')({

@@ -346,8 +346,11 @@ Three more ways a press can be lost, each handled in the recorder rather than in
   part carries its own `dur` only, because the hub's damaged-capture check compares the clip against
   it. A held part lives in the page's memory until it is sent: a reload or a killed app loses it.
 - **An upload that never answers.** Every clip goes through one serial outbox, so a hung request
-  holds every mic button on the page in its sending state. `deliverVoice` aborts after `VOICE_SEND_MS`
-  (two minutes); the clip stays in the outbox and the button is free.
+  holds every mic button on the page in its sending state. `deliverVoice` aborts after `voiceSendMs`
+  (`public/voicesend.js`: 20 s, plus the clip at 64 kbps, plus a tenth of its length; about 30 s for a
+  short command), and the clip stays in the outbox and the button is free. The bound is sized to the clip
+  because the outbox is serial: a fixed one long enough for a long dictation keeps a short command, and
+  every clip behind it, waiting minutes on an upload that will never answer.
 - **A caller abandoning a recording** uses `cancel()`, which ends it WITHOUT sending. `stop()` always
   sends — that is what a stop press means — so leaving the session view or picking another project
   mid-recording cancels, and a clip already stopped still goes to the session it was spoken into.

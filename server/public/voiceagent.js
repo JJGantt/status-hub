@@ -9,6 +9,7 @@
 import { esc, md, localNowNaive, liveStream, KIOSK, holdReload, threadScroll, reportPageError } from './shared.js';
 import { placeAt, checkOrder } from './threadorder.js';
 import { rememberSpoken } from './speakback.js';
+import { voiceSendMs } from './voicesend.js';
 
 // How long a FINISHED row — the reply, or an error — holds on the kiosk's activity bar before it hides.
 // There the running states (Listening / Thinking / each tool call) are sticky and ignore this entirely;
@@ -43,9 +44,6 @@ let micUsers = 0;               // how many recorders hold it right now; the dev
 let _voiceChain = Promise.resolve();   // voice-outbox passes run one after another — see runVoiceOutbox()
 let _voiceBacklogStatus = () => {};    // where a resent clip with no live recorder reports; boot() points it at the activity bar
 const voiceOwners = new Map();         // clip id -> the live recorder that took it: { onStatus, onTranscript }
-// One clip's upload + transcription. A ten-minute clip at
-// VOICE_BPS is ~7MB and Groq answers in seconds, so two minutes means the request is not coming back.
-const VOICE_SEND_MS = 120000;
 // Both durable outboxes, drained by boot() at load.
 // The PHOTO outbox is drained and never filled: the navbar camera that queued into it is gone, and a
 // picture now goes through the composer. This only empties whatever that camera left behind.
@@ -1142,7 +1140,7 @@ async function uploadVoice(item, onStatus, owner) {
   const prefix = [];
   for (const part of item.prefixParts || []) {
     const pr = await fetch('/api/voice-command?dry=1', { method: 'POST', headers: { 'Content-Type': part.type || item.type }, body: part,
-      ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(VOICE_SEND_MS) } : {}) });
+      ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(voiceSendMs(part.size, 0)) } : {}) });
     const pj = await pr.json().catch(() => ({}));
     if (!pr.ok || pj.error) throw Object.assign(new Error(pj.error || 'Send failed'), { refused: true });
     if (pj.transcript) prefix.push(pj.transcript.trim());
@@ -1157,7 +1155,7 @@ async function uploadVoice(item, onStatus, owner) {
   if (item.cutOff) headers['X-Voice-Cut-Off'] = `${item.cutOff.why}:${item.cutOff.secs}`;
   const r = await fetch('/api/voice-command?' + qp, {
     method: 'POST', headers, body: item.blob,
-    ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(VOICE_SEND_MS) } : {}) });
+    ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(voiceSendMs(item.blob ? item.blob.size : 0, item.dur)) } : {}) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'Send failed'), { refused: true });
   if (j.duplicate) { onStatus('', 'clear'); pushPending({ state: 'clear' }); }  // an earlier attempt already enqueued it

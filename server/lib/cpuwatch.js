@@ -16,7 +16,12 @@ const fs = require('fs');
 const BASELINE = 0.0625;
 const HIGH = 0.045;
 const WINDOW_MS = 6 * 3600e3;
-const MIN_SPAN_MS = 3600e3;          // an average over less than an hour is a restart's start-up, not the load
+const MIN_SPAN_MS = 3600e3;          // an average is judged once it spans an hour of settled load
+// A restart spends about a minute of CPU loading modules, filling caches and compiling hot code, which
+// alone adds ~1.8 points to an hour's average (5.9% read against ~3.5% steady). A deploy restarts the
+// hub several times a day, so an average that began at boot was mostly that start-up: the average
+// starts this long after the watch does. Steal is still read from boot.
+const SETTLE_MS = 15 * 60e3;
 const STEAL_WINDOW_MS = 5 * 60e3;
 const STEAL_HIGH = 0.005;            // half a percent of the machine's time withheld
 
@@ -36,11 +41,11 @@ function parseStat(text) {
  * The rule, pure: given the samples so far ({ t, busy, steal, total }, oldest first) and what is already
  * raised, what the readings are and which reports are now due.
  */
-function judge(samples, raised = {}) {
+function judge(samples, raised = {}, settledAt = -Infinity) {
   const now = samples[samples.length - 1];
   const since = (ms) => samples.find((s) => s.t >= now.t - ms) || samples[0];
   const frac = (a, b, key) => (b.total - a.total > 0 ? (b[key] - a[key]) / (b.total - a.total) : 0);
-  const first = since(WINDOW_MS);
+  const first = samples.find((s) => s.t >= now.t - WINDOW_MS && s.t >= settledAt) || now;
   const span = now.t - first.t;
   const avg = frac(first, now, 'busy');
   const stealNow = frac(since(STEAL_WINDOW_MS), now, 'steal');
@@ -58,6 +63,7 @@ const pct = (x) => (100 * x).toFixed(2) + '%';
 function createCpuWatch({ read = () => fs.readFileSync('/proc/stat', 'utf8'), now = Date.now, log = console } = {}) {
   const samples = [];
   const raised = { high: false, steal: false };
+  const settledAt = now() + SETTLE_MS;
   let unreadable = false;
   /** One reading; answers the figures to ride on the heartbeat, or null where there is no /proc (a Mac). */
   function sample() {
@@ -78,7 +84,7 @@ function createCpuWatch({ read = () => fs.readFileSync('/proc/stat', 'utf8'), no
     const t = now();
     samples.push({ t, ...s });
     while (samples.length > 2 && samples[1].t <= t - WINDOW_MS) samples.shift();
-    const j = judge(samples, raised);
+    const j = judge(samples, raised, settledAt);
     if (j.raiseHigh) log.error(`[cpuwatch] the hub's CPU averaged ${pct(j.avg)} of a core over the last ${(j.span / 3600e3).toFixed(1)} h, past ${pct(HIGH)}: a shared-cpu-1x VM is held to ${pct(BASELINE)} once its burst credit is spent`);
     if (j.clearHigh) log.log(`[cpuwatch] the hub's CPU average is back to ${pct(j.avg)}`);
     if (j.raiseSteal) log.error(`[cpuwatch] Fly withheld ${pct(j.steal)} of the hub's CPU time over the last 5 min (steal): its shared-CPU burst credit is spent, or a neighbour is taking the core`);
@@ -90,4 +96,4 @@ function createCpuWatch({ read = () => fs.readFileSync('/proc/stat', 'utf8'), no
   return { sample };
 }
 
-module.exports = { createCpuWatch, parseStat, judge, BASELINE, HIGH };
+module.exports = { createCpuWatch, parseStat, judge, BASELINE, HIGH, SETTLE_MS };

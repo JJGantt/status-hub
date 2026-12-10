@@ -1813,7 +1813,7 @@ depending on Supabase.
 shared VM to 6.25% of a core once its burst credit is spent, and at that line every request waits. Each
 minute's heartbeat reads `/proc/stat` and carries `cpu_avg` (over the last six hours), `cpu_span_h` and
 `cpu_steal` (last five minutes) in its `info`. An average past 4.5% (about three quarters of the line, judged once an
-hour of samples exists; ordinary load is 2-3% of a core, about 0.7% of it the 30 s dashboard rebuild) or steal past 0.5% is logged as an error, once per episode, which opens an incident:
+hour of samples exists, the first 15 minutes after a restart left out because start-up alone spends about a minute of CPU; ordinary load is 2-3% of a core, about 0.7% of it the 30 s dashboard rebuild) or steal past 0.5% is logged as an error, once per episode, which opens an incident:
 find what is spending the CPU, or move the VM to performance-1x in `server/fly.toml`.
 
 **Every client failure reaches it by default, through `/api/clientlog`.** A page's uncaught errors, its

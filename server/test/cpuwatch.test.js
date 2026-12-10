@@ -67,6 +67,20 @@ describe('the average against the line', () => {
     m.tick(30, 0.2);
     assert.deepEqual(m.errors, []);
   });
+  test("a restart's start-up is left out of the average: a minute of boot CPU then steady 3.5% is not raised", () => {
+    const m = machine();
+    m.tick(2, 0.5);                       // ~60 CPU-seconds of start-up
+    const info = m.tick(80, 0.035);
+    assert.deepEqual(m.errors, []);
+    assert.ok(Math.abs(info.cpu_avg - 0.035) < 1e-6, `average ${info.cpu_avg}`);
+  });
+  test('the average counts only settled minutes, so it is judged an hour after start-up ends', () => {
+    const m = machine();
+    m.tick(70, 0.06);
+    assert.deepEqual(m.errors, [], 'only 55 settled minutes so far');
+    m.tick(10, 0.06);
+    assert.equal(m.errors.length, 1);
+  });
 });
 
 describe('steal', () => {

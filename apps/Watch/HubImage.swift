@@ -14,6 +14,7 @@ struct HubImage: View {
     @State private var image: UIImage?
     @State private var failed = false
     @State private var open = false
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -33,12 +34,20 @@ struct HubImage: View {
                 Text(caption).font(.system(size: size - 2)).foregroundStyle(.gray)
             }
         }
-        .task(id: path) {
-            do { image = try await HubImageCache.load(path, maxPixels: 480) } catch {
+        // Keyed on the scene being active too, so a load the background cut off runs again on return.
+        .task(id: "\(path)|\(phase == .active)") {
+            guard image == nil else { return }
+            do { image = try await HubImageCache.load(path, maxPixels: 480); failed = false } catch {
                 // The view going away (a re-render, a scroll, the scene leaving active) cancels this
                 // task; that is an intended stop, not a failed load.
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled {
                     Hub.log("reply-image-cancelled", ["path": path])
+                    return
+                }
+                // Out of front with no route: counted (lib/clientfail.js), and loaded again on return.
+                if Hub.outOfFront(error) {
+                    Hub.log("reply-image-deferred", ["level": "warn", "path": path,
+                                                     "error": String(describing: error).prefix(160).description])
                     return
                 }
                 failed = true

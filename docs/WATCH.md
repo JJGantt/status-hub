@@ -1359,7 +1359,11 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
   the test is the `backgroundTrips` count changing over the request, not only whether the app is in front
   now. `requestFailed` sends that line with `level: warn` and `background: true`, which
   the hub reports as an occurrence (watch 3 per 24 h per route), and does not mark the call site's line
-  `also`, so a command that failed this way is still raised by its own `send-failed`.
+  `also`, so a command that failed this way is still raised by its own `send-failed`. A TLS handshake
+  failure (`-1200`) counts as no route here: out of front it is the path going away mid-handshake as the
+  watch moves between the phone's relay and its own Wi-Fi, and in front it still raises, which is where a
+  bad hub certificate shows. A reply image (`HubImage`) cut off this way logs `reply-image-deferred`
+  (`warn`, `Hub.outOfFront`) instead of its `error` line, and loads again when the app turns `active`.
 - **A 5xx is not reported from the watch**: the hub reported it when it answered (HUB-INTERNALS § 6f).
 - **A line the hub already stored is dropped when it comes again** (server `lib/clientresend.js`): a batch
   whose 204 was lost in flight stays in `LogOutbox` and is resent with the next one, which would report

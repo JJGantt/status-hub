@@ -880,9 +880,19 @@ enum Hub {
 
     /// A no-route failure of a request started at `trips` (`backgroundTrips`) that is the app's absence,
     /// not the hub's: the app is out of front, or went to the background while the request was waiting.
+    /// A TLS handshake that fails (`secureConnectionFailed`, -1200) counts here as well: out of front, it
+    /// is the path being taken away mid-handshake as the watch moves between the phone's relay and its
+    /// own Wi-Fi. In front it still raises, which is where a real fault in the hub's certificate shows.
     static func backgrounded(_ error: Error, since trips: Int) -> Bool {
-        guard let e = error as? URLError, noRoute(e) else { return false }
+        guard let e = error as? URLError, noRoute(e) || e.code == .secureConnectionFailed else { return false }
         return !foreground.withLock({ $0 }) || backgroundTrips.withLock({ $0 }) != trips
+    }
+
+    /// `backgrounded` for a failure surfacing at a call site, which did not see the request start: whether
+    /// the app is out of front now. A view that reloads when the app returns logs it as `warn`.
+    static func outOfFront(_ error: Error) -> Bool {
+        guard let e = error as? URLError, noRoute(e) || e.code == .secureConnectionFailed else { return false }
+        return !foreground.withLock({ $0 })
     }
 
     /// The last `request-failed` line, so the call site's own line for the same failure (`send-failed`,

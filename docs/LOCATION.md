@@ -38,7 +38,10 @@ moved when a command is spoken; this is the history.
   50 points (a wake normally empties it), then each time it has doubled since the last report, reset
   when it empties.
 - `POST /api/location/points` (routes/healthdata.js, behind the auth gate) upserts on `(device, at)`, so a batch
-  resent after a lost reply changes nothing.
+  resent after a lost reply changes nothing. The rows are built in `lib/locationrows.js`, which fits every
+  value to its column: `h_acc`, `alt`, `v_acc`, `speed` and `course` are float4, so a magnitude below
+  float4's range (CoreLocation has sent a speed of 2.3e-78) is stored as 0 and one above it as null. One
+  value Postgres refuses fails the whole batch, and the device resends that batch, so it would never land.
 
 ## The table
 

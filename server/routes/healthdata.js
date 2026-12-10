@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const { logged, notAFailure } = require('../lib/httpfail');
+const { locationRows, LOCATION_DEVICES } = require('../lib/locationrows');
 
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL, gated, sbWrite } = ctx;
@@ -122,24 +123,11 @@ module.exports = function (ctx) {
   // ---- LOCATION HISTORY (docs/LOCATION.md) ---------------------------------------------------------------
   // Batches of fixes from the phone, the watch and the Mac, stored as they came into location_points
   // (data-layer 00139). Upserted on (device, at), so a batch resent after a lost reply changes nothing.
-  const LOCATION_DEVICES = new Set(['phone', 'watch', 'mac']);
-  // Which event produced a point (data-layer 00165); anything else is stored as null.
-  const LOCATION_SOURCES = new Set(['arrive', 'depart', 'move', 'fix']);
   gated.post('/api/location/points', express.json({ limit: '4mb' }), async (req, res) => {
     const device = req.body?.device;
     if (!LOCATION_DEVICES.has(device)) return res.status(400).json({ ok: false });
     const points = Array.isArray(req.body?.points) ? req.body.points : [];
-    const now = new Date().toISOString();
-    const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-    const seen = new Set();
-    const rows = points
-      .filter((p) => num(p.lat) != null && num(p.lon) != null && typeof p.at === 'string' && !Number.isNaN(Date.parse(p.at)))
-      .map((p) => ({ device, at: new Date(p.at).toISOString(), lat: p.lat, lon: p.lon, h_acc: num(p.h_acc), alt: num(p.alt),
-        v_acc: num(p.v_acc), speed: num(p.speed), course: num(p.course),
-        floor: Number.isInteger(p.floor) ? p.floor : null,
-        source: LOCATION_SOURCES.has(p.source) ? p.source : null, received_at: now }))
-      // One upsert cannot touch a row twice, and two fixes stamped the same millisecond would.
-      .filter((r) => !seen.has(r.at) && seen.add(r.at));
+    const rows = locationRows(device, points, new Date().toISOString());
     try {
       if (rows.length) {
         const r = await fetch(`${SUPABASE_URL}/rest/v1/location_points?on_conflict=device,at`, {

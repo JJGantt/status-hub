@@ -28,7 +28,6 @@ const { createDashboard } = require('./lib/dashboard');
 const { createBadge } = require('./lib/badge');
 const { createJobs } = require('./lib/jobs');
 const { createRealtime } = require('./lib/realtime');
-const { createFrameReports, restDb } = require('./lib/framereports');
 const { errorHandler, reportFailures } = require('./lib/httpfail');
 const { PING, sessionClients, sseClients, pushDay, pushLists, pushVoice } = require('./lib/streams');
 
@@ -221,18 +220,12 @@ const jobs = createJobs({
   pushAll, pushLists, ringerReport, sb, sbInsert, sbWrite, settingsAll, syncBadge,
 });
 
-// Send screenshot from an admin phone: each frame_admin_reports row becomes a session (lib/framereports.js).
-const frameReports = createFrameReports({
-  db: restDb({ SUPABASE_URL, SUPABASE_KEY, sb, sbWrite }), openSession,
-  hubBase: (process.env.HUB_PUBLIC_URL || 'https://jared-status-hub.fly.dev').replace(/\/+$/, ''),
-});
-
 const realtime = createRealtime({
   MUTE_HOLD, SUPABASE_KEY, SUPABASE_URL, auth, broadcast, dirtyDesk: cache.dirtyDesk,
   dirtyDue: jobs.dirtyDue, dirtyHeatHistory, dirtyNutDay, dirtyRows: cache.dirtyRows, dirtySettings, dirtySurfHist,
   dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand: desk.onCommand, pushDay, pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute,
   reportTick: jobs.reportTick, handoffChanged: (row) => handoffs.changed(row), tabChanged: (row) => tabs.changed(row), screenChanged: (row) => screenshare.changed(row), requestView, sb, settleReply, surfAlarms, syncBadge, takeUsage: usage.take, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
-  musicChanged, musicRequestDone, frameReports,
+  musicChanged, musicRequestDone,
 });
 
 // A client that hangs up before its request body finishes arriving (a phone locking or losing signal

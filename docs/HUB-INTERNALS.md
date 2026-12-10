@@ -48,10 +48,7 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
   and `reports`, which do not invalidate a cache so much as PUSH: the first two build a `sessions`
   frame (see `pushSessions`, and §3 — it is why the walls no longer poll `/api/sessions`), an UPDATE
   to `desk_commands` answers a route waiting on that command's verdict (`onCommand` in
-  `lib/failover.js`), and a new `reports` row fires `reportTick` directly. A new `frame_admin_reports`
-  row (Send screenshot on an admin phone, data-layer migration 00279) is claimed and turned into a
-  session in the non-local-frame repo (`lib/framereports.js`); each SUBSCRIBED sweeps the last day's
-  unclaimed rows as the backstop, and reports each one it finds as a missed event.
+  `lib/failover.js`), and a new `reports` row fires `reportTick` directly.
 - **Realtime invalidation is a fast path, never a cache's only refresh.** Every server-side cache
   needs an age check too. Events get dropped — CHANNEL_ERROR and half-open silence are both routine,
   which is what `REALTIME_SILENCE_LIMIT_MS` and the socket recycle exist for — and a cache that only
@@ -612,7 +609,6 @@ The shared state lives in `lib/`, each made once by `server.js` (`streams.js` is
 | `jobs.js` | dated items firing (`dueTick`), exempt items closing, reports announced, retention, the weigh-in reminder, the creatine check |
 | `streams.js` | the SSE client pools, `PING`, and the pushes into them (`pushVoice`, `pushLists`, `pushDay`) |
 | `auth.js` | every credential, the gate (`createGate`), and the fallback-config publish |
-| `framereports.js` | Send screenshot from an admin phone: a `frame_admin_reports` row claimed and made into a session in non-local-frame, the outcome written back on the row |
 | `usage.js`, `alarmlog.js`, `badge.js`, `litter.js` | the Claude usage windows, the alarm log and ringers, the icon badge, the litter verdict |
 
 Routes live by responsibility in `routes/`, each a function of the shared pieces it uses (passed in

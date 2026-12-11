@@ -49,7 +49,10 @@ function stagesOf(timing) {
   if (Number.isFinite(t.hub_ms)) { const [k, v] = hubStage(t.audio_via, t.hub_ms, t.clip_s); out[k] = v; }
   const pickup = ms(t.hub_enqueued, t.worker_start);
   if (pickup != null) out.pickup = pickup;
-  const first = ms(t.hub_received, t.first_output);
+  // From the worker's start, not the hub's receipt: everything before it is already the hub and pickup
+  // stages, and counting it again reports one slow upload or long clip under two stages, in a window
+  // that a single delayed upload can double.
+  const first = ms(t.worker_start, t.first_output);
   if (first != null) out.first_output = first;
   return out;
 }

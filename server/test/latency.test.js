@@ -10,7 +10,7 @@ test('stagesOf: hub time keyed by how the audio came, pickup, and time to first 
   assert.deepStrictEqual(stagesOf({
     hub_ms: 1400, audio_via: 'live', hub_received: '2026-11-22T13:57:36.000Z', hub_enqueued: '2026-11-22T13:57:37.400Z',
     worker_start: '2026-11-22T13:57:38.000Z', first_output: '2026-11-22T13:57:42.000Z',
-  }), { 'hub:live': 1400, pickup: 600, first_output: 6000 });
+  }), { 'hub:live': 1400, pickup: 600, first_output: 4000 });
   assert.deepStrictEqual(stagesOf({ hub_ms: 900 }), { 'hub:upload': 900 });
   // A clip over a minute is judged apart from short commands, per minute of audio.
   assert.deepStrictEqual(stagesOf({ hub_ms: 9000, audio_via: 'upload', clip_s: 900 }), { 'hub:upload:per-audio-min': 600 });
@@ -80,7 +80,7 @@ test('tracker: a regression already in the history it starts with is not reporte
 
 test('tracker: a request is counted once its run has started answering, and only once', () => {
   const t = makeTracker({ report: () => {}, now: () => NOW });
-  const row = { id: 'r1', timing: { hub_ms: 1000, hub_received: '2026-11-22T19:00:00Z', first_output: '2026-11-22T19:00:05Z' } };
+  const row = { id: 'r1', timing: { hub_ms: 1000, hub_received: '2026-11-22T19:00:00Z', worker_start: '2026-11-22T19:00:02Z', first_output: '2026-11-22T19:00:05Z' } };
   t.request({ id: 'r1', timing: { hub_ms: 1000 } });   // enqueued, not yet answered
   t.request(row);
   t.request(row);

@@ -12,7 +12,7 @@ what the hub and the apps do with it.
   is kept in the `command` row's `raw`. A failure is reported.
 - `GET /api/door/home`: `app_settings.home_location` as `{lat, lon, radius_m}`, for the phone's geofence.
 - `POST /api/elevator/rides`: one elevator-unlock window into `elevator_rides` (data-layer 00212).
-- A 5-minute backstop reads the lock and records any change no source reported (reported as an error). A failed read is an occurrence (`[switchbot] backstop failed`): the next tick retries it.
+- A 5-minute backstop reads the lock and records any change no source reported (reported as an error). A tick within 60 s of the last door event is skipped, because the cloud status trails the lock by up to ~20 s and would write the state before the move back as a change (`lib/door.js` `backstopMayRecord`). A failed read is an occurrence (`[switchbot] backstop failed`): the next tick retries it.
 
 ## Watch
 

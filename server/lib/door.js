@@ -39,4 +39,18 @@ function leftAndCameBack(at, { opens = [], leaves = [], downs = [] }) {
   return { ok: false, why: 'nothing shows he left after the door opened' };
 }
 
-module.exports = { stateOf, leftAndCameBack };
+// SwitchBot's cloud status trails the lock by up to ~20 s (the Hub Mini relays it), so a cloud read
+// taken while the door is moving reports the state before the move. Compared with a Bluetooth row that
+// just landed it looks like a change nobody recorded, and the backstop would write the old state back.
+const BACKSTOP_SETTLE_MS = 60e3;
+
+/**
+ * Whether the backstop may compare a cloud read at `now` with the recorded state: no door_events row
+ * landed in the last BACKSTOP_SETTLE_MS (`lastAt`, ms, or null for none). A tick that may not is
+ * skipped; anything really missed is still there for the next tick.
+ */
+function backstopMayRecord(lastAt, now) {
+  return lastAt == null || now - lastAt >= BACKSTOP_SETTLE_MS;
+}
+
+module.exports = { stateOf, leftAndCameBack, backstopMayRecord, BACKSTOP_SETTLE_MS };

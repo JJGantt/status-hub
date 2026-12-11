@@ -5,7 +5,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const ops = require('../lib/report');
-const { stateOf, leftAndCameBack } = require('../lib/door');
+const { stateOf, leftAndCameBack, backstopMayRecord } = require('../lib/door');
 const { createSwitchBot } = require('../lib/switchbot');
 const OPS_URL = (process.env.OPS_URLS || 'https://ops-responder.fly.dev').split(',')[0].trim();
 const { createDoorCommands } = require('../lib/doorcmd');
@@ -59,6 +59,13 @@ module.exports = function (ctx) {
   async function backstop() {
     try {
       const body = await bot.status();
+      // Read after the cloud answers, since a row landing while the read was in flight is the race.
+      const last = (await sb('door_events?select=at&order=at.desc&limit=1'))[0];
+      const lastAt = last ? Date.parse(last.at) : null;
+      if (!backstopMayRecord(lastAt, Date.now())) {
+        console.log(`[switchbot] backstop skipped: a door event landed ${Math.round((Date.now() - lastAt) / 1000)}s ago, before the cloud status settles`);
+        return;
+      }
       const { rows } = await record(stateOf(body), 'backstop', body, battery(body));
       // A backstop row is a change no source recorded: not the Bluetooth listeners, the webhook or a
       // command. That means every event path missed it.

@@ -71,6 +71,38 @@ blockquote{margin:0 0 14px;padding-left:14px;border-left:3px solid var(--line);c
 img,svg{max-width:100%;height:auto}
 hr{border:0;border-top:1px solid var(--line);margin:26px 0}`;
 
+// A fragment's own <style> loads after REPORT_CSS, so an author who sets a BACKGROUND and no text colour
+// (`pre{background:#f3f3f3}`) gets our theme's text colour on their box: light text on a light box once the
+// phone is in dark mode. CSS cannot catch every way that happens, so this runs in the page instead: every
+// element holding text has its colour measured against the background actually behind it (its own and its
+// ancestors', composited), and text under WCAG's 4.5:1 is switched to the theme's dark or light ink, whichever
+// reads. Anything it cannot measure (a gradient or image behind the text, a colour space it does not parse)
+// is left alone. It re-runs on load and on DOM changes, so a page that renders itself from script is covered.
+const CONTRAST_FIX = `<script>(function(){
+var INK=[[24,24,27],[232,232,234]],MIN=4.5;
+function rgb(c){var m=/^rgba?\\(([^)]*)\\)$/.exec(c||'');if(!m)return null;var p=m[1].split(/[\\s,\\/]+/).filter(Boolean).map(parseFloat);
+ if(p.length<3||p.some(isNaN))return null;return[p[0],p[1],p[2],p.length>3?p[3]:1]}
+function over(t,b){var a=t[3];return[t[0]*a+b[0]*(1-a),t[1]*a+b[1]*(1-a),t[2]*a+b[2]*(1-a),1]}
+function lum(c){var v=[0,1,2].map(function(i){var x=c[i]/255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4)});return 0.2126*v[0]+0.7152*v[1]+0.0722*v[2]}
+function ratio(a,b){var x=lum(a),y=lum(b);return(Math.max(x,y)+0.05)/(Math.min(x,y)+0.05)}
+function behind(el){var layers=[];for(var n=el;n&&n.nodeType===1;n=n.parentElement){var cs=getComputedStyle(n);
+ if(cs.backgroundImage&&cs.backgroundImage!=='none')return null;var c=rgb(cs.backgroundColor);if(!c)return null;
+ if(c[3]>0)layers.push(c);if(c[3]>=1)break}
+ var b=layers.length&&layers[layers.length-1][3]>=1?layers.pop():(matchMedia('(prefers-color-scheme: dark)').matches?[11,11,14,1]:[255,255,255,1]);
+ while(layers.length)b=over(layers.pop(),b);return b}
+function hasText(el){for(var n=el.firstChild;n;n=n.nextSibling)if(n.nodeType===3&&/\\S/.test(n.nodeValue))return true;return false}
+function pass(){var all=document.body?document.body.getElementsByTagName('*'):[];
+ for(var i=0;i<all.length;i++){var el=all[i];if(el.closest('svg,script,style,noscript')||!hasText(el))continue;
+  var bg=behind(el);if(!bg)continue;var fg=rgb(getComputedStyle(el).color);if(!fg)continue;fg=over(fg,bg);
+  if(ratio(fg,bg)>=MIN)continue;var a=ratio(INK[0],bg)>=ratio(INK[1],bg)?INK[0]:INK[1];
+  el.style.setProperty('color','rgb('+a.join(',')+')','important');el.setAttribute('data-ink','')}}
+var mo,queued;function run(){queued=0;if(mo)mo.disconnect();try{pass()}catch(e){setTimeout(function(){throw e})}
+ if(mo)mo.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['style','class']})}
+function later(){if(!queued){queued=1;requestAnimationFrame(run)}}
+mo=new MutationObserver(later);run();addEventListener('load',run);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',later);
+})();</script>`;
+
 const isDocument = (html) => /^\s*(<!--[\s\S]*?-->\s*)*<(!doctype|html|head)\b/i.test(html);
 
 /** The page as served. A WHOLE DOCUMENT (it starts with a doctype, <html> or <head>) is served as written,
@@ -87,7 +119,7 @@ function pageDoc(html, { title = '', header = '' } = {}) {
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>${title}</title><style>${REPORT_CSS}</style></head><body>
 ${header}${html}
-</body></html>`;
+${CONTRAST_FIX}</body></html>`;
 }
 
-module.exports = { PAGE_CSP, PAGE_SANDBOX, PAGE_REPORTER, REPORT_CSS, pageDoc };
+module.exports = { PAGE_CSP, PAGE_SANDBOX, PAGE_REPORTER, REPORT_CSS, CONTRAST_FIX, pageDoc };

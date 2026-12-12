@@ -1691,6 +1691,17 @@ whole document (starting with a doctype, `<html>` or `<head>`) is served as writ
 a body fragment wrapped in the plain report styling (`pageDoc` in `lib/untrusted.js`). HTML session
 tabs (`/tab/:id`) are served the same way.
 
+**A fragment's text is held readable in both themes by a script, not by CSS.** The report styling
+follows the phone's light/dark setting, and the fragment's own `<style>` loads after it, so an author
+who sets a background without a text colour (`pre{background:#f3f3f3}`) gets light theme text on a
+light box in dark mode. `CONTRAST_FIX` (last in the fragment's body) measures every element holding
+text against the background composited behind it and switches anything under 4.5:1 to the theme's
+dark or light ink; it re-runs on `load`, on DOM changes and on a theme change, and leaves alone what
+it cannot measure (a gradient or image behind the text). A whole document gets no fixer: it is served
+as written, colours included. `test/reportcontrast.test.js` renders a fragment in headless Chrome in
+both schemes and checks the contrast. The data MCP's `publish_report` / `session_tab` descriptions
+also tell authors to set background and text colour together.
+
 The HTML was written by a model and is opened inside the app's WKWebView, which is already
 authenticated to this hub. Served plainly, script in that document would be same-origin with the
 dashboard and could call `/api/*` — clearing todos, opening sessions — with the owner's own cookie.

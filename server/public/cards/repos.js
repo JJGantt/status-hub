@@ -14,10 +14,13 @@ import { openScreen } from '../screen.js';
 import { mountContent, mountLive } from '../sessiontabs.js';
 import { placeholderStore } from '../placeholders.js';
 import { hidingStore } from '../hiding.js';
+import { mergeList } from '../sessionlist.js';
 
 let mounted = false;
 let rows = [];            // every row of the last /api/sessions payload, running and parked
-let last = null;          // the last list payload load() drew, so showList can paint before refetching
+let last = null;          // { sessions } — the list as it stands, so showList can paint before refetching
+let lastFrame = null;     // the newest pushed `sessions` frame, as it came
+let frames = 0;           // counts adopted frames, so a fetch that a frame overtook knows it
 let cur = null;           // the session open in place of the list (openSession), or null for the list
 let opening = 0;          // counts openSession calls, so only the latest one paints
 let tab = 'main';        // which tab of the list is showing: 'main', or 'inc' for incident runs
@@ -42,9 +45,7 @@ function ago(iso) {
 // lives (`/api/sessions/followup`), and moving one is asked of the session itself, so neither state
 // needs a control of its own.
 function sessionsHtml(s) {
-  if (!s) return '';
   const res = s.resident || [], ev = s.evicted || [];
-  if (!res.length && !ev.length) return '';
 
   // The machine is the bar on the row's right edge (`--mc`), so the name carries only the repo.
   // The × HIDES the row from every surface's list (`/api/sessions/hide`); the session itself is
@@ -73,28 +74,47 @@ function sessionsHtml(s) {
   const tabBtn = (key, label, cls) =>
     `<button class="sess-tab${tab === key ? ' on' : ''}${cls}" data-tab="${key}">${label}</button>`;
   const shownRows = tab === 'inc' ? inc : own;
-  return '<div class="sessions"><div class="sess-tabs">' +
-    tabBtn('main', 'Sessions', '') +
-    tabBtn('inc', `Incidents${inc.length ? ` <span class="sess-tab-n">${inc.length}</span>` : ''}`,
-      `${busy ? ' working' : ''}${unread ? ' unread' : ''}${inc.length ? '' : ' none'}`) +
-    '</div><ul>' + shownRows.map((x) => line(x, x.status === 'resident')).join('') + '</ul></div>';
+  return {
+    tabs: tabBtn('main', 'Sessions', '') +
+      tabBtn('inc', `Incidents${inc.length ? ` <span class="sess-tab-n">${inc.length}</span>` : ''}`,
+        `${busy ? ' working' : ''}${unread ? ' unread' : ''}${inc.length ? '' : ' none'}`),
+    rows: shownRows.map((x) => ({ key: x.id, html: line(x, x.status === 'resident') })),
+  };
+}
+
+// Every list that arrives goes through here: a fetch, a pushed frame from either stream. Scrolled out to
+// every parked session, a frame carries only the recent ones, and mergeList keeps the older rows it
+// could not carry (public/sessionlist.js). `full` is a fetch that asked for all of them.
+function adopt(payload, full = false) {
+  const s = full || !allParked || !last ? payload : mergeList(last.sessions, payload);
+  last = { sessions: s };
+  keep(s);
+}
+function adoptFrame(payload) {
+  lastFrame = payload;
+  frames++;
+  adopt(payload);
 }
 
 // Rows hidden with the × stay out of every paint until the hub's list drops them (public/hiding.js).
 const hiding = hidingStore();
-const html = (d) => sessionsHtml(hiding.filter(d.sessions));
 
 async function load() {
   const el = document.getElementById('repospane');
   if (!el) return;
   let d;
+  const all = allParked, seen = frames;
   // A failure leaves whatever is drawn and is reported; the next look at the pane (it swiped into view,
   // the app back in front) tries again.
-  try { d = { sessions: await (await fetch('/api/sessions' + (allParked ? '?parked=all' : ''))).json() }; }
+  try { d = await (await fetch('/api/sessions' + (all ? '?parked=all' : ''))).json(); }
   catch (e) { console.error('sessions pane: /api/sessions failed', e); return; }
-  if (!d.sessions || d.sessions.error) { console.error('sessions pane: /api/sessions answered', d.sessions && d.sessions.error); return; }
-  keep(d.sessions);
-  last = d;
+  if (!d || d.error) { console.error('sessions pane: /api/sessions answered', d && d.error); return; }
+  // A frame that landed while this was in flight is newer than it. A capped fetch then says nothing the
+  // frame did not; a full one still holds the older parked rows, with the frame laid over the top.
+  if (frames !== seen) {
+    if (!all) return;
+    adopt(mergeList(d, lastFrame), true);
+  } else adopt(d, all);
   if (cur) return;   // a session was opened while this was in flight; the list must not replace it
   paintList();
 }
@@ -103,22 +123,32 @@ async function load() {
 // gone by the time it ends, so a list repainted mid-tap (the fetch that runs as the pane swipes into
 // view lands about a second later) swallows the tap. A paint that arrives while a finger is down waits
 // for it to lift, and a paint that would draw the same markup draws nothing.
-let touching = false, owed = false, drawn = null;   // drawn: the list markup on screen, null once anything else replaced it
+// Rows are updated IN PLACE by id (syncKeyed): only a row whose markup changed is replaced, so a list
+// landing mid-scroll moves nothing that did not change.
+let touching = false, owed = false, drawn = null;   // drawn: the tabs markup on screen, null once anything else replaced the pane
 function paintList() {
   const el = document.getElementById('repospane');
   if (!el || !last || cur) return;
   if (touching) { owed = true; return; }
   owed = false;
-  const next = html(last);
-  if (drawn === next) return;
-  el.innerHTML = next;
-  drawn = next;
+  const s = hiding.filter(last.sessions);
+  if (!s || (!(s.resident || []).length && !(s.evicted || []).length)) {
+    if (drawn !== '') { el.innerHTML = ''; drawn = ''; }
+    return;
+  }
+  const v = sessionsHtml(s);
+  if (!drawn || !el.querySelector(':scope > .sessions > ul')) {
+    el.innerHTML = '<div class="sessions"><div class="sess-tabs"></div><ul></ul></div>';
+    drawn = null;
+  }
+  if (drawn !== v.tabs) { el.querySelector('.sess-tabs').innerHTML = v.tabs; drawn = v.tabs; }
+  syncKeyed(el.querySelector(':scope > .sessions > ul'), v.rows);
 }
 
 async function sessionAction(li, act) {
   const id = li.dataset.id;
   // Gone at once, and held out of every list that arrives before the hub's own list drops it.
-  if (act === 'hide') { hiding.hide(id); li.remove(); drawn = null; }
+  if (act === 'hide') { hiding.hide(id); li.remove(); }
   try {
     const r = await fetch('/api/sessions/' + act, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
@@ -180,7 +210,6 @@ const newMsgId = () => ((self.crypto && crypto.randomUUID)
 // status changed — the header's facts. The conversation itself arrives as events and is never
 // re-read for anything the list says.
 function keep(payload) {
-  if (last) last.sessions = payload;   // so the list showList paints from cache is as fresh as the stream
   rows = [...(payload.resident || []), ...(payload.evicted || [])];
   if (!cur) return;
   const now = rows.find((r) => r.status === 'resident' && keyOfRow(r) === cur.key)
@@ -455,7 +484,7 @@ function follow() {
   if (following) return;
   following = true;
   liveStream('/api/session-stream', {
-    sessions: (e) => { try { keep(JSON.parse(e.data)); } catch (_) {} },
+    sessions: (e) => { let d; try { d = JSON.parse(e.data); } catch (_) { return; } adoptFrame(d); paintList(); },
     ev: (e) => { let a; try { a = JSON.parse(e.data); } catch (_) { return; } frame(a); },
   }, {
     // A RE-connect: whatever went by while the socket was down is in the list on the hub, not here.
@@ -967,18 +996,11 @@ function mount() {
     if (document.visibilityState === 'visible' && !cur) load();
   });
   // A pushed list (cards/sessions.js passes on its stream's `sessions` frames) repaints the list in
-  // view, so a session started while the pane is open appears the moment the hub has it. The frame
-  // carries only the recent parked sessions, so a list scrolled out to all of them keeps the older ones
-  // it already holds after the frame's own.
+  // view, so a session started while the pane is open appears the moment the hub has it. With a session
+  // open, its own stream (follow) carries the same frames.
   window.addEventListener('hub:sessions', (e) => {
     if (cur) return;
-    let d = e.detail;
-    if (allParked && last && last.sessions) {
-      const inFrame = new Set([...(d.resident || []), ...(d.evicted || [])].map((r) => r.id));
-      d = { ...d, evicted: [...(d.evicted || []), ...(last.sessions.evicted || []).filter((r) => !inFrame.has(r.id))] };
-    }
-    keep(d);
-    last = { sessions: d };
+    adoptFrame(e.detail);
     paintList();
   });
   const pane = document.getElementById('repospane');

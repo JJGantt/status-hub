@@ -13,6 +13,7 @@ import { openHandoff } from '../handoff.js';
 import { openScreen } from '../screen.js';
 import { mountContent, mountLive } from '../sessiontabs.js';
 import { placeholderStore } from '../placeholders.js';
+import { hidingStore } from '../hiding.js';
 
 let mounted = false;
 let rows = [];            // every row of the last /api/sessions payload, running and parked
@@ -79,7 +80,9 @@ function sessionsHtml(s) {
     '</div><ul>' + shownRows.map((x) => line(x, x.status === 'resident')).join('') + '</ul></div>';
 }
 
-const html = (d) => sessionsHtml(d.sessions);
+// Rows hidden with the × stay out of every paint until the hub's list drops them (public/hiding.js).
+const hiding = hidingStore();
+const html = (d) => sessionsHtml(hiding.filter(d.sessions));
 
 async function load() {
   const el = document.getElementById('repospane');
@@ -114,13 +117,18 @@ function paintList() {
 
 async function sessionAction(li, act) {
   const id = li.dataset.id;
-  // Gone at once: the hide is a single write and the pushed `sessions` frame confirms it.
-  if (act === 'hide') { li.remove(); drawn = null; }
+  // Gone at once, and held out of every list that arrives before the hub's own list drops it.
+  if (act === 'hide') { hiding.hide(id); li.remove(); drawn = null; }
   try {
-    await fetch('/api/sessions/' + act, {
+    const r = await fetch('/api/sessions/' + act, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
     });
-  } catch (e) { console.error('[sessions] ' + act + ' failed:', e && e.message); }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (act === 'hide') { hiding.answered(id); setTimeout(paintList, 10050); }
+  } catch (e) {
+    console.error('[sessions] ' + act + ' failed:', e && e.message);
+    if (act === 'hide') { hiding.release(id); paintList(); }
+  }
   setTimeout(load, 200);
 }
 

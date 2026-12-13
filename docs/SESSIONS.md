@@ -194,8 +194,17 @@ with the same MCP servers, approvals off and full access.
 - **A launch that never opens a rollout drops off the list.** The tick finds a Codex process only
   through the rollout it holds, so a `codex` stuck before its first turn (a sign-in screen, a plan or
   model notice) is invisible to it, and after the 90s launch grace the row is `ended` with no
-  conversation. On the Mac, `reportUnbound` in `orchestrator/src/commands.js` reports that case as an
-  error with the tab's screen; a launch that exited is checkLaunch's to report.
+  conversation. On the Mac, `reportUnbound` in `orchestrator/src/unbound.js` watches it up to 10 more
+  minutes, then reports it as an error with the tab's screen; a launch that exited is checkLaunch's to
+  report.
+- **A Claude launch is alive before it has a session record.** The tick finds a Claude process by its
+  `~/.claude/sessions/<pid>.json` record, which on a machine at load ~100 has taken 3.5 minutes to
+  appear. A `claude` on the row's tab that started with the row but has no record yet is `starting`
+  (`claudeProcesses` in `discover.js`, `comingUp` in `deskSessions.js`), and the row is not ended for
+  it: ending it would drop the job off every list, and the tick would then adopt the same process as a
+  new unnamed row. The launch's own watch (`reportUnbound`) binds it when it comes up and counts the slow
+  start as the occurrence `came up slowly (N s after launch)`; still not up after 10 minutes is the
+  error `… is running on <tty> but never opened a conversation`.
 - **Replies and live activity** come from the rollout: `task_started` / `task_complete` (with
   `last_agent_message`, the reply) bound a turn, and the user's words are the UserMessage item. `readTail` and
   `sessionWatch`'s `step` hand a rollout to codex.js, so the tick, the watcher, the relay and the hub
@@ -363,7 +372,7 @@ machine restarted mid-turn, and reported.
 | `CLAIM_STALE_S` | 900s | a claim held this long is treated as abandoned, and its work goes to Fly |
 | confirm | 20s | a command with no verdict this long is taken back and sent to the next machine |
 | `/live` | 5s beat, DOWN at 15s | the responder's fast liveness for the Pi and the Mac (§ When a machine stops) |
-| `LAUNCH_GRACE_S` | 90s | a new session is not declared dead before this — and a row binds only a process that started within this of the row (Mac), which is what keeps a later `claude` in the same tab off an older row |
+| `LAUNCH_GRACE_S` | 90s | a new session with no `claude` left on its tab is not declared dead before this (one still starting is never ended) — and a row binds only a process that started within this of the row (Mac), which is what keeps a later `claude` in the same tab off an older row |
 | `MIC_QUIET_S` | 2.5s | every mic silent this long before a command is claimed |
 | `PI_DESK_SESSION_BUDGET_MB` | 800 | Pi only: what admission reserves for one session |
 | `PI_DESK_SESSION_HIGH_MB` / `_MAX_MB` | 1000 / 1200 | Pi only: a session's `memory.high` (the event that triggers the heavy-work check) and `memory.max` |

@@ -1269,7 +1269,9 @@ handed back, but the clip's file stays open and nothing is sent — sending the 
 rang runs an unfinished command. It carries on INTO THE SAME CLIP (`resumeDraft`, with the chirp)
 at the first of: the interruption's end, the app coming back to the front, or a press — a press on a
 paused recording resumes it and never sends it. A resume the system refuses (still ringing, app not in
-front) logs `mic-resume` `ok:false` and stays paused for the next. After a resume the endpoint starts
+front) logs `mic-resume` `ok:false` and stays paused for the next; refused with the app not in front
+(`!int`, Code=560557684) it is the case the app coming to the front heals, so the line carries `level: warn`
+and is counted as an occurrence, while a refusal with the app in front is an error. After a resume the endpoint starts
 over, so the silence only ends the command once speech is heard again, and the `unspoken` and `quick`
 caps count from the resume; a resumed recording with nothing more said into it pauses again rather than
 discarding what came before. Press and hold still throws it away. The clip's `dur` stays wall-clock, pause included, so the

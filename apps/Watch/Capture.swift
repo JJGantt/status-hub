@@ -493,13 +493,21 @@ final class Capture: ObservableObject {
 
     /// Carries a paused recording on into the same clip, with the chirp that says to talk. `how` is what
     /// asked: the interruption ending, the app coming back to the front, or the user's press. A refusal leaves
-    /// it paused, and the next of those tries again.
+    /// it paused, and the next of those tries again. watchOS refuses to reactivate the session for an app not
+    /// in front (`!int`, cannot interrupt others), so a refusal then is the expected case the app coming to
+    /// the front heals: it is an occurrence (`level: warn`). A refusal with the app in front is an error.
     func resumeDraft(how: String) {
         guard paused, owner != nil, !opening else { return }
         do {
             try recorder.resume()
         } catch {
-            Hub.fail("mic-resume", ["ok": false, "how": how, "error": String(describing: error).prefix(120).description])
+            var line: [String: Any] = ["ok": false, "how": how, "error": String(describing: error).prefix(120).description]
+            if WKApplication.shared().applicationState != .active {
+                line["level"] = "warn"
+                Hub.log("mic-resume", line)
+            } else {
+                Hub.fail("mic-resume", line)
+            }
             if how == "press" { WKInterfaceDevice.current().play(.failure) }
             return
         }

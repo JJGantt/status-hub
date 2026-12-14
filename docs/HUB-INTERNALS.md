@@ -904,6 +904,9 @@ Consequences worth knowing:
   carries the heartbeat stays under it as the net. It reads `list_items` where `due` is past, dedupes against
   `notifications.dedupe_key`, and hands off to a **named handler** in `DUE_HANDLERS` rather than
   calling `pushAll` directly. Only `push` exists today.
+  Only one tick runs at a time: a call that arrives mid-run marks a rerun for when it ends. Two
+  ticks side by side (the due-moment timer and a `list_items` change landing together) both pass the
+  ledger read before either writes, and the phone gets the notification twice.
 - **`kind` is gone** from `/api/todos/clear` — one table, one thing to clear.
 - **Recurrence is materialised, not stored.** There is no `repeat_every` column (data-layer
   `00085`/`00086`). `add_to_list`'s `repeat_every` is an instruction executed once: it writes one

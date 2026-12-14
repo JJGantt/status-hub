@@ -116,7 +116,24 @@ function createJobs(ctx) {
     }, Math.min(Math.max(ms, 0), 6 * 3600000) + 250);
   }
 
-  async function dueTick() {
+  // ONE TICK AT A TIME. Four things start one (the due-moment timer, a list_items change, the minute
+  // interval, boot), and two running together both pass the ledger read before either has written its
+  // row, so both push: the phone buzzes twice and the second ledger insert 409s on the dedupe key. A call
+  // that arrives mid-run is not dropped: it marks a rerun, which starts once the current one ends, so a
+  // change made during the run is still read.
+  let dueRunning = null;
+  let dueAgain = false;
+  function dueTick() {
+    if (dueRunning) { dueAgain = true; return dueRunning; }
+    dueRunning = (async () => {
+      try {
+        do { dueAgain = false; await runDueTick(); } while (dueAgain);
+      } finally { dueRunning = null; }
+    })();
+    return dueRunning;
+  }
+
+  async function runDueTick() {
     const nowET = etNowString();
     if (!dueDirty && (!dueNextAt || nowET < dueNextAt)) return;
     let rows;
@@ -311,7 +328,7 @@ function createJobs(ctx) {
     purgeCleared().catch((e) => console.error('[purge]', e.message || e));
   }
 
-  return { dirtyDue, reportTick, start };
+  return { dirtyDue, dueTick, reportTick, start };
 }
 
 module.exports = { createJobs };

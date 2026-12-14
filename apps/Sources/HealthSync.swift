@@ -207,6 +207,14 @@ final class HealthSync {
                 self.post(rows, gone) { result in
                     switch result {
                     case .failed(let why): ClientLog.fail("health-sync-failed", ["step": "post", "error": why]); return done()
+                    case .transport(let why):
+                        // No answer reached the phone (a timeout or lost connection, most often iOS suspending the
+                        // app mid-request during a background delivery). The anchor stays put and the same page is
+                        // sent again shortly, so it is counted rather than raised; a run of them crosses its watch.
+                        ClientLog.warn("health-sync-failed", ["step": "post", "error": why])
+                        done()
+                        self.queue.asyncAfter(deadline: .now() + 60) { self.sync {} }
+                        return
                     case .wait(let seconds):
                         // The hub paces the history read (docs/HEALTH.md). Release this run so HealthKit's
                         // delivery is answered now, and pick the same anchor up once the gap has passed.
@@ -335,9 +343,9 @@ final class HealthSync {
         }
     }
 
-    // `failed` says why (the status, the transport error, or what could not be built), so a report from the
-    // phone can be told apart from the hub's own 502, which the hub reports itself.
-    private enum PostResult { case ok, wait(TimeInterval), failed(String) }
+    // `failed` says why (the status, or what could not be built), so a report from the phone can be told apart
+    // from the hub's own 502, which the hub reports itself. `transport` is a request no answer came back to.
+    private enum PostResult { case ok, wait(TimeInterval), failed(String), transport(String) }
 
     private func post(_ samples: [[String: Any]], _ deleted: [String], done: @escaping (PostResult) -> Void) {
         guard let url = URL(string: Auth.host + "/api/health/samples") else { return done(.failed("bad url")) }
@@ -356,7 +364,7 @@ final class HealthSync {
             if http?.statusCode == 503, let s = http?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) {
                 return done(.wait(s))
             }
-            if let err { return done(.failed(ClientLog.describe(err))) }
+            if let err { return done(.transport(ClientLog.describe(err))) }
             done(.failed("status \(http?.statusCode ?? 0)"))
         }.resume()
     }

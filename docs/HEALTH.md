@@ -75,8 +75,10 @@ whether read access was granted, so what is reported (`ClientLog.fail`) is the r
 `sleep-sync-failed`, step `observer`), and every type whose background delivery was refused, in one line
 (`health-background-delivery-failed`, `sleep-background-delivery-failed`).
 A page the hub does not accept is `health-sync-failed` step `post`, with `error` saying why: `status N`
-(the hub's own 502 is also reported by the hub), the transport error (no answer reached the phone), `no
-token` or `encode`. The anchor is not committed, so the next delivery sends the same page again.
+(the hub's own 502 is also reported by the hub), `no token` or `encode`. The anchor is not committed, so the
+next delivery sends the same page again. A transport error (no answer reached the phone: a timeout or a lost
+connection, typically iOS suspending the app mid-request in a background delivery) is the same event at
+`level: warn`, counted rather than raised, and the sync runs again 60 s later as well as on the next delivery.
 
 ## Checking it
 

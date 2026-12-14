@@ -66,6 +66,7 @@ still dispatch to it and report back.
 | `id` | the tmux name (`hub-<repo>-<ts>`) on the Pi, `mac-<cmd8>` on the Mac |
 | `worker` | `pi-desk`, `desk` or `fly-desk` — which machine owns it (Pi, Mac, Fly) |
 | `agent` | `claude` (Claude Code) or `codex` (OpenAI's Codex CLI) — what runs in it; § Codex sessions |
+| `model` | the Claude model it was started on (`start_session`'s `model`), or null for the default, Opus; every relaunch reads it |
 | `origin` | `dispatched` (we started it) or `adopted` (opened by hand) |
 | `repo` / `label` | where it runs, and what it is called |
 | `status` | see below |
@@ -141,6 +142,15 @@ refuses a prompt the calling session was itself started with (`desk.redispatch`,
 interactive session in the home directory: `~/.claude/settings.local.json` is also the PROJECT
 settings file for the project rooted at `~`, so it outranks the machine default for exactly the
 sessions opened by hand there, and for none of the ones dispatched into a repo.
+
+**A dispatch can name another model.** `start_session` takes `model` (`opus`, `fable`, `sonnet`,
+`haiku`; data-layer `desk.MODELS`), used only when Jared names one, and refuses one it does not know
+rather than running the default. It rides on `open_session` as `payload.model`, the host launches
+`claude --model <it>` (Mac `openFreshTab`'s last argument, pi-desk `launch.sh`'s ninth) and writes it
+on the row. Every relaunch of that conversation reads it back: a resume from the row, a move or an
+evacuation through `resume_mirrored`'s `model` (`mirroredPayload`), so a Fable session stays on Fable
+wherever it goes. Each host passes only the shapes `claude --model` takes (`route.js sessionModel`), and
+the column's check holds the same. A Codex session has no model.
 
 **Adopted.** Every 30s the Mac lists `claude` processes that have a controlling tty — which excludes
 the voice worker's SDK client and the MCP children — and any process no row owns becomes a row.

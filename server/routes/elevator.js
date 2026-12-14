@@ -4,11 +4,14 @@
 const express = require('express');
 const ops = require('../lib/report');
 const { chunkRow } = require('../lib/hometrace');
+const { logged } = require('../lib/httpfail');
 
 module.exports = function ({ gated, sb, sbWrite }) {
   // One chunk of the trace (about 30 s), stored as one home_trace row (data-layer 00221). A bad chunk is a
-  // bug in the app and is reported; a failed write is ours, reported, and answered 502 so the app keeps
-  // the chunk and sends it again.
+  // bug in the app and is reported as an error. A failed write is answered 502 so the app keeps the chunk
+  // and sends it again at the next cut, so one failure is a counted occurrence (console.warn), not an
+  // error: the app raises the error itself after ten failed cuts in a row (TraceUploadReport), and the
+  // responder's watch on this occurrence raises a run of them.
   gated.post('/api/home-trace', express.json({ limit: '2mb' }), async (req, res) => {
     const { row, error } = chunkRow(req.body);
     if (error) {
@@ -19,9 +22,9 @@ module.exports = function ({ gated, sb, sbWrite }) {
       await sbWrite('home_trace', 'POST', row);
       res.json({ ok: true });
     } catch (e) {
-      console.error('[home-trace] storing a chunk failed:', e);
-      ops.report(`Storing a near-home trace chunk failed: ${e.message || e}`, { service: 'status-hub:home-trace' });
-      res.status(502).json({ error: 'failed' });
+      const cause = e && e.cause && (e.cause.code || e.cause.message);
+      console.warn(`[home-trace] storing a chunk failed, the app resends it: ${(e && e.message) || e}${cause ? ` (${cause})` : ''}`);
+      logged(res).status(502).json({ error: 'failed' });
     }
   });
 

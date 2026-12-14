@@ -265,7 +265,9 @@ or the stairs in front of the main entrance). Logging only: nothing acts on it.
   (data-layer 00221), one row per chunk; the hub validates it (`lib/hometrace.js`, `test/hometrace.test.js`).
   A failed upload keeps the chunk and sends it again at the next cut. The first failure of a run is a counted
   occurrence (`home-trace-failed`, `ClientLog.warn`); still failing ten cuts in a row (about five minutes) it
-  is raised as an error, once per run (`TraceUploadReport` in `TracePolicy.swift`, cases in `apps/tests`). `GET /api/home-trace/summary` feeds the pane's Trace section.
+  is raised as an error, once per run (`TraceUploadReport` in `TracePolicy.swift`, cases in `apps/tests`). The
+  hub's own failed write of a chunk answers 502 (so the app keeps it) and is likewise an occurrence, not an error
+  (`routes/elevator.js`, `test/hometrace-route.test.js`). `GET /api/home-trace/summary` feeds the pane's Trace section.
 - **Retention:** about 60 days is enough; there is no pruning yet (todo).
 
     select started_at, jsonb_array_length(fixes) fixes, jsonb_array_length(alt) alt, activity, modes

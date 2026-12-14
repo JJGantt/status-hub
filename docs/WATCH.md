@@ -1268,7 +1268,9 @@ is PAUSED (`Capture.pause`, logged `mic-paused`, buzzes `.failure`): the engine 
 handed back, but the clip's file stays open and nothing is sent — sending the half said before the timer
 rang runs an unfinished command. It carries on INTO THE SAME CLIP (`resumeDraft`, with the chirp)
 at the first of: the interruption's end, the app coming back to the front, or a press — a press on a
-paused recording resumes it and never sends it. A resume the system refuses (still ringing, app not in
+paused recording resumes it and never sends it, and so does the launcher (a complication or the Action
+button) asking for a new one: `Chat.startRecording` and `Sessions.startRecording` resume a paused draft of
+theirs (`how` the trigger, e.g. `launcher`) rather than logging `record-refused`. A resume the system refuses (still ringing, app not in
 front) logs `mic-resume` `ok:false` and stays paused for the next; refused with the app not in front
 (`!int`, Code=560557684) it is the case the app coming to the front heals, so the line carries `level: warn`
 and is counted as an occurrence, while a refusal with the app in front is an error. After a resume the endpoint starts
@@ -1388,7 +1390,7 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
 | `record-refused`, `mic-refused`, `mic-failed`, `mic-open` | why a recording did or did not start |
 | `mic-nudge` | the once-a-minute tap on a recording still open: minutes so far, the flow |
 | `mic-end` | what the endpoint saw when a recording ended, and why (`silence`, `unspoken`) |
-| `mic-paused`, `mic-resume` | a command or follow-up held through an interruption (`seconds` recorded, `heard`), and carried on: `how` (`interruption-ended`, `active`, `press`), `ok` |
+| `mic-paused`, `mic-resume` | a command or follow-up held through an interruption (`seconds` recorded, `heard`), and carried on: `how` (`interruption-ended`, `active`, `press`, `launcher`), `ok` |
 | `mic-interrupted`, `mic-interruption-ended` | the system took the microphone mid-recording, and gave it back: the system's `reason` (0 default — Siri, a call, an alarm; 1 app suspended; 2 built-in mic muted; 3 route disconnected), `options` on the end (1 = may resume), the route, `recording` (seconds since the microphone opened), and on the start the endpoint's state — `quiet` (seconds since the last speech), `voice` (the classifier's last score), `heard`, `seconds`, `flow`. `quiet` near 0 with `voice` high is a cut mid-word |
 | `mic-route`, `mic-route-change` | the audio session's category and mode, its input and output ports, and whether other audio is playing — at every recording's start, and whenever the route changes under one |
 | `mic-live` | the first buffer from the microphone, with how long after opening it came. A recording with no `mic-live` never heard anything |

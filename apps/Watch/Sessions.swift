@@ -461,6 +461,8 @@ final class Sessions: ObservableObject {
     }
 
     func startRecording(_ key: String) {
+        // This session's follow-up paused by an interruption is carried on, never refused (as Chat.startRecording).
+        if capture.owner == .session(key) && capture.paused { return capture.resumeDraft(how: Capture.trigger) }
         guard capture.free, row(for: key) != nil else {
             // Each of these used to return in silence, which from the wrist is a record tap doing nothing.
             Hub.fail("record-refused", ["view": "session", "owner": String(describing: capture.owner),

@@ -313,6 +313,9 @@ final class Chat: ObservableObject {
     #endif
 
     func startRecording(flow: Capture.Flow = .standard, fast: Bool = false, speak: Bool = false) {
+        // A command paused by an interruption is carried on, never refused: the launcher (a complication,
+        // the Action button) asks for a recording the way a press does (WatchUI `control`).
+        if capture.owner == .hub && capture.paused { return capture.resumeDraft(how: Capture.trigger) }
         guard capture.free else {
             Hub.fail("record-refused", ["view": "chat", "owner": String(describing: capture.owner)])
             return

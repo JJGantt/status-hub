@@ -335,11 +335,19 @@ final class Sessions: ObservableObject {
     func markSeen(_ key: String) {
         guard let r = row(for: key) else { return }
         Task {
+            let trips = Hub.backgroundTrips.withLock { $0 }
             do {
                 try await Hub.seen(r.id)
                 await load()
             } catch {
-                Hub.log("seen-failed", ["row": r.id, "error": String(describing: error).prefix(120).description])
+                var fields: [String: Any] = ["row": r.id, "error": String(describing: error).prefix(120).description]
+                // Left waiting while the watch put the app away: the transport counted it
+                // (`Hub.requestFailed`), and `load` on return sends the mark again for the open session.
+                if Hub.backgrounded(error, since: trips) {
+                    fields["also"] = "request-failed"
+                    fields["background"] = true
+                }
+                Hub.log("seen-failed", fields)
             }
         }
     }

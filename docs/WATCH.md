@@ -1368,6 +1368,10 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
   watch moves between the phone's relay and its own Wi-Fi, and in front it still raises, which is where a
   bad hub certificate shows. A reply image (`HubImage`) cut off this way logs `reply-image-deferred`
   (`warn`, `Hub.outOfFront`) instead of its `error` line, and loads again when the app turns `active`.
+  A call site whose own line is named `…-failed` checks `Hub.backgrounded` over its request and marks
+  that line `also` when it is true, or the hub raises it as an error beside the counted `request-failed`:
+  `remote-failed` (`Remote.swift`) and `seen-failed` (`Sessions.markSeen`, whose mark `activate` sends
+  again when the app returns to an unread session left open).
 - **A 5xx is not reported from the watch**: the hub reported it when it answered (HUB-INTERNALS § 6f).
 - **A line the hub already stored is dropped when it comes again** (server `lib/clientresend.js`): a batch
   whose 204 was lost in flight stays in `LogOutbox` and is resent with the next one, which would report

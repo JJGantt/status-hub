@@ -5,10 +5,11 @@ module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL } = ctx;
   const READ_RETRY_MS = ctx.READ_RETRY_MS ?? 300;
 
-  // A READ is retried once, after READ_RETRY_MS, when Supabase answers 5xx or the request gets no
-  // answer: its gateway throws the odd single 5xx (555 among them) that the next request
-  // does not see. The retry is an occurrence (console.warn); a second failure, or any 4xx, throws as
-  // before and is the error. Writes are never retried here, since they are not idempotent.
+  // A READ is retried once, after READ_RETRY_MS, when Supabase answers 5xx or 409, or the request gets
+  // no answer: its gateway throws the odd single 5xx (555 among them), and the odd 409 on a plain GET,
+  // that the next request does not see. A read cannot conflict, so a 409 is never the caller's fault.
+  // The retry is an occurrence (console.warn); a second failure, or any other 4xx, throws and is the
+  // error, with the body Supabase sent. Writes are never retried here, since they are not idempotent.
   async function readOnce(path, headers, ok) {
     const url = `${SUPABASE_URL}/rest/v1/${path}`;
     let r;
@@ -16,16 +17,22 @@ module.exports = function (ctx) {
       console.warn(`[supa] read ${path} got no answer (will retry): ${e.message}`);
       await new Promise((res) => setTimeout(res, READ_RETRY_MS));
       r = await fetch(url, { headers });
-      if (!ok(r)) throw new Error(`supabase ${path} -> ${r.status}`);
+      if (!ok(r)) throw await readError(path, r);
       return r.json();
     }
-    if (r.status >= 500) {
+    if (r.status >= 500 || r.status === 409) {
       console.warn(`[supa] read ${path} answered ${r.status} (will retry)`);
       await new Promise((res) => setTimeout(res, READ_RETRY_MS));
       r = await fetch(url, { headers });
     }
-    if (!ok(r)) throw new Error(`supabase ${path} -> ${r.status}`);
+    if (!ok(r)) throw await readError(path, r);
     return r.json();
+  }
+
+  async function readError(path, r) {
+    let body = '';
+    try { body = (await r.text()).slice(0, 300); } catch (e) { body = `(body unreadable: ${e.message})`; }
+    return new Error(`supabase ${path} -> ${r.status}${body ? ' ' + body : ''}`);
   }
 
   // ---- Supabase REST helper (service key, server-side only) ----

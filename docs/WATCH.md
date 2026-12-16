@@ -1355,13 +1355,14 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
   a `try?` at a call site is reported too (a cancelled task and a missing token are not). Its decode
   failing is `decode-failed`. The call site's own line for the same error, within three seconds, is
   marked `also` and stored without a second report.
-- **A no-route failure while the app is not `active`, or of a request the app went to the background
-  during, is counted, not raised** (`Hub.backgrounded`): watchOS denies a
+- **A no-route failure while the app is not `active`, of a request started while it was not `active`
+  (a background wake's reads), or of a request the app went to the background during, is counted, not
+  raised** (`Hub.backgrounded`): watchOS denies a
   backgrounded app the network (`net` `Path was denied by NECP policy`), so a read left waiting for a route
   runs out its 120 s resource limit while suspended and fails when the watch next wakes the app, with
   nobody waiting on it. That failure arrives in the same milliseconds the app turns `active`, which is why
-  the test is the `backgroundTrips` count changing over the request, not only whether the app is in front
-  now. `requestFailed` sends that line with `level: warn` and `background: true`, which
+  the test is `Hub.requestMark()` (the `backgroundTrips` count, or -1 for a request started out of front)
+  changing over the request, not only whether the app is in front now. `requestFailed` sends that line with `level: warn` and `background: true`, which
   the hub reports as an occurrence (watch 3 per 24 h per route), and does not mark the call site's line
   `also`, so a command that failed this way is still raised by its own `send-failed`. A TLS handshake
   failure (`-1200`) counts as no route here: out of front it is the path going away mid-handshake as the

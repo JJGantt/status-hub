@@ -830,7 +830,7 @@ enum Hub {
 
     private static func call(_ path: String, method: String = "GET", body: [String: Any]? = nil,
                              timeout: TimeInterval = 20) async throws -> Data {
-        let trips = backgroundTrips.withLock { $0 }
+        let trips = requestMark()
         do {
             let r = try request(path, method: method, body: body, timeout: timeout)
             let (data, resp) = try await resending(note: path != "/api/clientlog") { try await session.data(for: r) }
@@ -878,8 +878,17 @@ enum Hub {
     /// active again, so whether the app is in front NOW cannot tell it apart.
     static let backgroundTrips = OSAllocatedUnfairLock<Int>(initialState: 0)
 
-    /// A no-route failure of a request started at `trips` (`backgroundTrips`) that is the app's absence,
-    /// not the hub's: the app is out of front, or went to the background while the request was waiting.
+    /// What a request records as it starts, for `backgrounded`: the `backgroundTrips` count while the
+    /// app is in front, or -1 (which no count equals) when it starts out of front. A background wake
+    /// (`warm` with the app not `active`) starts reads the watch gives no route; they wait it out and fail
+    /// the moment the app next turns `active`, with no trip in between to tell them apart.
+    static func requestMark() -> Int {
+        foreground.withLock({ $0 }) ? backgroundTrips.withLock({ $0 }) : -1
+    }
+
+    /// A no-route failure of a request started at `trips` (`requestMark`) that is the app's absence,
+    /// not the hub's: the app is out of front, it started out of front, or it went to the background while
+    /// the request was waiting.
     /// A TLS handshake that fails (`secureConnectionFailed`, -1200) counts here as well: out of front, it
     /// is the path being taken away mid-handshake as the watch moves between the phone's relay and its
     /// own Wi-Fi. In front it still raises, which is where a real fault in the hub's certificate shows.

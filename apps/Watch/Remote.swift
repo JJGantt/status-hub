@@ -138,7 +138,7 @@ final class TvRemote: ObservableObject {
     }
 
     private func send(_ body: [String: Any]) async -> Answer? {
-        let trips = Hub.backgroundTrips.withLock { $0 }
+        let trips = Hub.requestMark()
         do {
             return try JSONDecoder().decode(Answer.self, from: try await Hub.post("/api/tv/remote", body, timeout: 20))
         } catch {

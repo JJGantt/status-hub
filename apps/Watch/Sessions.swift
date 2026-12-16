@@ -335,7 +335,7 @@ final class Sessions: ObservableObject {
     func markSeen(_ key: String) {
         guard let r = row(for: key) else { return }
         Task {
-            let trips = Hub.backgroundTrips.withLock { $0 }
+            let trips = Hub.requestMark()
             do {
                 try await Hub.seen(r.id)
                 await load()

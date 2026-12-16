@@ -1,7 +1,7 @@
 // What a session's extra tabs draw (cards/repos.js, TAB_KINDS; docs/SESSION-TABS.md).
 //
 //   mountContent — something the session put up with the `session_tab` tool: markdown (rendered like a
-//                  reply), an image, or an HTML page in a sandboxed frame (served by /tab/:id under the
+//                  reply), an image (a tap opens it full screen), or an HTML page in a sandboxed frame (served by /tab/:id under the
 //                  same CSP as a report, so its scripts run but never as the hub; public/pageframe.js).
 //   mountLive    — a live view of a Chrome tab the session drives. Frames arrive over a websocket only
 //                  while this tab is the one on screen and the app is in front; leaving either closes the
@@ -11,6 +11,7 @@
 // its pane is the one on screen.
 import { md } from './shared.js';
 import { pageFrame } from './pageframe.js';
+import { openImage } from './imgview.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -24,6 +25,7 @@ export function mountContent(pane, t) {
     if (head.format === 'image') {
       const img = h('img', 'st-img'); img.alt = '';
       img.src = head.img;
+      img.addEventListener('click', () => openImage(img.src));   // full screen, where it zooms
       box.replaceChildren(img);
     } else if (head.format === 'html') {
       const id = encodeURIComponent(head.id);

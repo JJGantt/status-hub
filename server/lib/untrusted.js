@@ -35,11 +35,16 @@ const PAGE_CSP = [
 // Load failures (a CDN 404) arrive as capture-phase `error` events on the element, and anything the policy
 // refuses (a host not on the list) as `securitypolicyviolation`: both are the usual way a page written
 // without being run comes out blank.
+// It also hands a tap on a picture to the framing page, which opens it in the hub's full-screen viewer
+// (public/imgview.js), since a frame on the phone cannot be zoomed itself. Only a picture the page does not
+// already use: one inside a link or a button, or whose tap the page's own script took, is left alone.
 const PAGE_REPORTER = `<script>(function(){
 function s(m,st){try{if(parent!==window)parent.postMessage({hubPageError:1,msg:String(m).slice(0,500),stack:st?String(st).slice(0,2000):''},'*')}catch(_){}}
 addEventListener('error',function(e){var t=e.target;if(t&&t!==window&&(t.src||t.href)){s('failed to load '+(t.src||t.href));return}s(e.message||'error',e.error&&e.error.stack)},true);
 addEventListener('unhandledrejection',function(e){var r=e.reason;s('unhandled rejection: '+((r&&r.message)||r),r&&r.stack)});
 addEventListener('securitypolicyviolation',function(e){s('refused by the page policy: '+e.effectiveDirective+' '+e.blockedURI)});
+addEventListener('click',function(e){var t=e.target;if(e.defaultPrevented||!t||t.tagName!=='IMG'||t.closest('a,button,[onclick],[role=button]'))return;
+var u=t.currentSrc||t.src;if(parent!==window&&/^(https:|data:image\\/)/i.test(u))parent.postMessage({hubOpenImage:1,src:u},'*')});
 })();</script>`;
 
 // Deliberately plain and readable rather than styled to match the dashboard: a report is a document

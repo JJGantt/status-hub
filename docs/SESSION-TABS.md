@@ -26,11 +26,15 @@ caller's own conversation (`desk.selfConversation`, which finds the session's ro
 for a session opened by hand at the Mac, by the MCP server's parent pid). Not offered to a voice turn.
 
 - **markdown** is fetched from `GET /api/tabs/:id` and drawn by `md()`, like a reply.
-- **image** is stored in `shared-images` (`images.storeImage`) and shown from `/img/<name>`.
+- **image** is stored in `shared-images` (`images.storeImage`) and shown from `/img/<name>`; a tap opens it
+  in the full-screen viewer (`public/imgview.js`), where it pinches to zoom.
 - **html** is a frame on `GET /tab/:id`, served under the same sandboxing CSP as a report
   (`lib/untrusted.js`, HUB-INTERNALS § The CSP is load-bearing): its scripts run, but in an opaque
   origin that cannot reach the hub. The frame (`public/pageframe.js`) carries the same sandbox flags and
-  reports the errors the page posts to it.
+  reports the errors the page posts to it. The frame cannot be zoomed on the phone, so a tap on a picture
+  in it opens that picture in the full-screen viewer: the page's injected reporter posts `hubOpenImage`
+  with its address (an https URL or a `data:image/`), unless the picture is inside a link or button or the
+  page's own script took the tap. Reports get the same.
 
 ## Live Chrome
 

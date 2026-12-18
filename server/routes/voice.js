@@ -602,7 +602,7 @@ module.exports = function (ctx) {
       }
       // A dictation writes no row to be judged from, so its hub time is fed here (one over a minute per
       // minute of audio, lib/latency.js hubStage).
-      if (dry) latency.sample(...hubStage(timing.audio_via, since(t0), dur));
+      if (dry) latency.sample(...hubStage(timing.audio_via, since(t0), dur, source));
       if (dry) {
         res.json({ transcript, enqueued: false, ...(damaged ? { capture: 'damaged', ...damaged } : {}) });
         await keepDictation(id, { source, msgId, transcript, file: tmp, ct, size, dur });   // before the finally deletes the temp file

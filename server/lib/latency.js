@@ -35,18 +35,24 @@ const ms = (a, b) => {
 // still outweighs transcription, so per minute it reads slow, yet whole it takes about twice what a
 // short command does (live medians over a fortnight: 618ms up to 15s, 1326ms at 30-60s), so a run of
 // three such commands among short ones read as a regression.
-function hubStage(via, hubMs, clipS) {
-  const v = via || 'upload';
+// A clip from the watch is its own stage too, `hub:<via>:watch…`: its body arrives over the watch's own
+// network, which takes most of a second where the phone and the web take tens of milliseconds (live
+// medians over a fortnight of uploads: watch 790ms, web-quick 573ms, web 454ms, and a watch day runs
+// 1.1-1.5s), so a run of five watch dictations judged against a baseline of mostly web uploads read as
+// the hub doubling.
+const fromWatch = (source) => /^watch/.test(String(source || ''));
+function hubStage(via, hubMs, clipS, source) {
+  const v = (via || 'upload') + (fromWatch(source) ? ':watch' : '');
   if (clipS > 60) return [`hub:${v}:per-audio-min`, (hubMs / clipS) * 60];
   if (clipS > 30) return [`hub:${v}:30-60s`, hubMs];
   return [`hub:${v}`, hubMs];
 }
 
-// The stages of one command, as { stage: ms }.
-function stagesOf(timing) {
+// The stages of one command, as { stage: ms }. `source` is the row's own column (watch-cmd, web-quick…).
+function stagesOf(timing, source) {
   const t = timing || {};
   const out = {};
-  if (Number.isFinite(t.hub_ms)) { const [k, v] = hubStage(t.audio_via, t.hub_ms, t.clip_s); out[k] = v; }
+  if (Number.isFinite(t.hub_ms)) { const [k, v] = hubStage(t.audio_via, t.hub_ms, t.clip_s, source); out[k] = v; }
   const pickup = ms(t.hub_enqueued, t.worker_start);
   if (pickup != null) out.pickup = pickup;
   // From the worker's start, not the hub's receipt: everything before it is already the hub and pickup
@@ -108,7 +114,7 @@ function makeTracker({ report = (msg) => console.error(msg), now = () => Date.no
     seed(rows) {
       for (const r of rows) {
         if (!r || !r.id || seenIds.has(r.id)) continue;
-        const st = stagesOf(r.timing);
+        const st = stagesOf(r.timing, r.source);
         if (!st.first_output && !Object.keys(st).some((k) => k.startsWith('hub:'))) continue;
         seenIds.add(r.id);
         const at = Date.parse(r.created_at) || now();
@@ -129,7 +135,7 @@ function makeTracker({ report = (msg) => console.error(msg), now = () => Date.no
       if (!row || !row.id || seenIds.has(row.id) || !row.timing || !row.timing.first_output) return;
       seenIds.add(row.id);
       if (seenIds.size > KEEP * 4) seenIds.clear();
-      const st = stagesOf(row.timing);
+      const st = stagesOf(row.timing, row.source);
       for (const [k, v] of Object.entries(st)) add(k, now(), v);
       for (const k of Object.keys(st)) check(k);
     },

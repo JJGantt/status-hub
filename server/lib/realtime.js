@@ -56,7 +56,7 @@ function createRealtime(ctx) {
 
   function startRealtime() {
     // The slowdown check's history (lib/latency.js): the last fortnight of commands, read once.
-    sb(`voice_requests?select=id,created_at,timing&created_at=gte.${new Date(Date.now() - 14 * 86400000).toISOString()}&order=created_at.asc&limit=5000`)
+    sb(`voice_requests?select=id,created_at,source,timing&created_at=gte.${new Date(Date.now() - 14 * 86400000).toISOString()}&order=created_at.asc&limit=5000`)
       .then((rows) => latency.seed(rows || []))
       .catch((e) => console.error(`[latency] could not read command history: ${e.message || e}`));
     // A change to any cached source table dirties the row cache, then rebuilds + pushes. The extra

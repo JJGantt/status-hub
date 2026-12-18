@@ -5,6 +5,26 @@ Companion to [ARCHITECTURE.md](../ARCHITECTURE.md) and [HUB-INTERNALS.md](HUB-IN
 
 ---
 
+## Proposed, waiting on Jared: a dictation's transcript can silently lose most of its clip
+
+`whisper-large-v3-turbo` (the only model a dictation, `?dry=1`, runs) can return a few words for a clip
+full of speech, deterministically, and nothing notices because the result is not empty. Dictation
+`e4e290b6` (2026-12-18 04:58 UTC, 31.2 s, -19.6 dB mean, peak -1 dB, clean audio) came back as 10
+words, the same on three re-runs; `whisper-large-v3` on the same file returned all ~60 words both times,
+as did the Mac's local medium.en. A command is covered by the parallel second opinion (`alt_transcript`); a
+dictation is not, so the fragment was typed into the session as the whole message.
+
+Both options add a wait to dictation, so per voice-pipeline's latency rule they need his approval:
+
+- **A: second opinion on every dictation**, in parallel, taking the longer reading when the primary has
+  under half the other's words (warned as an occurrence). Adds the gap between the two models on every
+  dictation: about 0.1-0.6 s by recent `stt_ms` / `stt_alt_ms`.
+- **B: only when the primary looks short**: under one word per 2 s of clip on a clip of 8 s or more, call
+  `whisper-large-v3` then and use it if it has more words (occurrence). No wait on a normal dictation;
+  about 0.4-0.8 s on a suspect one.
+
+---
+
 ## Blocked on the account owner
 
 ### Xcode developer-account login is rejected

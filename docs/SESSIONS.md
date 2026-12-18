@@ -612,6 +612,13 @@ Two checks report on their own, to the ops responder:
   can be minutes away inside a long tool call. Claude Code
   writes a launch prompt within about a second of the row, so that is a session every surface draws as
   its prompt and then nothing.
+- **Every reply on a row reaches its thread.** The list reads a session's `desk_sessions` row; the view
+  reads its thread. The host writes each turn's reply to both, so when the realtime feed shows a row's
+  `reply_at` move on, `rowReplied` (`server/routes/conversation.js`) checks 90s later that the thread holds
+  a reply at that instant, and reports once per row and reply when it does not (`replyAdvanced` /
+  `threadHasReply` in `server/lib/outcomes.js`). The first sight of a row after a hub restart is only
+  remembered. A host that keeps writing the row but stops watching the transcript (a row missing from the
+  desk tick's read, re-adopted every pass) shows up here and nowhere else.
 - **A turn in flight has its transcript.** The Mac's desk tick (voice-pipeline
   `orchestrator/src/deskSessions.js`) reports a session busy for over 15s whose `transcript_path` does
   not exist. Claude Code names a project directory by turning every character that is not a letter or

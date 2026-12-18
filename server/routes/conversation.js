@@ -7,6 +7,8 @@ const TEXT_MAX = 200000;
 const { echoesLaunch } = require('../lib/outcomes');
 const { retrying, delivered } = require('../lib/pushretry');
 
+const { replyAdvanced, threadHasReply, THREAD_REPLY_MS } = require('../lib/outcomes');
+
 module.exports = function (ctx) {
   const {
     cleanSaid, gated, pushAll, pushVoice, sb, sbUpsert, sbWrite, sessionClients, settingsAll,
@@ -414,5 +416,29 @@ module.exports = function (ctx) {
     return ev ? { kind: ev.kind, text: flatText(ev.text).slice(0, 400) } : null;
   }
 
-  return { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, seedLaunch };
+  // THE ROW AND THE THREAD MUST AGREE (lib/outcomes.js `replyAdvanced`): every new reply on a desk_sessions
+  // row, from the realtime feed, has to be in its conversation's thread by THREAD_REPLY_MS, or the session
+  // view has gone deaf while the list still shows answers. Reported once per row and reply.
+  const replySeen = new Map();          // row id -> newest reply_at seen, ms
+  const replyReported = new Set();
+  const BOOTED = Date.now();
+  function rowReplied(row) {
+    if (!row || !row.id) return;
+    const r = replyAdvanced(replySeen.get(row.id), row.reply_at, BOOTED);
+    if (!r) return;
+    replySeen.set(row.id, Math.max(r.at, replySeen.get(row.id) || 0));
+    if (!r.judge) return;
+    const conv = row.claude_session_id || row.id;
+    setTimeout(async () => {
+      try {
+        const log = await ensureLog(conv);
+        const key = `${row.id}@${r.at}`;
+        if (threadHasReply(log.events, r.at) || replyReported.has(key)) return;
+        replyReported.add(key);
+        console.error(`[sessions] ${row.id} has a reply at ${new Date(r.at).toISOString()} that its thread never got: the session view is missing it (conversation ${conv})`);
+      } catch (e) { console.error(`[sessions] checking ${row.id}'s thread for its reply failed:`, e); }
+    }, THREAD_REPLY_MS).unref?.();
+  }
+
+  return { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, rowReplied, seedLaunch };
 };

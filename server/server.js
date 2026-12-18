@@ -174,7 +174,7 @@ const { overdueCount, pushAll } = require('./routes/notify')({
 
 const { syncBadge } = createBadge({ apns, overdueCount, sb });
 
-const { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, seedLaunch } = require('./routes/conversation')({
+const { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, rowReplied, seedLaunch } = require('./routes/conversation')({
   cleanSaid, gated, pushAll, pushVoice, sb, sbUpsert, sbWrite, sessionClients, settingsAll,
 });
 
@@ -225,7 +225,7 @@ const realtime = createRealtime({
   dirtyDue: jobs.dirtyDue, dirtyHeatHistory, dirtyNutDay, dirtyRows: cache.dirtyRows, dirtySettings, dirtySurfHist,
   dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand: desk.onCommand, pushDay, pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute,
   reportTick: jobs.reportTick, handoffChanged: (row) => handoffs.changed(row), tabChanged: (row) => tabs.changed(row), screenChanged: (row) => screenshare.changed(row), requestView, sb, settleReply, surfAlarms, syncBadge, takeUsage: usage.take, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
-  musicChanged, musicRequestDone,
+  musicChanged, musicRequestDone, rowReplied,
 });
 
 // A client that hangs up before its request body finishes arriving (a phone locking or losing signal

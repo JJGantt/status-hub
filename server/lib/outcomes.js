@@ -73,4 +73,22 @@ function echoesLaunch(seedText, hostText) {
   return !!seed && flatText(hostText).startsWith(seed);
 }
 
-module.exports = { vanishedRecordings, RECORD_EVENTS, unconfirmedThread, echoesLaunch };
+// A session's row and its thread are written down two roads: the host writes the turn's reply onto the
+// row (what the session LIST shows) and sends it to the hub as a `done` frame (what the session VIEW shows,
+// routes/conversation.js). Both come from the same host at the same moment, so a reply on the row that the
+// thread does not hold a while later means the view has stopped showing the conversation while the list
+// says it is answering. `replyAdvanced` says whether a row change is a new reply worth checking: the first
+// sight of a row is only remembered (the hub cannot tell what it missed before it was running), and a reply
+// from before this process started is never judged. `threadHasReply` is the check itself.
+const THREAD_REPLY_MS = 90 * 1000;
+function replyAdvanced(prevMs, replyAt, since = 0) {
+  const at = replyAt ? Date.parse(replyAt) : NaN;
+  if (!Number.isFinite(at)) return null;
+  if (prevMs === undefined || at <= prevMs || at < since) return { at, judge: false };
+  return { at, judge: true };
+}
+function threadHasReply(events, atMs) {
+  return (events || []).some((e) => e.kind === 'reply' && e.at && Date.parse(e.at) === atMs);
+}
+
+module.exports = { vanishedRecordings, RECORD_EVENTS, unconfirmedThread, echoesLaunch, replyAdvanced, threadHasReply, THREAD_REPLY_MS };

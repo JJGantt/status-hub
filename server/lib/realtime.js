@@ -12,7 +12,7 @@ function createRealtime(ctx) {
     dirtyNutDay, dirtyRows, dirtySettings, dirtySurfHist, dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand, pushDay,
     pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute, reportTick, handoffChanged, tabChanged, screenChanged, requestView, sb, settleReply,
     surfAlarms, syncBadge, takeUsage, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
-    musicChanged, musicRequestDone,
+    musicChanged, musicRequestDone, rowReplied,
   } = ctx;
 
   // Supabase client used only for the Realtime subscription (push). Data reads use sb() REST.
@@ -182,7 +182,7 @@ function createRealtime(ctx) {
       // broadcast() here: a frame still costs four uncached presence reads, so pushing one per desk
       // change would spend more than the poll it replaced.
       .on('postgres_changes', { event: '*', schema: 'public', table: 'desk_sessions' },
-        () => { seen(); dirtyDesk(); pushSessions(); })
+        (p) => { seen(); dirtyDesk(); pushSessions(); if (rowReplied) rowReplied(p.new); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'desk_pins' },
         () => { seen(); dirtyDesk(); pushSessions(); })
       // A route waiting on a machine's verdict for a command it wrote (lib/failover.js) is answered the

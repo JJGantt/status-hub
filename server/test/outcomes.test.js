@@ -3,7 +3,7 @@
 // started for nothing (false positive) or a lost command nobody hears about (false negative).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { vanishedRecordings, unconfirmedThread, echoesLaunch } = require('../lib/outcomes');
+const { vanishedRecordings, unconfirmedThread, echoesLaunch, replyAdvanced, threadHasReply } = require('../lib/outcomes');
 
 const ev = (e, at) => ({ ev: e, at: `2026-11-02T06:${at}Z` });
 
@@ -86,4 +86,42 @@ test('the host copy of a launch prompt is matched even when the stand-in is cut 
   assert.equal(echoesLaunch('Do we have a mechanism', 'Do we have a mechanism'), true);
   assert.equal(echoesLaunch('Do we have a mechanism', 'Something else entirely'), false);
   assert.equal(echoesLaunch('', 'anything'), false);
+});
+
+// A row's reply must reach its thread. Wrong one way, the session view silently stops showing replies the
+// list shows (the failure this exists for); wrong the other way, an agent for a thread that was fine.
+const T = (s) => `2026-12-18T04:${s}Z`;
+const ms = (s) => Date.parse(T(s));
+
+test('a reply newer than the last one seen on the row is judged', () => {
+  assert.deepEqual(replyAdvanced(ms('01:25.323'), T('14:34.166')), { at: ms('14:34.166'), judge: true });
+});
+
+test('the first sight of a row is remembered, not judged', () => {
+  assert.deepEqual(replyAdvanced(undefined, T('14:34.166')), { at: ms('14:34.166'), judge: false });
+});
+
+test('a row rewritten with the same or an older reply is not judged', () => {
+  assert.equal(replyAdvanced(ms('14:34.166'), '2026-12-18T04:14:34.166+00:00').judge, false);
+  assert.equal(replyAdvanced(ms('14:34.166'), T('01:25.323')).judge, false);
+});
+
+test('a reply from before this process started is not judged', () => {
+  assert.equal(replyAdvanced(ms('01:00'), T('14:34.166'), ms('20:00')).judge, false);
+});
+
+test('a row with no reply time says nothing', () => {
+  assert.equal(replyAdvanced(1, null), null);
+  assert.equal(replyAdvanced(1, 'not a time'), null);
+});
+
+test('the thread holds the reply when a reply event has the same instant, however Postgres spells it', () => {
+  const events = [{ kind: 'prompt', text: 'x' }, { kind: 'reply', at: '2026-12-18T04:14:34.166+00:00' }];
+  assert.equal(threadHasReply(events, ms('14:34.166')), true);
+});
+
+test('a thread that stopped at an earlier turn is missing the reply', () => {
+  const events = [{ kind: 'reply', at: '2026-12-18T03:52:39.182Z' }, { kind: 'tool', text: 'Bash' }];
+  assert.equal(threadHasReply(events, ms('14:34.166')), false);
+  assert.equal(threadHasReply([], ms('14:34.166')), false);
 });

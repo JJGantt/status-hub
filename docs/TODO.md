@@ -14,7 +14,17 @@ words, the same on three re-runs; `whisper-large-v3` on the same file returned a
 as did the Mac's local medium.en. A command is covered by the parallel second opinion (`alt_transcript`); a
 dictation is not, so the fragment was typed into the session as the whole message.
 
-Both options add a wait to dictation, so per voice-pipeline's latency rule they need his approval:
+**Cause, measured on that clip:** asked for `verbose_json`, turbo returns one segment at 0-3.1 s (an
+opening line) and the next at 30.0-31.2 s: it emitted a timestamp jump to the end of the first 30 s
+window and skipped everything between. It needs both conditions: the clip trimmed to 29.5 s (one window)
+comes back whole, and so does the full clip with its opening 4.5 s removed or muted. So the trigger is a
+clip just over 30 s whose first window opens with a short, separate utterance.
+
+**Option C (preferred, no added wait on a normal clip):** ask for `verbose_json` instead of `text`, and when
+consecutive segments leave a gap of more than ~5 s inside the clip, re-run it on `whisper-large-v3` and
+use that (occurrence). Same call, so a normal dictation waits no longer; a caught one waits ~0.5-0.8 s.
+
+A and B below also add a wait to dictation, so per voice-pipeline's latency rule they need his approval:
 
 - **A: second opinion on every dictation**, in parallel, taking the longer reading when the primary has
   under half the other's words (warned as an occurrence). Adds the gap between the two models on every

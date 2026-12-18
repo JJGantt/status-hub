@@ -20,7 +20,19 @@ window and skipped everything between. It needs both conditions: the clip trimme
 comes back whole, and so does the full clip with its opening 4.5 s removed or muted. So the trigger is a
 clip just over 30 s whose first window opens with a short, separate utterance.
 
-**Option C (preferred, no added wait on a normal clip):** ask for `verbose_json` instead of `text`, and when
+**Second case, same night (command `b4e9005f`, 12.2 s, web-quick):** both Groq models dropped the
+middle sentence ("It's weird to me that you ran it through multiple times and got that same result",
+5-8.6 s, at normal loudness), sending m4a; the same audio as WAV or FLAC came back with it, the Mac's local
+medium.en got it, and turbo on that 5 s alone got it. Option C below would NOT catch this one: turbo's
+segments run 0.5-7 s and 8.5-12.2 s, with no gap, the missing sentence absorbed into the first.
+
+**Common factor:** The Lighthouse was playing on the bedroom TV for both (from 11:02 PM). The opening of
+`e4e290b6` is film dialogue ("All them nuns were Catholics, I tell you", about 30 dB below his voice),
+and Whisper, trained on subtitled video, latched onto it as the scene. Of 23 other dictations of 8 s or
+more from 12-16 to 12-18, none lost words against a local re-transcription, so the drops cluster with
+background speech rather than being routine.
+
+**Option C (preferred for the first case, no added wait on a normal clip):** ask for `verbose_json` instead of `text`, and when
 consecutive segments leave a gap of more than ~5 s inside the clip, re-run it on `whisper-large-v3` and
 use that (occurrence). Same call, so a normal dictation waits no longer; a caught one waits ~0.5-0.8 s.
 

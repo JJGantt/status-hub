@@ -121,7 +121,7 @@ final class NativeRec: NSObject {
         do {
             try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             if let mic = s.availableInputs?.first(where: { $0.portType == .builtInMic }) { try? s.setPreferredInput(mic) }
-            try s.setActive(true)
+            guard try await activate(s, rid) else { return }   // replaced or cancelled while retrying
             let writer = try AVAudioFile(forWriting: url, settings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: 16_000,
@@ -145,10 +145,37 @@ final class NativeRec: NSObject {
             emit(["state": "rec", "pauses": true])
             log("nativerec-start", ["stream": chunks.id])
         } catch {
-            ClientLog.fail("nativerec-failed", ["error": String(describing: error).prefix(160).description])
+            ClientLog.fail("nativerec-failed", ["error": String(describing: error).prefix(160).description,
+                                                "active": UIApplication.shared.applicationState == .active,
+                                                "otherAudio": s.isOtherAudioPlaying])
             teardown()
             fail("Mic unavailable")
         }
+    }
+
+    /// iOS can refuse the activation for a moment with the app in front (`!pla`, seen three presses in a
+    /// row and then fine a second later), so it is tried `activateTries` times, `activateGap` apart, before
+    /// the start fails. A start that needed a retry is an occurrence (`nativerec-activate-retried`).
+    private let activateTries = 4
+    private let activateGap: TimeInterval = 0.4
+
+    /// False when the recording was cancelled or replaced during a wait: that start then just stops,
+    /// touching nothing, since the session and `id` now belong to whatever replaced it.
+    private func activate(_ s: AVAudioSession, _ rid: String) async throws -> Bool {
+        var first: String?
+        for n in 1...activateTries {
+            do {
+                try s.setActive(true)
+                if let first { ClientLog.warn("nativerec-activate-retried", ["tries": n, "error": first]) }
+                return true
+            } catch {
+                if first == nil { first = ClientLog.describe(error) }
+                if n == activateTries { throw error }
+                try? await Task.sleep(nanoseconds: UInt64(activateGap * 1e9))
+                guard id == rid else { return false }
+            }
+        }
+        return false
     }
 
     /// Taps the microphone into the file and the stream, converted to 16 kHz mono on `q`.

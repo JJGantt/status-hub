@@ -59,6 +59,12 @@ capturing recorder stops itself to hold its audio. Every pause and every
 multi-part send is kept in `client_log` (src `phone`) as `voice-paused` and `voice-parts`, with each
 part's size, so a command that loses its words across an app switch shows which part came up empty.
 
+Starting a native recording, iOS can refuse to activate the audio session for a moment even with the app
+in front (`!pla`, "Session activation failed"), so `NativeRec.swift` `activate` tries four times, 0.4 s
+apart, before the start fails with `Mic unavailable`. A start that needed a retry is logged
+`nativerec-activate-retried` as an occurrence; one that still fails is `nativerec-failed`, an error,
+carrying `active` (the app in front) and `otherAudio` (another app holding audio).
+
 The native recorder pauses itself on an audio interruption (a call, Siri, a timer) and carries on into
 the same file when it ends (`NativeRec.swift` `interruption`). A `began` counts only once the audio has
 stopped arriving: iOS posts some that stop nothing, so the recorder waits 0.6 s and pauses only if no

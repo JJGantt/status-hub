@@ -82,10 +82,10 @@ It is committed, but XcodeGen rewrites it from `apps/project.yml`. Edit `project
 A build signed with an Apple Development identity carries `aps-environment: development` and
 registers a **sandbox** APNs token — which the hub, sending to the production gateway, answers with
 `BadDeviceToken`. So a build meant to receive real notifications has to be signed for DISTRIBUTION.
-A distribution certificate on disk exists only in this repo's GitHub secrets (`ios-adhoc.yml`,
-`ios-testflight.yml`). This Mac holds none and needs none: `apps/tools/testflight.sh` archives with the
-login keychain's development identity, and the export is distribution-signed in Apple's cloud, authorised
-by the App Store Connect API key.
+The distribution certificate is in this repo's GitHub secrets (`ios-adhoc.yml`, `ios-testflight.yml`) and,
+on this Mac, in `signing.keychain` (claude-config `mac/bin/signing-keychain`): `apps/tools/testflight.sh`
+archives with the login keychain's development identity, and the export signs with that local distribution
+identity whenever one is present, so it must be one codesign can use without a prompt.
 
 **The build machines sign with one permanent development certificate** (secrets `IOS_DEV_P12` /
 `IOS_DEV_P12_PASSWORD`),
@@ -102,8 +102,9 @@ Xcode mint them again.
 This Mac has the device platforms, a development identity in the login keychain and the App Store
 Connect API key, which is all cloud distribution signing asks for, so it needs nothing from GitHub.
 **A session ON the Mac runs it directly**: a background Bash task with the sandbox disabled (the script
-reads the App Store Connect key from outside the repo, which the sandbox blocks). A session's shell can use the login keychain, so
-nothing else is needed — never open a Terminal window for it.
+reads the App Store Connect key from outside the repo, which the sandbox blocks). The development identity signs from the login keychain; the
+distribution identity the export needs signs from `signing.keychain`, which the script unlocks itself
+(claude-config `mac/bin/signing-keychain`), so nothing else is needed — never open a Terminal window for it.
 **A session on the Pi moves itself to the Mac** with the data MCP's `transfer_session` (its own id is `$HUB_SESSION_ID`,
 machine `mac`) and runs the script there as above; the move restarts its turn on the Mac with the whole
 conversation. Over plain SSH the archive compiles and then fails at CodeSign with

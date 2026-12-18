@@ -4,7 +4,7 @@
 # `.github/workflows/ios-testflight.yml` is the same build on a rented Mac, for when this one is away;
 # macOS runners bill at 10x, so it is the fallback, not the habit.
 #
-# Signs the way Xcode does, from the login keychain; profiles are fetched or made with the App Store
+# Signs the way Xcode does (development from the login keychain, distribution from signing.keychain); profiles are fetched or made with the App Store
 # Connect API key, not an Xcode account login, and distribution signing happens in Apple's cloud.
 #
 # The build number comes from TestFlight itself (`asc.mjs next-build`), so a build made here and one
@@ -28,6 +28,8 @@ ASKED="$(ASC_KEY_P8="$(cat "$K/AuthKey_$KEY_ID.p8")" ASC_KEY_ID="$KEY_ID" ASC_IS
 MINE=$(( $(cat "$MARK" 2>/dev/null || echo 0) + 1 ))
 BUILD=$(( ASKED > MINE ? ASKED : MINE ))
 
+# Export signs with the team distribution key, which only signing.keychain lets codesign use unprompted.
+"$HOME/repos/claude-config/mac/bin/signing-keychain"
 xcodegen generate >/dev/null
 
 AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$K/AuthKey_$KEY_ID.p8"

@@ -29,10 +29,21 @@ test('downloads the file and answers its type and bytes in base64', async () => 
   assert.deepStrictEqual(res.body, { type: 'image/jpeg', data: Buffer.from([255, 216, 1]).toString('base64') });
 });
 
-test('anything but an https upload.wikimedia.org address is refused without fetching', async () => {
+test('a thumb.wikimedia.org thumbnail is fetched too', async () => {
+  let asked = null;
+  const thumb = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/W.jpg/1280px-W.jpg';
+  const res = await mount(async (url) => {
+    asked = url;
+    return { ok: true, headers: new Map([['content-type', 'image/jpeg']]), arrayBuffer: async () => new Uint8Array([1]).buffer };
+  })({ url: thumb });
+  assert.strictEqual(res.code, 200);
+  assert.strictEqual(asked, thumb);
+});
+
+test('anything but an https Wikimedia file address is refused without fetching', async () => {
   const call = mount(async () => { throw new Error('should not be fetched'); });
   for (const url of [undefined, 'not a url', 'http://upload.wikimedia.org/a.jpg', 'https://example.com/a.jpg',
-    'https://upload.wikimedia.org.evil.com/a.jpg', 'file:///etc/passwd']) {
+    'https://upload.wikimedia.org.evil.com/a.jpg', 'https://commons.wikimedia.org/a.jpg', 'file:///etc/passwd']) {
     assert.strictEqual((await call({ url })).code, 400, String(url));
   }
 });

@@ -1740,6 +1740,12 @@ answers with a markdown line, `![caption](https://<hub>/img/<name>)`, for the mo
 `bing_from_fly`): Bing answers the Mac's address with unrelated images for days at a time, while Fly's gets real
 results. A Bing failure answers 502 and is counted as an occurrence here; the worker falls back on its own.
 
+`GET /api/wiki-image?url=` (`routes/wikiimage.js`) downloads one `https://upload.wikimedia.org/` file from Fly and
+answers `{type, data}` (the bytes in base64, since `bin/hub` carries text); any other address is refused with 400, so
+it is not a general proxy. It is the same worker's fallback (`wiki_from_fly`): Wikimedia's file server answers the
+Mac's address with 429 for minutes after a day of downloads, while Fly's downloads the same files. A failure answers
+502 and is counted as an occurrence here.
+
 | surface | what draws it |
 |---|---|
 | phone, web, TV | `mdInline` in `shared.js` turns that line into an inline `<img>`; a tap opens the full-screen viewer (`imgview.js`): two fingers anywhere on the screen zoom about the point between them, one finger pans once zoomed, a tap off the picture or on the X in the top-right corner closes it, and a tap on the picture does nothing |

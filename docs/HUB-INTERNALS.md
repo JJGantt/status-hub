@@ -1735,6 +1735,11 @@ him — goes through data-layer `share_image`, which stores it in the private `s
 answers with a markdown line, `![caption](https://<hub>/img/<name>)`, for the model to put in its reply.
 `GET /img/:name` (`routes/images.js`) serves it behind the gate.
 
+`GET /api/bing-images?q=&count=` (`routes/bingimages.js`) runs a Bing Images search from Fly and answers
+`{found: [{url, shows}]}`. It exists for non-local-frame's style examples (`faces/style_examples.py`
+`bing_from_fly`): Bing answers the Mac's address with unrelated images for days at a time, while Fly's gets real
+results. A Bing failure answers 502 and is counted as an occurrence here; the worker falls back on its own.
+
 | surface | what draws it |
 |---|---|
 | phone, web, TV | `mdInline` in `shared.js` turns that line into an inline `<img>`; a tap opens the full-screen viewer (`imgview.js`): two fingers anywhere on the screen zoom about the point between them, one finger pans once zoomed, a tap off the picture or on the X in the top-right corner closes it, and a tap on the picture does nothing |

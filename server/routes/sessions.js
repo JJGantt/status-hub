@@ -116,8 +116,11 @@ module.exports = function (ctx) {
 
   // PARKED ROWS ARE CAPPED. Every session ever parked stays resumable, and there are hundreds; every
   // surface drew all of them, and every change to any session pushed the whole list to each one — the
-  // watch decoding ~130KB per frame. A list shows the most recent PARKED, plus any pinned; `parked_total`
-  // says how many there are, and `?parked=all` (the phone's pane, scrolled to its end) asks for the rest.
+  // watch decoding ~130KB per frame. A list shows the most recent PARKED of each KIND — ordinary sessions
+  // and incident runs counted apart — plus any pinned; `parked_total` says how many there are, and
+  // `?parked=all` (the phone's pane, scrolled to its end) asks for the rest. One cap across both kinds
+  // lets a burst of incidents fill it, and the phone's Sessions tab, which lists no incidents, is then
+  // left with a handful of rows and too short to scroll to the end that asks for more.
   const PARKED = 25;
 
   // Every desk_sessions column the list reads, less the reply and the prompt (`withText`).
@@ -227,7 +230,8 @@ module.exports = function (ctx) {
     // through `/api/sessions/:id`, so a whole reply here is bytes it decodes past.
     const full = allBrief ? brief : (s) => ({ ...brief(s), last_reply: cleanSaid(s.last_reply) });
     const parkedAll = listed.filter((s) => s.status === 'evicted').sort(byActivity);
-    const evicted = parkedAll.filter((s, i) => i < parked || pins.has(s.id));
+    const kept = { true: 0, false: 0 };
+    const evicted = parkedAll.filter((s) => kept[isIncident(s)]++ < parked || pins.has(s.id));
     const resident = listed.filter((s) => s.status === 'resident').sort(byActivity);
     await withText([...resident, ...evicted]);
     return {

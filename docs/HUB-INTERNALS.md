@@ -1223,12 +1223,14 @@ session by context rather than by number. Rows hidden with `/api/sessions/hide` 
 hub's list (not the voice tools'), so the hub's order can skip a number. The number is a position, not identity: closing one renumbers the
 rest, which is the price of it being short enough to say.
 
-The list carries only the 25 most recently active PARKED rows, plus any parked row that is pinned, and
+The list carries only the 25 most recently active PARKED rows of each kind — ordinary sessions and incident
+runs capped apart, because the phone's Sessions tab lists no incidents and a burst of them filling one shared
+cap left it a few rows, too short to scroll to the end that asks for more — plus any parked row that is pinned, and
 `parked_total` counts them all (`PARKED` in routes/sessions.js); the stream's `sessions` frame is the same
 capped payload. `?parked=all` lists every one — the phone's sessions pane asks for it once the list is
 scrolled to its end. From then on every capped frame is laid over that full list by `mergeList`
 (`public/sessionlist.js`): the frame decides every running row and every parked row at least as recent as
-its oldest capped one, and of the held list only the rows older than that are kept, after the frame's and
+its oldest capped one of the same kind, and of the held list only the rows older than that are kept, after the frame's and
 renumbered past it. Keeping whatever the frame lacks instead brings back a row that was hidden, ended or
 resumed under a new id until the next fetch, and sorting by the held rows' stale numbers moves old rows up
 among new ones. A fetch a frame overtook is merged the same way rather than drawn over it. The pane updates

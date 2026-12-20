@@ -3,7 +3,8 @@
 // carries the PARKED most recently active parked sessions plus any pin (routes/sessions.js).
 //
 // The incoming payload decides everything it covers: every running session, and every parked one at
-// least as recent as its oldest capped row. Of the held list, only the rows OLDER than that are kept,
+// least as recent as its oldest capped row OF THE SAME KIND — the hub caps ordinary sessions and incident
+// runs apart, so the two kinds' windows end at different times. Of the held list, only the rows OLDER than that are kept,
 // because those are the ones the payload could not have carried. A held row missing from the payload
 // for any other reason is gone for real (hidden, ended, resumed as a new row) and stays gone; keeping
 // it, as a plain "keep whatever the frame lacks" merge does, put it back until the next fetch.
@@ -22,11 +23,13 @@ export function mergeList(held, incoming) {
   const res = incoming.resident || [];
   const ids = new Set(), keys = new Set();
   for (const r of [...res, ...ev]) { ids.add(r.id); keys.add(key(r)); }
-  const capped = ev.filter((r) => !r.pinned).map((r) => Date.parse(r.at)).filter(Number.isFinite);
-  if (!capped.length) return incoming;
-  const cutoff = Math.min(...capped);
+  const cutoff = {};
+  for (const kind of [true, false]) {
+    const capped = ev.filter((r) => !r.pinned && !!r.incident === kind).map((r) => Date.parse(r.at)).filter(Number.isFinite);
+    cutoff[kind] = capped.length ? Math.min(...capped) : -Infinity;
+  }
   const older = (held.evicted || [])
-    .filter((r) => !ids.has(r.id) && !keys.has(key(r)) && Date.parse(r.at) <= cutoff)
+    .filter((r) => !ids.has(r.id) && !keys.has(key(r)) && Date.parse(r.at) <= cutoff[!!r.incident])
     .sort((a, b) => (a.n || 1e9) - (b.n || 1e9));
   if (!older.length) return incoming;
   let n = Math.max(0, ...[...res, ...ev].map((r) => r.n || 0));

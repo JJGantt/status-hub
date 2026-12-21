@@ -246,8 +246,7 @@ resampling of altitude, steps and distance to the pins:
 - **Firing on the steps alone** would mean standing at the door for the whole unlock delay (likely 15-25 s),
   since the steps end at the door. So it is the second race, behind the GPS one, not a replacement.
 
-The steps trigger needs an app build (not yet shipped: the Apple Developer membership has lapsed, so nothing
-can be signed). The lead-time change is the hub's and is live.
+The steps trigger is in the app (`EntranceApproach.altitude`); the lead time is the hub's.
 
 ## PIN by text or email
 

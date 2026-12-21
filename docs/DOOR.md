@@ -214,6 +214,28 @@ geofence; tested in `apps/tests/main.swift`).
   `not raced: ...` in `error` (`lib/lobby.js` `wentDown`). Without this, GPS drifting indoors while he walks
   around the apartment reads as closing on a lobby door and opens it. A failed read of the rides does not race.
 
+### What the arrivals show (measured 2026-12-20)
+
+From `home_trace` around every live main-door race (Dec 6, 18, 19, 20), with `scratchpad`-style
+resampling of altitude, steps and distance to the pins:
+
+- **The entrance steps are a clear barometer signature.** Every arrival climbs 1.4 to 1.9 m of relative
+  altitude over 8 to 12 s while walking, starting within about 5 m of the `main` pin, and ends with him
+  STANDING STILL at the door (the step count flat) for 7 to 16 s before walking in and riding up. The climb is
+  separate from the parking-garage drive (a 4-8 m drop while `automotive`) and from the elevator (10 m+ in
+  about 15 s with no steps).
+- **Where the approach fired, relative to reaching the top of the steps:** 27 s before (Dec 20, parked 38 m
+  out), about 17 s before (Dec 19), about 10 s before (Dec 18), at the top (Dec 6). Parking close leaves too
+  little walk for the GPS rule to fire on time; parking far fires it a full lead time out.
+- **The door's unlock delay is unknown now.** Only four races ever reported (14, 16, 23 and 49 s from race
+  start to `opened`), the last on Dec 7. Since then no race has had a `start` or `opened` report, although the
+  iMessage reaches his phone within 2 s every time (incidents #838, #1393, #2367). So whether the automation
+  runs, and how long it takes, cannot be read from the logs.
+- **Firing on the steps alone** would mean standing at the door for the whole unlock delay (likely 15-25 s),
+  since the steps end at the door. It is the most reliable signal of all and the latest.
+
+Any phone-side trigger (the steps) needs a new app build, which the lapsed Apple Developer membership blocks.
+
 ## PIN by text or email
 
 A text to his number, or an email to his Gmail, whose whole content is a PIN opens a door: the lobby

@@ -3,7 +3,7 @@
 // the code is fresh; the winner is the first arrival.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { judgeArrival, summarize, message, leadSeconds, leavingHome, wentDown, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS } = require('../lib/lobby');
+const { judgeArrival, summarize, message, leadSeconds, approachLead, PIN_TO_DOOR_S, leavingHome, wentDown, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS } = require('../lib/lobby');
 
 const t0 = Date.parse('2026-11-28T03:00:00Z');
 const race = { id: 'r1', created_at: new Date(t0).toISOString(), reason: 'test' };
@@ -82,4 +82,11 @@ test('a not_ride, a ride after the approach, or no ride at all does not count as
   const none = wentDown(at, []);
   assert.equal(none.out, false);
   assert.match(none.why, /no elevator ride down/);
+});
+
+test('the approach aims at the door, not the pin: the lead time less the walk up the steps, never below zero', () => {
+  const s = (arrived) => ({ paths: { imessage: { arrived_s: arrived }, email: { arrived_s: null } } });
+  assert.equal(approachLead([s(22.6)]), 22.6 - PIN_TO_DOOR_S);
+  assert.equal(approachLead([s(4)]), 0);
+  assert.equal(approachLead([]), DEFAULT_LEAD_S - PIN_TO_DOOR_S);
 });

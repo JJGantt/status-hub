@@ -165,6 +165,29 @@ if let d = wa.distances(ll(mainXY.x + 20, mainXY.y + 20)), let m = d["main"] { c
 let wm = walk([(mainXY.x + 80, mainXY.y - 40), (mainXY.x + 6, mainXY.y - 10), (mainXY.x + 6, mainXY.y), (mainXY.x + 1, mainXY.y)], blocks: [walkway])
 check(wm.fires.map(\.f.door) == ["main"], "with the walkway block, walking in to the main door fires main")
 
+// The entrance steps (EntranceApproach.altitude), on real barometer readings from home_trace: a fix 4 m
+// from the main pin, then a second of altitude at a time.
+func climb(_ alts: [Double], fixAt: (Double, Double) = (mainXY.x + 4, mainXY.y), walking: Bool = true, fixAge: Double = 2) -> [(t: Double, f: EA.Fire)] {
+    var a = EA(doors: doorPins, blocks: [walkway], leadS: 25)
+    _ = a.fix(ll(fixAt.0, fixAt.1), accuracy: 5, t: 0, walking: walking)
+    return alts.enumerated().flatMap { i, v in a.altitude(v, t: fixAge + Double(i), walking: walking).map { (fixAge + Double(i), $0) } }
+}
+// Dec 20, 11:38 pm: the climb from +16.9 s, a second apart, then standing at the door.
+let dec20 = [-4.17, -4.17, -4.12, -4.05, -3.91, -3.69, -3.44, -3.18, -2.97, -2.83, -2.74, -2.67, -2.63, -2.60, -2.57, -2.57]
+let s20 = climb(dec20)
+check(s20.map(\.f.door) == ["main"] && s20.first?.f.trigger == "steps", "climbing the entrance steps fires main once, as steps")
+if let f = s20.first { check(f.t - 2 <= 8, "it fires partway up the steps, before the door (\(f.t - 2) s in)") }
+// Dec 18: a slower climb.
+check(climb([-7.41, -7.31, -7.15, -6.98, -6.75, -6.53, -6.35, -6.20, -6.10, -5.95, -5.78]).count == 1, "a slower climb fires too")
+// Dec 20, the elevator straight after: flat, then 0.24, 0.45, 0.65 and about 1 m a second.
+let lift = [-2.74, -2.74, -2.74, -2.68, -2.44, -1.99, -1.34, -0.52, 0.48, 1.55, 2.64, 3.70, 4.78, 5.86, 6.92, 7.85, 8.56, 9.01]
+check(climb(lift).isEmpty, "the elevator rising straight after a walk does not fire")
+check(climb(dec20, walking: false).isEmpty, "no steps counted, no fire")
+check(climb(dec20, fixAt: (mainXY.x + 40, mainXY.y)).isEmpty, "a climb 40 m from any door fires nothing")
+check(climb(dec20, fixAge: 30).isEmpty, "a climb with no recent fix fires nothing")
+check(climb(dec20.reversed()).isEmpty, "walking DOWN the steps (leaving) fires nothing")
+check(climb(dec20 + dec20.map { $0 + 1.6 }).count == 1, "once fired, more climbing does not fire again")
+
 // How a failed near-home trace upload is reported (Sources/TracePolicy.swift, TraceUploadReport).
 typealias TUR = TraceUploadReport
 check(TUR.level(streak: 1) == .warn, "the first failed upload of a run is an occurrence")

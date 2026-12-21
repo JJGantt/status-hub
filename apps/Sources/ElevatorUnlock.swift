@@ -109,6 +109,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
                 guard let data, let s = self.started else { return }
                 HomeTrace.shared.altitude(data)
                 self.lastAlt = data.relativeAltitude.doubleValue
+                self.climbed(data.relativeAltitude.doubleValue)
                 self.handle(self.detector.altitude(data.relativeAltitude.doubleValue, at: Date().timeIntervalSince(s)))
                 self.traceSteps()
             }
@@ -294,25 +295,37 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    private var walking: Bool { lastStepAt.map { Date().timeIntervalSince($0) <= Self.walkingWithin } ?? false }
+
     /// Feeds a fix to the approach; each door it fires is sent to the hub, which opens it or, in the dry
     /// run, only records it.
     private func approached(_ l: CLLocation) {
         guard let s = started, var a = approach else { return }
-        let walking = lastStepAt.map { Date().timeIntervalSince($0) <= Self.walkingWithin } ?? false
         let fires = a.fix(.init(lat: l.coordinate.latitude, lng: l.coordinate.longitude), accuracy: l.horizontalAccuracy,
                           t: l.timestamp.timeIntervalSince(s), walking: walking)
         approach = a
-        for f in fires {
-            event("lobby approach \(f.door)", ["m": Int(f.distance), "eta": Int(f.eta)])
-            let body: [String: Any] = ["at": ISO8601DateFormatter().string(from: l.timestamp), "door": f.door,
-                                       "distance_m": f.distance, "speed_mps": f.speed, "eta_s": f.eta, "lead_s": a.leadS,
-                                       "accuracy_m": l.horizontalAccuracy, "lat": l.coordinate.latitude, "lng": l.coordinate.longitude]
-            guard let req = Self.request("/api/lobby/approaches", "POST", body) else { Self.error("lobby approach: no hub token"); continue }
-            URLSession.shared.dataTask(with: req) { _, resp, err in
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                if code != 200 { ClientLog.fail("lobby-approach-failed", ["door": f.door, "error": err.map(ClientLog.describe) ?? "HTTP \(code)"]) }
-            }.resume()
-        }
+        for f in fires { sendApproach(f, at: l.timestamp, lead: a.leadS, fix: l) }
+    }
+
+    /// Feeds a barometer reading to the approach: climbing the entrance steps fires that door again.
+    private func climbed(_ alt: Double) {
+        guard let s = started, var a = approach else { return }
+        let now = Date()
+        let fires = a.altitude(alt, t: now.timeIntervalSince(s), walking: walking)
+        approach = a
+        for f in fires { sendApproach(f, at: now, lead: a.leadS, fix: lastFix) }
+    }
+
+    private func sendApproach(_ f: EntranceApproach.Fire, at: Date, lead: Double, fix l: CLLocation?) {
+        event("lobby \(f.trigger) \(f.door)", ["m": Int(f.distance), "eta": Int(f.eta)])
+        var body: [String: Any] = ["at": ISO8601DateFormatter().string(from: at), "door": f.door, "trigger": f.trigger,
+                                   "distance_m": f.distance, "speed_mps": f.speed, "eta_s": f.eta, "lead_s": lead]
+        if let l { body["accuracy_m"] = l.horizontalAccuracy; body["lat"] = l.coordinate.latitude; body["lng"] = l.coordinate.longitude }
+        guard let req = Self.request("/api/lobby/approaches", "POST", body) else { Self.error("lobby approach: no hub token"); return }
+        URLSession.shared.dataTask(with: req) { _, resp, err in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code != 200 { ClientLog.fail("lobby-approach-failed", ["door": f.door, "trigger": f.trigger, "error": err.map(ClientLog.describe) ?? "HTTP \(code)"]) }
+        }.resume()
     }
 
     // MARK: The elevator pane

@@ -60,6 +60,16 @@ function leadSeconds(summaries) {
   return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2;
 }
 
+// The main door's pin is at the foot of the entrance steps; climbing them and reaching the door takes
+// about this long after the pin (home_trace, Dec 2026: 10-11 s on every arrival). The door holds open only a
+// few seconds, so the race aims at the door, not the pin (docs/DOOR.md § Lobby approach).
+const PIN_TO_DOOR_S = 10;
+
+/** The approach's lead time: a race's measured time to open, less the walk from the pin to the door. */
+function approachLead(summaries) {
+  return Math.max(0, leadSeconds(summaries) - PIN_TO_DOOR_S);
+}
+
 // An approach this soon after he left the apartment is him walking OUT past the lobby doors to the car,
 // not up to them, so it starts no race (docs/DOOR.md § Lobby approach).
 const LEFT_HOME_MS = 10 * 60e3;
@@ -89,4 +99,4 @@ function wentDown(at, rides = []) {
     : 'not raced: no elevator ride down on record, so he is upstairs' };
 }
 
-module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, leavingHome, wentDown };
+module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, approachLead, PIN_TO_DOOR_S, leavingHome, wentDown };

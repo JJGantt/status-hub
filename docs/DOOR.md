@@ -189,9 +189,10 @@ geofence; tested in `apps/tests/main.swift`).
   (`app_settings.lobby_blocks`: polygons he never walks through, the building first), the lead time and
   whether it is live. Pins and blocks are placed on `/entrances.html`: pick a door and tap its spot;
   Block adds corners to a new block, corners drag, tapping a block's outline deletes it; Save stores both.
-- **Lead time** (`lib/lobby.js` `leadSeconds`): the median time from a race's start to its first
-  `opened` report over the last 10 races (25 s until a race has reported), plus 5 s of leeway
-  (`LEEWAY_S` in `routes/lobby.js`) so the door is open about 5 s before he reaches it.
+- **Lead time** (`lib/lobby.js` `approachLead`): the median time from a race's start to its first
+  `opened` report over the last 10 races (25 s until a race has reported), less `PIN_TO_DOOR_S` (10 s), never
+  below zero. The main pin is at the foot of the entrance steps, and climbing them to the door takes about 10 s
+  more; the door holds open only a few seconds, so the race aims at the door itself, not before it.
 - **The rule**: the walking distance to each door is a straight line, bent only round the blocks'
   outward corners (a block may be notched: the saved one is the building and its planted border out to
   the walkway, with a corridor in to each door); its closing speed is a straight-line fit over the last 8 s. A door fires when he is walking
@@ -200,9 +201,15 @@ geofence; tested in `apps/tests/main.swift`).
   is off overnight costs nothing). A door fires again only once he has been 100 m from it or 10 minutes
   have passed. Fixes worse than 20 m, or inside a block, are ignored. Every number is
   `EntranceApproach.Tuning`, overridden key by key by `app_settings.lobby_tuning`.
-- **Live or dry run**: each fire is `POST /api/lobby/approaches`, a `lobby_approaches` row (data-layer
+- **The steps** (`EntranceApproach.altitude`, fed every barometer reading): climbing `stepsRise` (0.8 m) within
+  `stepsWindow` (8 s), no faster than `stepsMaxRate` (0.4 m/s over the last 2 s, which the elevator's 0.5-1 m/s
+  exceeds as it starts) and under `stepsMaxRise` (3 m), while walking, with the last good fix (at most
+  `stepsFixAge`, 15 s old) within `stepsNear` (15 m) of a door, fires the nearest such door with `trigger`
+  `steps`: a second race, in case the GPS one opened too early or not at all. It rearms like the GPS fire but
+  on its own. Walking down the steps (leaving) never fires it. Cases from real arrivals are in `apps/tests`.
+- **Live or dry run**: each fire is `POST /api/lobby/approaches` (`trigger` `gps` or `steps`, data-layer 00370), a `lobby_approaches` row (data-layer
   00238). With `door_unlock_modes.lobby` on (the Lobby switch in the elevator pane) the hub starts a race
-  for that door (`reason` `approach`); off, it only records it. `GET /api/lobby/approaches` reads them.
+  for that door (`reason` `approach`, or `steps`); off, it only records it. `GET /api/lobby/approaches` reads them.
 - **Not when leaving** (`lib/lobby.js` `leavingHome`): walking out to the car passes the lobby doors
   at walking pace and fires them too. So an approach within 10 minutes of the front door opening
   (`door_events` `opened`) or of his phone or watch leaving over Bluetooth (`presence_events` `leave`)
@@ -231,10 +238,16 @@ resampling of altitude, steps and distance to the pins:
   start to `opened`), the last on Dec 7. Since then no race has had a `start` or `opened` report, although the
   iMessage reaches his phone within 2 s every time (incidents #838, #1393, #2367). So whether the automation
   runs, and how long it takes, cannot be read from the logs.
+- **Every automation does run.** On Dec 20 his phone showed both "Auto Door Messages" and "Auto Door Email"
+  notifications ("Received a message containing…"), iOS's banner for a personal automation starting. So the
+  break is after the trigger: the unlock shortcut errors (stopping the automation before its report), or the
+  report step itself fails. Neither can be told apart from here until the automation's first step reports
+  `started` (the open todo "Finish auto door unlock").
 - **Firing on the steps alone** would mean standing at the door for the whole unlock delay (likely 15-25 s),
-  since the steps end at the door. It is the most reliable signal of all and the latest.
+  since the steps end at the door. So it is the second race, behind the GPS one, not a replacement.
 
-Any phone-side trigger (the steps) needs a new app build, which the lapsed Apple Developer membership blocks.
+The steps trigger needs an app build (not yet shipped: the Apple Developer membership has lapsed, so nothing
+can be signed). The lead-time change is the hub's and is live.
 
 ## PIN by text or email
 

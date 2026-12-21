@@ -8,15 +8,14 @@
 // race shows which path won and how long each took.
 const express = require('express');
 const ops = require('../lib/report');
-const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, leavingHome, wentDown } = require('../lib/lobby');
+const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, approachLead, leavingHome, wentDown } = require('../lib/lobby');
 const gmail = require('../lib/gmail');
 
 // A race nobody's phone reported within this long, with at least one path sent, is a failure: the
 // messages went out and the door did not open (or the shortcut never reported).
 const NO_ARRIVAL_MS = 90e3;
-// The approach unlock aims for the door to be open this many seconds before he reaches it, so it starts
-// a race this much earlier than the measured time a race takes (docs/DOOR.md § Lobby approach).
-const LEEWAY_S = 5;
+// What fired an approach: the GPS walk toward the door, or the climb up its entrance steps.
+const TRIGGERS = ['gps', 'steps'];
 
 const { verifyRowToken } = require('../lib/rowsign');
 module.exports = function (ctx) {
@@ -206,7 +205,7 @@ module.exports = function (ctx) {
       const [ent, bl, live, sums, tun] = await Promise.all([setting('lobby_entrances'), blocks(), lobbyLive(), recentSummaries(), setting('lobby_tuning')]);
       const doors = Object.fromEntries(Object.entries(ent ? JSON.parse(ent) : {}).filter(([k]) => DOORS.includes(k)));
       // app_settings.lobby_tuning overrides EntranceApproach.Tuning key by key, so it is tuned without a build.
-      res.json({ live, lead_s: leadSeconds(sums) + LEEWAY_S, doors, blocks: bl, ...(tun ? { tuning: JSON.parse(tun) } : {}) });
+      res.json({ live, lead_s: approachLead(sums), doors, blocks: bl, ...(tun ? { tuning: JSON.parse(tun) } : {}) });
     } catch (e) { console.error('[lobby] reading the approach setup failed:', e); res.status(502).json({ error: 'unreachable' }); }
   });
 
@@ -228,7 +227,8 @@ module.exports = function (ctx) {
     } catch (e) { console.error('[lobby] saving blocks failed:', e); res.status(502).json({ error: 'failed' }); }
   });
 
-  // The phone decided he reaches `door` within the lead time. With door_unlock_modes.lobby on, a race
+  // The phone decided he reaches `door` within the lead time (`trigger` gps), or he is climbing its entrance
+  // steps (`trigger` steps, a second race in case the first missed). With door_unlock_modes.lobby on, a race
   // starts for that door; off, it is only recorded (the dry run). Each is a lobby_approaches row.
   gated.post('/api/lobby/approaches', express.json(), async (req, res) => {
     const b = req.body || {};
@@ -236,7 +236,9 @@ module.exports = function (ctx) {
     if (!DOORS.includes(b.door) || ['distance_m', 'speed_mps', 'eta_s', 'lead_s'].some((k) => num(k) == null)) {
       return res.status(400).json({ error: 'door, distance_m, speed_mps, eta_s and lead_s are required' });
     }
-    const row = { at: typeof b.at === 'string' ? b.at : new Date().toISOString(), door: b.door, live: false,
+    if (b.trigger != null && !TRIGGERS.includes(b.trigger)) return res.status(400).json({ error: `trigger is one of ${TRIGGERS.join(', ')}` });
+    const trigger = b.trigger || 'gps';
+    const row = { at: typeof b.at === 'string' ? b.at : new Date().toISOString(), door: b.door, trigger, live: false,
       distance_m: b.distance_m, speed_mps: b.speed_mps, eta_s: b.eta_s, lead_s: b.lead_s,
       accuracy_m: num('accuracy_m'), lat: num('lat'), lng: num('lng') };
     try {
@@ -250,11 +252,11 @@ module.exports = function (ctx) {
         if (left.leaving) { row.live = false; row.error = left.why; }
       }
       if (row.live) {
-        try { row.race_id = (await startRace('approach', b.door)).id; }
+        try { row.race_id = (await startRace(trigger === 'steps' ? 'steps' : 'approach', b.door)).id; }
         catch (e) { row.error = String(e.message || e).slice(0, 300); console.error('[lobby] approach race failed:', e); report(`Lobby approach race for ${b.door} failed: ${e.message || e}`); }
       }
       await insert('lobby_approaches', row);
-      console.log(`[lobby] approach ${b.door} ${row.live ? 'live' : 'dry run'} eta ${b.eta_s}s at ${b.distance_m}m`);
+      console.log(`[lobby] approach ${b.door} ${trigger} ${row.live ? 'live' : 'dry run'} eta ${b.eta_s}s at ${b.distance_m}m`);
       res.json({ live: row.live, race_id: row.race_id || null });
     } catch (e) {
       console.error('[lobby] recording an approach failed:', e);

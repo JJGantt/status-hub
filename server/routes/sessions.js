@@ -157,6 +157,21 @@ module.exports = function (ctx) {
       sb('rpc/desk_sessions_state'),
     ]);
     for (const s of sessions || []) rowConv.set(s.id, s.claude_session_id || s.id);
+    // READ AND HIDDEN ARE PER CONVERSATION, NOT PER ROW. Every resume and every move between machines
+    // writes a NEW row for the same conversation, carrying the old reply's `reply_at` and no `seen_at`,
+    // so a reply already read would come back unread (and a hidden one back into the list) the moment
+    // the session was resumed. The newest stamp on any of the conversation's rows is the one that counts.
+    const convStamp = (col) => {
+      const m = new Map();
+      for (const s of sessions || []) {
+        const t = s[col] ? Date.parse(s[col]) : 0;
+        const k = s.claude_session_id || s.id;
+        if (t > (m.get(k) || 0)) m.set(k, t);
+      }
+      return (s) => m.get(s.claude_session_id || s.id) || 0;
+    };
+    const seenOf = convStamp('seen_at');
+    const hiddenOf = convStamp('hidden_at');
     const focus = (state && state.focus && state.focus.session_id) || null;
     const pinned = !!(state && state.focus && state.focus.pinned);
     const pins = new Set((state && state.pins) || []);
@@ -166,7 +181,7 @@ module.exports = function (ctx) {
     // Less the ones the user dismissed (`hide`, below) — but only while nothing newer has happened in
     // them, so a new prompt or reply brings one back without anyone un-hiding it. The voice tools read
     // desk_sessions themselves and never see this filter: hiding is for the surfaces, not the orchestrator.
-    const hidden = (s) => !!s.hidden_at && Date.parse(s.hidden_at) >= sessionActivity(s);
+    const hidden = (s) => !!hiddenOf(s) && hiddenOf(s) >= sessionActivity(s);
     const listed = (sessions || []).filter((s) => numbered.has(s.id) && !hidden(s)).sort((a, b) => numbered.get(a.id) - numbered.get(b.id));
     // Only the fields something renders. A desk_sessions row carries transcript paths, command ids and
     // five timestamps that no surface here reads — 97 rows of them was most of what was left of this
@@ -188,7 +203,7 @@ module.exports = function (ctx) {
       // set `reply_at`, so this marks a finished answer and nothing else — which is the only thing on a
       // session that is actually owed attention. Decided here rather than in the cards because three
       // surfaces draw these rows, and a rule they each re-derive is one they will disagree about.
-      unread: !!s.reply_at && (!s.seen_at || Date.parse(s.reply_at) > Date.parse(s.seen_at)),
+      unread: !!s.reply_at && Date.parse(s.reply_at) > seenOf(s),
       incident: isIncident(s),
       codex: isCodex(s),
       // Which machine holds it, as the colour of the thin bar on the right of every row. Decided here so

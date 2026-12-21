@@ -614,6 +614,10 @@ body.tv.phonewall .pane-reports .reportscard>div{flex:1 1 auto;min-height:0;disp
 .sessions .sess-x:active{color:#c7cdd6}
 /* UNREAD: a finished answer nobody has opened — the amber left edge every session list uses. */
 .sessions li.sess.unread{box-shadow:inset 2px 0 0 #e0a03a}
+/* The orchestrator's conversation heading the list: not a session, so a ground of its own. */
+.sessions li.sess.orch{background:#121a24;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sessions li.sess.orch:active{background:#1c2530}
+.sessions li.sess.orch .sess-repo{color:#cfe0f5;font-weight:600}
 .sessions li.sess.unread .sess-repo{color:#fff}
 .sessions li.sess.unread .sess-say{color:#e6c88a}
 /* Reports — the write-ups dispatched sessions hand back. List, then the report itself in a sandboxed

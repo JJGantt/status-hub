@@ -12,7 +12,7 @@ function createRealtime(ctx) {
     dirtyNutDay, dirtyRows, dirtySettings, dirtySurfHist, dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand, pushDay,
     pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute, reportTick, handoffChanged, tabChanged, screenChanged, requestView, sb, settleReply,
     surfAlarms, syncBadge, takeUsage, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
-    musicChanged, musicRequestDone, rowReplied,
+    musicChanged, musicRequestDone, orchMessage, rowReplied,
   } = ctx;
 
   // Supabase client used only for the Realtime subscription (push). Data reads use sb() REST.
@@ -162,6 +162,8 @@ function createRealtime(ctx) {
           } else {
             pushVoiceUpdate(p.new);
           }
+          // The orchestrator's row in the session list: its newest line and its unread answer.
+          if (orchMessage) orchMessage(p.new);
         })
       // A client waiting on its own command (/api/voice-reply/:id) is answered the moment the worker
       // marks the request finished.

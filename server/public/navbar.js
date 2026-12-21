@@ -3,6 +3,7 @@
 // the single voice button — tap-to-talk, driving the shared activity popup.
 // Mounted once per page by core.js.
 import { makeRecorder, activityBar, bindMic, landChat, onThread } from './voiceagent.js';
+import { markOrchRead } from './sessionlist.js';
 import { primeAudio } from './speak.js';
 import { considerRow, resync } from './speakback.js';
 import { open as openSettings } from './settings.js';
@@ -140,6 +141,7 @@ export function mountNavbar() {
   if (chatSheet) {
     const openChat = () => {
       chatSheet.classList.add('open');
+      markOrchRead();   // the orchestrator's row in the sessions list stops reading unread
       // The newest line first, then the focus — focusing first makes iOS scroll the page itself to
       // the input and the log lands wherever that left it.
       landChat();
@@ -148,6 +150,8 @@ export function mountNavbar() {
     };
     const strip = document.getElementById('ph-conv');
     if (strip) { strip.classList.add('tappable'); strip.addEventListener('click', openChat); }
+    // The orchestrator's row heading the sessions list opens the same sheet (cards/repos.js).
+    window.__openChat = openChat;
     const close = () => { chatSheet.classList.remove('open'); const t = document.getElementById('ai-text'); if (t) t.blur(); };
     const x = document.getElementById('ph-chat-x');
     if (x) x.addEventListener('click', close);

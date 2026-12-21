@@ -10,7 +10,7 @@ const { signDeskCommand } = require('../lib/rowsign');
 module.exports = function (ctx) {
   const {
     rowSigner, DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, cleanSaid, convOfRow, ensureLog, gated, liveLine,
-    markSeen, numbered, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll, pendingPrompt, openHandoff, sessionTabs,
+    markSeen, numbered, putSetting, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll, pendingPrompt, openHandoff, sessionTabs,
   } = ctx;
 
   // ---- desk control: repo picker -> a fresh Claude session on a machine ----
@@ -141,6 +141,51 @@ module.exports = function (ctx) {
     }
   }
 
+  // THE ORCHESTRATOR'S OWN CONVERSATION, as a row heading the phone's session list: the hub thread
+  // (voice_messages, focus hub) is not a desk session, but it is read the same way — its newest line,
+  // and whether an answer has landed since it was last opened. Held in memory and kept current by the
+  // realtime voice_messages handler (`orchMessage`), so a build costs no read; seeded once from the
+  // database. Read is `app_settings.orch_seen_at`, stamped by opening the chat (`/api/sessions/seen`
+  // with id `orchestrator`) on any device, like a session's `seen_at`.
+  const ORCH = 'orchestrator';
+  const orch = { ready: null, last: null, reply: null, seen: 0 };
+  const orchRow = (r) => !!r && (r.focus || 'hub') === 'hub' && (!r.mode || r.mode === 'hub') &&
+    (r.role === 'user' || r.role === 'assistant');
+  function orchMessage(r) {
+    // An UPDATE of a long row arrives without its text (lib/realtime.js); the INSERT already carried it.
+    if (!orchRow(r) || !r.created_at || r.text == null) return;
+    const t = Date.parse(r.created_at);
+    const line = { at: t, text: String(r.text || ''), role: r.role };
+    if (!orch.last || t >= orch.last.at) orch.last = line;
+    if (r.role === 'assistant' && (!orch.reply || t >= orch.reply.at)) orch.reply = line;
+    pushSessions();
+  }
+  function orchSeed() {
+    if (!orch.ready) {
+      orch.ready = Promise.all([
+        sb('voice_messages?focus=eq.hub&or=(mode.is.null,mode.eq.hub)&role=in.(user,assistant)&order=created_at.desc&limit=1&select=role,text,created_at,focus,mode'),
+        sb('voice_messages?focus=eq.hub&or=(mode.is.null,mode.eq.hub)&role=eq.assistant&order=created_at.desc&limit=1&select=role,text,created_at,focus,mode'),
+        sb(`app_settings?select=value&key=eq.orch_seen_at`),
+      ]).then(([last, reply, seen]) => {
+        for (const r of [...(last || []), ...(reply || [])]) {
+          const t = Date.parse(r.created_at), line = { at: t, text: String(r.text || ''), role: r.role };
+          if (!orch.last || t >= orch.last.at) orch.last = line;
+          if (r.role === 'assistant' && (!orch.reply || t >= orch.reply.at)) orch.reply = line;
+        }
+        const v = seen && seen[0] && Date.parse(seen[0].value);
+        if (v > orch.seen) orch.seen = v;
+      }).catch((e) => { orch.ready = null; throw e; });
+    }
+    return orch.ready;
+  }
+  // What the row says, decided here like every session row's `unread`.
+  async function orchView() {
+    try { await orchSeed(); } catch (e) { console.error('[sessions] orchestrator row: seeding failed:', e.message); return null; }
+    const say = orch.last ? orch.last.text.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+    return { id: ORCH, at: orch.last ? new Date(orch.last.at).toISOString() : null, say,
+             unread: !!orch.reply && orch.reply.at > orch.seen };
+  }
+
   async function buildSessions({ brief: allBrief = false, parked = PARKED } = {}) {
     // The NUMBER the user says out loud, the PINS and the SHOWN session (`focus`: the most recently pinned,
     // else the most recently active running one — what a wall's reply column shows) are
@@ -248,8 +293,10 @@ module.exports = function (ctx) {
     const kept = { true: 0, false: 0 };
     const evicted = parkedAll.filter((s) => kept[isIncident(s)]++ < parked || pins.has(s.id));
     const resident = listed.filter((s) => s.status === 'resident').sort(byActivity);
-    await withText([...resident, ...evicted]);
+    const [, orchestrator] = await Promise.all([withText([...resident, ...evicted]), orchView()]);
     return {
+      // The orchestrator's conversation, a row of its own at the head of the phone's list (orchView).
+      orchestrator,
       // Resident = running now, reachable over Remote Control. Evicted = closed to free the machine
       // but resumable with full context, which is the distinction the panel has to make obvious.
       resident: resident.map(full),
@@ -277,6 +324,13 @@ module.exports = function (ctx) {
     try {
       const id = String((req.body && req.body.id) || '');
       if (!id) return res.status(400).json({ error: 'id required' });
+      if (id === ORCH) {
+        const now = Date.now();
+        orch.seen = Math.max(orch.seen, now);
+        await putSetting('orch_seen_at', new Date(now).toISOString());
+        res.json({ ok: true });
+        return pushSessions();
+      }
       await sbWrite(`desk_sessions?id=eq.${encodeURIComponent(id)}`, 'PATCH', { seen_at: new Date().toISOString() });
       res.json({ ok: true });
       pushSessions();   // the mark clears on every open list, not just the one that read it
@@ -667,5 +721,5 @@ module.exports = function (ctx) {
     } catch (e) { fail(res, e); }
   });
 
-  return { MACHINE_NAME, deadLetter, desk, followUpSession, machineAwake, openSession, pushSessions, sessionVerb, transferSession };
+  return { MACHINE_NAME, deadLetter, desk, followUpSession, machineAwake, openSession, orchMessage, pushSessions, sessionVerb, transferSession };
 };

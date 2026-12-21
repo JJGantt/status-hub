@@ -704,6 +704,13 @@ edge while one has an unread answer. An incident row there is nothing but the su
 recorded (`ops summary`, `desk_sessions.summary`; the hub ships it as that row's `say`, else the
 incident's title), up to four lines, never the agent's last reply: no name and no red ground, since the
 tab already says what every row on it is. It does not start sessions.
+**The Sessions tab is headed by the ORCHESTRATOR**: the hub's own conversation, drawn as a row on a
+ground of its own with no pin and no ×, because it is not a session. It carries the thread's newest line,
+the working sweep while a command runs (this page's activity frames for the hub thread) and the amber edge
+while an answer has landed since the chat was last opened; a tap opens the chat sheet. The hub decides
+unread (`orchView` in routes/sessions.js, from the realtime voice_messages rows and
+`app_settings.orch_seen_at`); opening the chat on any device stamps it (`/api/sessions/seen`, id
+`orchestrator`), and so does an answer arriving while the chat is open.
 
 **A session row carries marks that answer different questions.** A PIN beside the name is a session the
 user pinned — pins are a set, and they head every list, most recently pinned first. `on` is the SHOWN

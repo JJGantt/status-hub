@@ -187,9 +187,9 @@ const { itemTitle } = require('./routes/lists')({
 
 const { TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, tvInserted } = require('./routes/tv')({ PING, gated, putSetting, sb, sbUpsert, sbWrite, sessionClients });
 
-const { MACHINE_NAME, deadLetter, desk, followUpSession, machineAwake, openSession, pushSessions, sessionVerb, transferSession } = require('./routes/sessions')({
+const { MACHINE_NAME, deadLetter, desk, followUpSession, machineAwake, openSession, orchMessage, pushSessions, sessionVerb, transferSession } = require('./routes/sessions')({
   rowSigner, DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, cleanSaid, convOfRow, ensureLog, gated, liveLine,
-  markSeen, numbered, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll,
+  markSeen, numbered, putSetting, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll,
   // Read on every build of the payload, by which time `prompts` below exists.
   pendingPrompt: (rowId) => prompts.pendingFor(rowId),
   openHandoff: (rowId) => handoffs.openFor(rowId),
@@ -227,7 +227,7 @@ const realtime = createRealtime({
   dirtyDue: jobs.dirtyDue, dirtyHeatHistory, dirtyNutDay, dirtyRows: cache.dirtyRows, dirtySettings, dirtySurfHist,
   dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand: desk.onCommand, pushDay, pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute,
   reportTick: jobs.reportTick, handoffChanged: (row) => handoffs.changed(row), tabChanged: (row) => tabs.changed(row), screenChanged: (row) => screenshare.changed(row), requestView, sb, settleReply, surfAlarms, syncBadge, takeUsage: usage.take, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
-  musicChanged, musicRequestDone, rowReplied,
+  musicChanged, musicRequestDone, orchMessage, rowReplied,
 });
 
 // A client that hangs up before its request body finishes arriving (a phone locking or losing signal

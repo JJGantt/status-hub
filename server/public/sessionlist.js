@@ -35,3 +35,14 @@ export function mergeList(held, incoming) {
   let n = Math.max(0, ...[...res, ...ev].map((r) => r.n || 0));
   return { ...incoming, evicted: [...ev, ...older.map((r) => ({ ...r, n: ++n }))] };
 }
+
+// Opening the chat reads the orchestrator's answers, on every device's list (`/api/sessions/seen`).
+let orchMarking = false;
+export function markOrchRead() {
+  if (orchMarking) return;
+  orchMarking = true;
+  fetch('/api/sessions/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'orchestrator' }) })
+    .then((r) => { if (!r.ok) console.error('orchestrator row: marking the orchestrator read answered ' + r.status); })
+    .catch((e) => console.error('orchestrator row: marking the orchestrator read failed', e))
+    .finally(() => { orchMarking = false; });
+}

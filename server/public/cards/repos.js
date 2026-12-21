@@ -7,14 +7,14 @@
 // Self-fetching (NOT part of the status stream), like the todo pane. No-ops where #repospane is
 // absent (/page). Every wall's markup carries it, hidden on the kiosk, so it mounts there too.
 import { esc, md, mdInline, PIN_SVG, liveStream, threadScroll, syncKeyed, reportPageError } from '../shared.js';
-import { makeRecorder, bindMic } from '../voiceagent.js';
+import { makeRecorder, bindMic, onActivity } from '../voiceagent.js';
 import { speak, stopSpeaking, speaking, paused, pauseSpeaking, resumeSpeaking } from '../speak.js';
 import { openHandoff } from '../handoff.js';
 import { openScreen } from '../screen.js';
 import { mountContent, mountLive } from '../sessiontabs.js';
 import { placeholderStore } from '../placeholders.js';
 import { hidingStore } from '../hiding.js';
-import { mergeList } from '../sessionlist.js';
+import { mergeList, markOrchRead } from '../sessionlist.js';
 
 let mounted = false;
 let rows = [];            // every row of the last /api/sessions payload, running and parked
@@ -74,11 +74,20 @@ function sessionsHtml(s) {
   const tabBtn = (key, label, cls) =>
     `<button class="sess-tab${tab === key ? ' on' : ''}${cls}" data-tab="${key}">${label}</button>`;
   const shownRows = tab === 'inc' ? inc : own;
+  // THE ORCHESTRATOR heads the Sessions tab: the hub's own conversation, not a session, so no pin, no ×
+  // and a ground of its own. Unread is the hub's (routes/sessions.js orchView); working is this page's
+  // own activity frames for the hub thread, the same ones the conversation box's caret reads.
+  const o = s.orchestrator;
+  const orchLine = o ? [{ key: 'orchestrator', html:
+    `<li class="sess orch${o.unread ? ' unread' : ''}${orchWorking ? ' working' : ''}" data-orch="1">` +
+      `<div class="sess-main"><span class="sess-repo">Orchestrator</span>` +
+      `<span class="sess-say">${at(o)}${esc((o.say || '').slice(0, 90))}</span></div>` +
+    '</li>' }] : [];
   return {
     tabs: tabBtn('main', 'Sessions', '') +
       tabBtn('inc', `Incidents${inc.length ? ` <span class="sess-tab-n">${inc.length}</span>` : ''}`,
         `${busy ? ' working' : ''}${unread ? ' unread' : ''}${inc.length ? '' : ' none'}`),
-    rows: shownRows.map((x) => ({ key: x.id, html: line(x, x.status === 'resident') })),
+    rows: [...(tab === 'inc' ? [] : orchLine), ...shownRows.map((x) => ({ key: x.id, html: line(x, x.status === 'resident') }))],
   };
 }
 
@@ -98,6 +107,17 @@ function adoptFrame(payload) {
 
 // Rows hidden with the × stay out of every paint until the hub's list drops them (public/hiding.js).
 const hiding = hidingStore();
+
+// The orchestrator row's working sweep: set by the hub thread's activity frames, cleared by the run's end.
+// A run that never reports an end must not sweep for ever, the same five minutes the conversation box allows.
+let orchWorking = false, orchWorkT = 0;
+onActivity((a) => {
+  const on = !(a.state === 'done' || a.state === 'error');
+  clearTimeout(orchWorkT);
+  if (on) orchWorkT = setTimeout(() => { orchWorking = false; paintList(); }, 5 * 60 * 1000);
+  if (on !== orchWorking) { orchWorking = on; paintList(); }
+});
+
 
 async function load() {
   const el = document.getElementById('repospane');
@@ -179,6 +199,7 @@ function bindList(el) {
       if (tab !== t.dataset.tab) { tab = t.dataset.tab; paintList(); }
       return;
     }
+    if (e.target.closest('li.sess.orch')) { if (window.__openChat) window.__openChat(); return; }
     const li = e.target.closest('li.sess[data-id]');
     if (!li || li.classList.contains('opening')) return;
     li.classList.add('opening');
@@ -211,6 +232,9 @@ const newMsgId = () => ((self.crypto && crypto.randomUUID)
 // re-read for anything the list says.
 function keep(payload) {
   rows = [...(payload.resident || []), ...(payload.evicted || [])];
+  // An answer landing while the chat is open has been read: it is on screen.
+  const chat = document.getElementById('ph-chat');
+  if (payload.orchestrator && payload.orchestrator.unread && chat && chat.classList.contains('open')) markOrchRead();
   if (!cur) return;
   const now = rows.find((r) => r.status === 'resident' && keyOfRow(r) === cur.key)
            || rows.find((r) => r.id === cur.id);

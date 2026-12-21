@@ -13,7 +13,7 @@ destinations:
 | navbar | every page's bottom bar | a voice command |
 | navbar speaker | the phone home page's bottom bar, left of the navbar mic | a voice command whose replies are read aloud on this phone (below) |
 | chat sheet | `cardRec`, `voiceagent.js` | a voice command, or the text box while pictures are pending |
-| session view | `at.rec`, `cards/repos.js` | that session, as a follow-up |
+| session view | `at.rec`, `cards/repos.js` | that session, as a follow-up; opened on the orchestrator, a voice command, or the text box while pictures are picked |
 | new session | `beginDictation`, `cards/repos.js` — starts from the machine button, sends on a tap of the row | the new session's first message |
 | `/mic` | `mic.js` | a voice command |
 

@@ -1097,6 +1097,19 @@ function hereNow() {
   });
 }
 
+// Typed words, with any uploaded pictures, as a command to the hub. Answers with the hub's `{ id }`;
+// throws when the hub did not take it. The chat sheet and the orchestrator's session view both send here.
+export async function sendTyped({ text, attachments = [], client_msg_id }) {
+  const where = await hereNow();
+  const r = await fetch('/api/voice-text', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, client_now: localNowNaive(), ...(attachments.length ? { attachments } : {}),
+                           ...(client_msg_id ? { client_msg_id } : {}), ...takeAbout(),
+                           ...(where ? { location: where } : {}) }) });
+  if (!r.ok) throw new Error('voice-text ' + r.status);
+  return r.json();
+}
+
 // Upload one clip and act on the answer. Throws if the server did not take it; `refused` marks an
 // answer from the server, as opposed to never reaching it.
 // The marker a cut-off dictation carries into the session it is sent to: the reader there (a model) has
@@ -1639,14 +1652,8 @@ function initCard() {
         return;
       }
       setPendingPath(cid, attachments);            // let the eventual server row reconcile against the uploaded object
-      const where = await hereNow();
-      const r = await fetch('/api/voice-text', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, client_now: localNowNaive(), ...(attachments.length ? { attachments } : {}),
-                               ...takeAbout(),
-                               ...(where ? { location: where } : {}) }) });
-      if (r.ok) clearTray(); else dropPending(cid);
-      setStatus(r.ok ? '' : 'Send failed');
+      await sendTyped({ text, attachments });
+      clearTray(); setStatus('');
     } catch (_) { setStatus('Send failed'); textEl.value = text; dropPending(cid); }
   }
   sendBtn.addEventListener('click', sendText);

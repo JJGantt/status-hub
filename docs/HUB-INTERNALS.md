@@ -1606,7 +1606,7 @@ background is transparent and the panel is `rgba(0,0,0,.55)`: the video shows th
 
 ## 6b-ii. A command in flight
 
-Every thread view (the phone's chat sheet and home box, the Mac app, the TV sidebar's orchestrator view)
+Every thread view (the phone's chat sheet, home box and orchestrator session view, the Mac app, the TV sidebar's orchestrator view)
 draws a pressed command from the moment the hub starts taking it until its conversation row lands: three
 dots where the user's words will be, then the words, with a working caret under them until the first tool
 call replaces it. The watch's home shows only the words: its border animation already says a command is

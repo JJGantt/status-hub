@@ -687,6 +687,11 @@ body.tv.phonewall .pane-repos.sv-open #repospane{flex:1 1 auto;min-height:0;disp
    inside); the reply takes the whole width and is the brightest, since it is the thing being read. */
 .sv-words{font-size:14px;line-height:1.45;color:#6ea8ff;align-self:flex-end;max-width:85%}
 .sv-reply{font-size:15px;line-height:1.5;color:#d5dbe3}
+/* The orchestrator's conversation: a reply a session sent back (tap opens it), and one a fallback engine wrote. */
+.sv-relay{cursor:pointer}
+.sv-relay .sv-reply{color:#9fe3d3}
+.sv-credits .sv-reply{color:#e6b93d}
+.sv-codex .sv-reply{color:#6aa5ff}
 .sv-thought{font-size:13.5px;line-height:1.45;color:#9aa5b3}
 /* What the session still has running in the background after its reply (cards/repos.js paintBody): the
    working teal, so it reads as the same kind of thing as the sweep on its row. */

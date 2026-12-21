@@ -150,8 +150,6 @@ export function mountNavbar() {
     };
     const strip = document.getElementById('ph-conv');
     if (strip) { strip.classList.add('tappable'); strip.addEventListener('click', openChat); }
-    // The orchestrator's row heading the sessions list opens the same sheet (cards/repos.js).
-    window.__openChat = openChat;
     const close = () => { chatSheet.classList.remove('open'); const t = document.getElementById('ai-text'); if (t) t.blur(); };
     const x = document.getElementById('ph-chat-x');
     if (x) x.addEventListener('click', close);

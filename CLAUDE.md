@@ -707,10 +707,18 @@ tab already says what every row on it is. It does not start sessions.
 **The Sessions tab is headed by the ORCHESTRATOR**: the hub's own conversation, drawn as a row on a
 ground of its own with no pin and no ×, because it is not a session. It carries the thread's newest line,
 the working sweep while a command runs (this page's activity frames for the hub thread) and the amber edge
-while an answer has landed since the chat was last opened; a tap opens the chat sheet. The hub decides
-unread (`orchView` in routes/sessions.js, from the realtime voice_messages rows and
-`app_settings.orch_seen_at`); opening the chat on any device stamps it (`/api/sessions/seen`, id
-`orchestrator`), and so does an answer arriving while the chat is open.
+while an answer has landed since it was last opened. **A tap opens it in the session view itself**
+(`openOrch` in cards/repos.js, on the same `mountView` as every session), so the bar, the composer, the swipe
+out and the scroll are one piece of code: change the view and both change. What differs is behind it. Its
+conversation is the hub thread as a session's list of events (`public/orchthread.js`: rows, commands in
+flight, and a run's steps, which stay above their reply until the page reloads, since the hub does not store
+them), and what is typed or said there is a command to the hub (`sendTyped`, a voice command), never a
+session follow-up. There is no Stop (the hub has no way to interrupt a command); Reset context is in the
+chat sheet, which the home page's conversation still opens. The hub decides unread (`orchView` in
+routes/sessions.js, from the realtime voice_messages rows and `app_settings.orch_seen_at`); opening the
+conversation in either view on any device stamps it (`/api/sessions/seen`, id `orchestrator`), and so does an
+answer arriving while it is open. `test/orchview.test.js` holds the two views to the same layout in a real
+headless Chrome.
 
 **A session row carries marks that answer different questions.** A PIN beside the name is a session the
 user pinned — pins are a set, and they head every list, most recently pinned first. `on` is the SHOWN

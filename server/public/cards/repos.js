@@ -7,7 +7,7 @@
 // Self-fetching (NOT part of the status stream), like the todo pane. No-ops where #repospane is
 // absent (/page). Every wall's markup carries it, hidden on the kiosk, so it mounts there too.
 import { esc, md, mdInline, PIN_SVG, liveStream, threadScroll, syncKeyed, reportPageError } from '../shared.js';
-import { makeRecorder, bindMic, onActivity } from '../voiceagent.js';
+import { makeRecorder, bindMic, onActivity, onPending, onThread, sendTyped } from '../voiceagent.js';
 import { speak, stopSpeaking, speaking, paused, pauseSpeaking, resumeSpeaking } from '../speak.js';
 import { openHandoff } from '../handoff.js';
 import { openScreen } from '../screen.js';
@@ -15,6 +15,8 @@ import { mountContent, mountLive } from '../sessiontabs.js';
 import { placeholderStore } from '../placeholders.js';
 import { hidingStore } from '../hiding.js';
 import { mergeList, markOrchRead } from '../sessionlist.js';
+import { orchThread } from '../orchthread.js';
+import { placeAt, checkOrder } from '../threadorder.js';
 
 let mounted = false;
 let rows = [];            // every row of the last /api/sessions payload, running and parked
@@ -118,7 +120,6 @@ onActivity((a) => {
   if (on !== orchWorking) { orchWorking = on; paintList(); }
 });
 
-
 async function load() {
   const el = document.getElementById('repospane');
   if (!el) return;
@@ -152,7 +153,7 @@ function paintList() {
   if (touching) { owed = true; return; }
   owed = false;
   const s = hiding.filter(last.sessions);
-  if (!s || (!(s.resident || []).length && !(s.evicted || []).length)) {
+  if (!s || (!(s.resident || []).length && !(s.evicted || []).length && !s.orchestrator)) {
     if (drawn !== '') { el.innerHTML = ''; drawn = ''; }
     return;
   }
@@ -199,7 +200,7 @@ function bindList(el) {
       if (tab !== t.dataset.tab) { tab = t.dataset.tab; paintList(); }
       return;
     }
-    if (e.target.closest('li.sess.orch')) { if (window.__openChat) window.__openChat(); return; }
+    if (e.target.closest('li.sess.orch')) { openOrch(); return; }
     const li = e.target.closest('li.sess[data-id]');
     if (!li || li.classList.contains('opening')) return;
     li.classList.add('opening');
@@ -232,9 +233,10 @@ const newMsgId = () => ((self.crypto && crypto.randomUUID)
 // re-read for anything the list says.
 function keep(payload) {
   rows = [...(payload.resident || []), ...(payload.evicted || [])];
-  // An answer landing while the chat is open has been read: it is on screen.
+  // An answer landing while its conversation is open has been read: it is on screen.
   const chat = document.getElementById('ph-chat');
-  if (payload.orchestrator && payload.orchestrator.unread && chat && chat.classList.contains('open')) markOrchRead();
+  if (payload.orchestrator && payload.orchestrator.unread && document.visibilityState === 'visible' &&
+      ((cur && cur.orch) || (chat && chat.classList.contains('open')))) markOrchRead();
   if (!cur) return;
   const now = rows.find((r) => r.status === 'resident' && keyOfRow(r) === cur.key)
            || rows.find((r) => r.id === cur.id);
@@ -298,7 +300,7 @@ const TAB_KINDS = {
   // session bar or a Mac handoff's push. A handoff changes nothing in it: the session sees his work itself
   // and closes the ask. It is the phone's, not the session's, so it stays until he closes it.
   screen: { label: () => 'Mac', selfEnds: true, front: 'always',
-    mount: (pane, t, done) => openScreen({ mount: pane, session: cur && cur.id, onEnd: done }) },
+    mount: (pane, t, done) => openScreen({ mount: pane, session: cur && !cur.orch ? cur.id : null, onEnd: done }) },
   // Something the session put up with the session_tab tool (sessiontabs.js), labelled by the session.
   content: { label: (t) => t.title || 'Tab', front: 'new', mount: (pane, t) => mountContent(pane, t) },
   // A live view of a Chrome tab the session drives (sessiontabs.js, lib/liverelay.js), labelled by its site.
@@ -524,6 +526,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // arrived while this was in flight is kept, and a gap either way is filled.
 async function reload() {
   if (!cur) return;
+  if (cur.orch) { orchResync(); return; }
   const at = cur;
   let d;
   try {
@@ -544,7 +547,7 @@ function paintHead() {
   if (!el || !d) return;
   const t = el.querySelector('.sv-title'), w = el.querySelector('.sv-where');
   if (t) t.textContent = nameOf(d);
-  if (w) w.textContent = d.worker === 'desk' ? 'Mac' : d.worker === 'fly-desk' ? 'Fly' : 'Pi';
+  if (w) w.textContent = cur.orch ? '' : d.worker === 'desk' ? 'Mac' : d.worker === 'fly-desk' ? 'Fly' : 'Pi';
   // An incident run is framed as an alert while it is open, as its row is in every list.
   const sv = el.querySelector('.sv');
   if (sv) { sv.classList.toggle('incident', !!d.incident); sv.classList.toggle('codex', !!d.codex); }
@@ -572,6 +575,7 @@ function paintBody() {
   const el = document.getElementById('repospane');
   const body = el && el.querySelector('.sv-body');
   if (!body || !cur || !cur.scroll) return;
+  if (cur.orch) { paintOrch(body); return; }
   const list = shown(cur);
   const turning = list.length > 0 && list[list.length - 1].kind !== 'reply';
   // Words sent and not yet back from the session count as working too: a parked session is still being
@@ -615,6 +619,7 @@ async function sendWords(text, at = cur, how = 'typed') {
   // Pictures alone are a message: "look at this" with nothing typed is the common case for a screenshot.
   const pics = cur === at ? shots.filter((a) => a.name).map((a) => a.name) : [];   // the tray belongs to the open view
   if (!el || !at || (!text && !pics.length) || at.sending) return;
+  if (at.orch) { await sendOrch(el, text, pics, at); return; }
   const status = el.querySelector('.sv-status');
   const say = (t) => { if (status && cur === at) status.textContent = t || ''; };
   if (!at.msg || at.msg.text !== text) at.msg = { text, id: newMsgId() };
@@ -644,9 +649,7 @@ async function sendWords(text, at = cur, how = 'typed') {
     if (cur === at) {
       const box = el.querySelector('.sv-text');
       if (box && box.value.trim() === text) box.value = '';
-      for (const a of shots) URL.revokeObjectURL(a.url);
-      shots = [];
-      const tray = el.querySelector('.sv-tray'); if (tray) tray.innerHTML = '';
+      dropShots(el);
       paintBody();   // the words land like any arrival
     }
   } catch (e) {
@@ -659,6 +662,116 @@ async function sendWords(text, at = cur, how = 'typed') {
   }
   at.sending = false;
   if (cur === at) el.querySelector('.sv').classList.remove('sending');
+}
+
+function dropShots(el) {
+  for (const a of shots) URL.revokeObjectURL(a.url);
+  shots = [];
+  const tray = el.querySelector('.sv-tray');
+  if (tray) tray.innerHTML = '';
+}
+
+// ---- THE ORCHESTRATOR, OPENED AS A SESSION -----------------------------------------------------
+// The hub's own conversation in the same view as every session (mountView): the same bar, composer,
+// swipe and scroll. Only where it comes from and where words go differ. Its conversation is the hub
+// thread (public/orchthread.js), kept from the page's one voice stream whether or not it is open, and
+// what is typed or said here is a command to the hub, never a session's follow-up.
+const ORCH = 'orchestrator';
+const orch = orchThread({ placeAt });
+const repaintOrch = () => { if (cur && cur.orch) paintBody(); };
+onActivity((a) => { orch.activity(a); repaintOrch(); });
+onPending((p) => { orch.heard(p); repaintOrch(); });
+onThread((row) => {
+  if (row) { orch.take(row); repaintOrch(); } else if (cur && cur.orch) orchResync();   // null: the stream reconnected
+});
+
+function openOrch() {
+  const el = document.getElementById('repospane');
+  if (!el) return false;
+  follow();
+  ++opening;   // a session still loading stands down
+  leaveOpen();
+  // Drawn at once from what is held, then brought current.
+  mountView(el, { id: ORCH, key: ORCH, orch: true, head: { id: ORCH, label: 'Orchestrator' }, events: [] });
+  orchResync();
+  return true;
+}
+
+const ORCH_PAGE = 100;
+async function orchRows(before) {
+  const r = await fetch(`/api/voice-messages?focus=hub&history=1&limit=${ORCH_PAGE}${before ? '&before=' + encodeURIComponent(before) : ''}`);
+  if (!r.ok) throw new Error('voice-messages ' + r.status);
+  return r.json();
+}
+async function orchResync() {
+  if (document.visibilityState === 'visible') markOrchRead();
+  try {
+    const list = await orchRows();
+    const r = await fetch('/api/voice-pending');
+    if (!r.ok) throw new Error('voice-pending ' + r.status);
+    orch.merge(list, await r.json());
+  } catch (e) { console.error('orchestrator view: reading the conversation failed', e); }
+  repaintOrch();
+}
+// The stretch before the oldest row held, when the view is scrolled to its top.
+let orchOlder = false, orchStart = false;
+async function orchBack() {
+  if (orchOlder || orchStart || !orch.oldest) return;
+  orchOlder = true;
+  try {
+    const list = await orchRows(orch.oldest);
+    if (list.length < ORCH_PAGE) orchStart = true;
+    orch.merge(list);
+    repaintOrch();
+  } catch (e) { console.error('orchestrator view: reading earlier messages failed', e); }
+  orchOlder = false;
+}
+
+function paintOrch(body) {
+  const v = orch.view();
+  const items = v.items.map((e) => ({ key: e.key, html: orchHtml(e) }));
+  if (v.working) items.push({ key: 'working', html: '<div class="sv-working"><span class="ai-caret">▍</span></div>' });
+  cur.scroll.change(() => syncKeyed(body, items));
+  checkOrder('orchestrator', orch.rows, reportPageError);
+}
+function orchHtml(e) {
+  if (e.kind === 'rule') return '<div class="ai-ctx-rule"></div>';
+  if (e.kind === 'tool') return `<div class="sv-tool">${esc(e.text)}</div>`;
+  if (e.kind === 'text') return `<div class="sv-thought">${md(e.text)}</div>`;
+  if (e.kind === 'prompt') {
+    const words = e.text ? mdInline(e.text) : e.pics.length ? '' : '<span class="ai-dots"><i></i><i></i><i></i></span>';
+    return `<div class="sv-words${e.queued ? ' sv-queued' : ''}">${shotsHtml(e.pics)}${words}</div>`;
+  }
+  // A reply relayed from a session is named and tinted, and a tap on it opens that session (`data-sess`).
+  return `<div class="sv-turn${e.sid ? ' sv-relay' : ''}${e.engine ? ' sv-' + e.engine : ''}"${e.sid ? ` data-sess="${esc(e.sid)}"` : ''}>` +
+    `<div class="sv-reply">${md(e.text)}</div>${e.session ? `<span class="ai-session">${esc(e.session)}</span>` : ''}</div>`;
+}
+
+// Typed words, and any pictures, as a command to the hub.
+async function sendOrch(el, text, pics, at) {
+  const status = el.querySelector('.sv-status'), box = el.querySelector('.sv-text');
+  if (!at.msg || at.msg.text !== text) at.msg = { text, id: newMsgId() };   // a resend carries the same id
+  const id = at.msg.id;
+  at.sending = true;
+  el.querySelector('.sv').classList.add('sending');
+  status.textContent = '';
+  orch.sent(id, text, pics);
+  repaintOrch();
+  try {
+    orch.named(id, (await sendTyped({ text, attachments: pics, client_msg_id: id })).id);
+    at.msg = null;
+    if (cur === at) {
+      if (box.value.trim() === text) box.value = '';
+      dropShots(el);
+    }
+  } catch (e) {
+    orch.unsent(id);
+    console.error('orchestrator view: a typed command was not sent', e);
+    if (cur === at) status.textContent = 'Send failed';
+  }
+  at.sending = false;
+  if (cur === at) el.querySelector('.sv').classList.remove('sending');
+  repaintOrch();
 }
 
 // Opens one session over the list. False when there is no such row to show, so a caller with
@@ -693,10 +806,14 @@ function saidHtml(text) {
   if (!m) return mdInline(String(text || ''));
   const shots = m[1].split(',').map((p) => p.trim().split('/').pop()).filter((n) => /^[\w.-]+$/.test(n));
   const rest = String(text).slice(m[0].length).trim();
-  return (shots.length
-    ? `<span class="sv-said-shots">${shots.map((n) =>
+  return shotsHtml(shots) + (rest ? mdInline(rest) : '');
+}
+
+function shotsHtml(names) {
+  return names.length
+    ? `<span class="sv-said-shots">${names.map((n) =>
         `<img src="/api/attachment?path=${encodeURIComponent(n)}" alt="">`).join('')}</span>`
-    : '') + (rest ? mdInline(rest) : '');
+    : '';
 }
 
 // Opening one reads its reply — see `unread` in buildSessions. Fire and forget: the list re-renders
@@ -715,6 +832,7 @@ const PLAY_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentC
 async function openSession(id) {
   const el = document.getElementById('repospane');
   if (!el || !id) return false;
+  if (id === ORCH) return openOrch();
   follow();
   // A parked row whose conversation is running again under a newer row opens as that one.
   const tapped = rows.find((r) => r.id === id);
@@ -731,13 +849,25 @@ async function openSession(id) {
   // A later open overtook this one while it loaded (a notification tap racing the session restored at
   // mount): that one is what is on screen, so this one stands down as handled.
   if (ticket !== opening) return true;
+  leaveOpen();
+  const at = { id: d.id, key: keyOfRow(d), head: d, epoch: null, events: [], last: 0 };
+  take(at, d.events, d.epoch);
+  mountView(el, at);
+  return true;
+}
+
+// Whatever is open lets go of its microphone and its tabs.
+function leaveOpen() {
   if (cur && cur.rec) cur.rec.cancel();   // leaving mid-recording abandons it; a clip already stopped still sends
   closeTabs(cur);
-  cur = { id: d.id, key: keyOfRow(d), head: d, epoch: null, events: [], last: 0, msg: null, sending: false, rec: null,
-    tabs: new Map(), tab: 'session' };
-  remember(d.id);
-  const at = cur;
-  take(at, d.events, d.epoch);
+}
+
+// The view itself, in place of the list: a session's, or the orchestrator's (`at.orch`).
+function mountView(el, at) {
+  Object.assign(at, { msg: null, sending: false, rec: null, tabs: new Map(), tab: 'session' });
+  cur = at;
+  remember(at.id);
+  dropShots(el);   // pictures picked for the view before this one are not for this one
   const pane = el.closest('.pane');
   if (pane) pane.classList.add('sv-open');
   el.innerHTML =
@@ -770,6 +900,7 @@ async function openSession(id) {
   at.scroll = threadScroll(el.querySelector('.sv-body'), { lands: (n) => !n.classList.contains('sv-working') && !n.classList.contains('sv-bg') });
   paintHead();
   paintBody();
+  if (at.orch) el.querySelector('.sv-body').addEventListener('scroll', (e) => { if (e.target.scrollTop < 80) orchBack(); }, { passive: true });
   // The session's last reply, read aloud in a real voice (speak.js). While it plays the button is a
   // pause — which keeps the place, so carrying on does not start the reply over — and a stop sits
   // beside it.
@@ -779,7 +910,7 @@ async function openSession(id) {
       if (paused()) { resumeSpeaking(); say.innerHTML = PAUSE_SVG; } else { pauseSpeaking(); say.innerHTML = PLAY_SVG; }
       return;
     }
-    const reply = [...at.events].reverse().find((e) => e.kind === 'reply');
+    const reply = at.orch ? orch.lastReply() : [...at.events].reverse().find((e) => e.kind === 'reply');
     if (!reply) return;
     say.classList.add('on');
     say.innerHTML = PAUSE_SVG;
@@ -855,9 +986,10 @@ async function openSession(id) {
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fromBox(); } });
   // Spoken words go straight in, as they do on the watch: `dryWhen` has the hub transcribe without enqueueing a voice command, and the transcript
   // is sent as the follow-up. PRESS TO START, PRESS TO SEND, the same as every mic button (makeRecorder).
+  // To the orchestrator, what is said IS a voice command; with pictures picked it joins the box, to go with them.
   at.rec = makeRecorder({
-    dryWhen: () => true,
-    session: at.id,
+    dryWhen: () => !at.orch || shots.length > 0,
+    ...(at.orch ? {} : { session: at.id }),
     // Failures only: the red mic is what says it is listening (see initCard in voiceagent.js). A send
     // starting again ('busy', the outbox retrying a clip) or recording again ('rec', a resume after
     // Paused) takes the last failure down.
@@ -871,12 +1003,11 @@ async function openSession(id) {
       const words = String(t || '').trim();
       if (!words) return;
       // Spoken while an earlier message is still going up: held in the box rather than dropped.
-      if (at.sending && cur === at) { box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + words; at.boxDictated = true; }
+      if (at.orch || (at.sending && cur === at)) { box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + words; at.boxDictated = true; }
       else sendWords(words, at, 'dictated');
     },
   });
   bindMic(mic, at.rec);
-  return true;
 }
 
 // A SWIPE TO THE RIGHT, from anywhere on the view, closes it — the view follows the finger, and on
@@ -935,8 +1066,7 @@ function swipeBack(sv, close) {
 // Back to the list, from the view's own button or from anything that needs the list on screen.
 async function showList() {
   const el = document.getElementById('repospane');
-  if (cur && cur.rec) cur.rec.cancel();   // leaving mid-recording abandons it; a clip already stopped still sends
-  closeTabs(cur);
+  leaveOpen();
   cur = null;
   remember(null);
   const pane = el && el.closest('.pane');

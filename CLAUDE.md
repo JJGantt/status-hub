@@ -111,7 +111,10 @@ conversation. Over plain SSH the archive compiles and then fails at CodeSign wit
 `errSecInternalComponent`, because an SSH login cannot use the login keychain; do not drive Terminal
 over SSH to get round it. **`ios-testflight.yml` is the fallback, for when the Mac is unavailable** —
 macOS runners bill at a 10x multiplier, and an exhausted allowance stops the workflow with "recent
-account payments have failed or your spending limit needs to be increased".
+account payments have failed or your spending limit needs to be increased". It builds on
+GitHub's `xcode-27` image (the only one with the iOS 27 SDK); this Mac's Xcode 26.6 builds with the iOS 26.5 SDK, which
+App Store Connect accepts with a warning mail (ITMS-90725) until April 2027 and refuses after, so the Mac needs Xcode 27
+by then.
 
 The build number comes from TestFlight itself (`asc.mjs next-build`, one past the highest), floored by
 a local mark file, because Apple does not list a build for some minutes after it is uploaded and the

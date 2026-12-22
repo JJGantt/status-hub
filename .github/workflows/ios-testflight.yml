@@ -32,7 +32,9 @@ defaults:
 
 jobs:
   testflight:
-    runs-on: macos-latest
+    # GitHub ships Xcode 27 only on this image; `macos-latest` stays on Xcode 26, whose builds App Store
+    # Connect refuses from April 2027 (ITMS-90725).
+    runs-on: xcode-27
     timeout-minutes: 45
 
     env:
@@ -46,14 +48,14 @@ jobs:
       # A keychain of our own, unlocked, and made the default. Using the runner's login keychain
       # works right up until it doesn't — it can be locked mid-build, and xcodebuild's failure when
       # it can't reach a signing identity is opaque.
-      # `macos-latest` pins no Xcode, so the runner's default can lag the newest one installed.
-      - name: Select the newest Xcode
+      # The image's default Xcode is its newest stable one; the highest version installed can be a release
+      # candidate.
+      - name: Check the SDK
         run: |
-          latest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
-          sudo xcode-select -s "$latest"
           xcodebuild -version
           sdk=$(xcrun -sdk iphoneos --show-sdk-version)
           echo "iOS SDK $sdk"
+          [ "${sdk%%.*}" -ge 27 ] || { echo "App Store Connect needs the iOS 27 SDK or later"; exit 1; }
 
       - name: Import the signing certificate
         env:

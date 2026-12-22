@@ -38,7 +38,9 @@ defaults:
 
 jobs:
   adhoc:
-    runs-on: macos-latest
+    # GitHub ships Xcode 27 only on this image; `macos-latest` stays on Xcode 26, whose builds App Store
+    # Connect refuses from April 2027 (ITMS-90725).
+    runs-on: xcode-27
     timeout-minutes: 45
 
     env:
@@ -52,14 +54,14 @@ jobs:
       # An Ad Hoc profile embeds the list of device UDIDs at signing time, so a phone that is not
       # registered when this runs cannot install the result no matter what happens later. Checking
       # here costs a second and turns a silent "Unable to Install" on the phone into a clear failure.
-      # `macos-latest` pins no Xcode, so the runner's default can lag the newest one installed.
-      - name: Select the newest Xcode
+      # The image's default Xcode is its newest stable one; the highest version installed can be a release
+      # candidate.
+      - name: Check the SDK
         run: |
-          latest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
-          sudo xcode-select -s "$latest"
           xcodebuild -version
           sdk=$(xcrun -sdk iphoneos --show-sdk-version)
           echo "iOS SDK $sdk"
+          [ "${sdk%%.*}" -ge 27 ] || { echo "App Store Connect needs the iOS 27 SDK or later"; exit 1; }
 
       - name: Check the phone is registered
         env:

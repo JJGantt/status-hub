@@ -46,9 +46,10 @@ recorder on the new page) and logs `nativerec-orphaned`.
 **The app holds ONE recording for the whole page**, and a `start` from any recorder replaces it, cancelled,
 without telling the recorder that owned it. So the page tracks the owner (`nativeOwner` in
 `voiceagent.js`) and hands the replaced recorder back to idle; otherwise its button stays live over a
-recording the app no longer has and every later tap on it is lost. The app also ignores a `cancel` that
-arrives while it is still opening the microphone and records on regardless, so a recording tapped off
-in that window is cancelled again when it reports `rec` (`nativeAbandoned`). Each native recording logs
+recording the app no longer has and every later tap on it is lost. A `cancel` or a `reset` that
+arrives while the app is still opening the microphone ends that start, so it never opens. App builds up to
+274 ignore it and record on regardless, so a recording tapped off in that window is cancelled again when
+it reports `rec` (`nativeAbandoned`). Each native recording logs
 its end beside the app's `nativerec-start`: `nativerec-end` in `client_log` (src `phone`) with `how` —
 `sent`, `held` (press and hold), `tapped-while-opening`, `replaced`, `error` — and `mic` (`quick` for the
 navbar, `card` for every other button). A `tapped-while-opening` end also carries `own` (its recording's id, first eight characters) and `seen`, the last few events the app sent with their ids and page times, so a recording that never left "opening" shows whether the app's `rec` reached the page and under which id.
@@ -59,11 +60,14 @@ capturing recorder stops itself to hold its audio. Every pause and every
 multi-part send is kept in `client_log` (src `phone`) as `voice-paused` and `voice-parts`, with each
 part's size, so a command that loses its words across an app switch shows which part came up empty.
 
-Starting a native recording, iOS can refuse to activate the audio session for a moment even with the app
-in front (`!pla`, "Session activation failed"), so `NativeRec.swift` `activate` tries four times, 0.4 s
-apart, before the start fails with `Mic unavailable`. A start that needed a retry is logged
-`nativerec-activate-retried` as an occurrence; one that still fails is `nativerec-failed`, an error,
-carrying `active` (the app in front) and `otherAudio` (another app holding audio).
+Starting a native recording, iOS can refuse to activate the audio session for several seconds even with
+the app in front (`!pla`, "Session activation failed"; the refusals seen lasted 2.5 to 4.7 s), so
+`NativeRec.swift` `activate` tries every 0.4 s for 6 s (`RecordLaunchRule.activateWithin`) before the start
+fails with `Mic unavailable`. The button stays in its opening state meanwhile. A start that needed a retry
+is logged `nativerec-activate-retried` as an occurrence, with `tries` and `waited`; one that still fails is
+`nativerec-failed`, an error, with `active` (the app in front). Both carry `otherAudio` (another app
+holding audio) and `sinceActive` (seconds since the app came to the front). Why iOS refuses is not known;
+those two fields are there to show it.
 
 The native recorder pauses itself on an audio interruption (a call, Siri, a timer) and carries on into
 the same file when it ends (`NativeRec.swift` `interruption`). A `began` counts only once the audio has

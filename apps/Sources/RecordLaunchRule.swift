@@ -18,8 +18,10 @@ struct RecordLaunchRule {
 
     /// A cold launch loads the whole page, over a phone connection.
     static let pageWithin: TimeInterval = 20
-    /// The native recorder retries a refused audio session for about 1.2 s before it gives up.
-    static let recordingWithin: TimeInterval = 6
+    /// How long the native recorder retries a refused audio session before it gives up (NativeRec `activate`).
+    static let activateWithin: TimeInterval = 6
+    /// Longer than that wait, so a microphone still being refused is not called a failed launch.
+    static let recordingWithin: TimeInterval = activateWithin + 4
     /// Unlocking, before the app comes to the front.
     static let frontWithin: TimeInterval = 30
 

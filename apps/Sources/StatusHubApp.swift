@@ -373,6 +373,12 @@ final class RecordLaunch {
         step()
     }
     func pageLoaded() { rule?.pageLoaded(); if rule != nil { step() } }
+    /// The recording it asked for was tapped off before the microphone opened: not a failed launch.
+    func calledOff() {
+        guard rule != nil else { return }
+        rule = nil
+        ClientLog.note("recordlaunch-left", ["why": "tapped off before the microphone opened"])
+    }
 
     private func step() {
         guard var r = rule else { return }

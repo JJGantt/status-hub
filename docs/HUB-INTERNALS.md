@@ -1967,7 +1967,7 @@ wrapper now:
     reload itself (coming back after a deploy does exactly that) or another recording holds the app's
     recorder, and is asked again.
   - **Every launch ends in a known way** (`Sources/RecordLaunchRule.swift`): a recording started, the app was
-    left first (`recordlaunch-left`, a plain line), or `recordlaunch-failed`, raised at the responder. One
+    left first or its recording tapped off before the microphone opened (`recordlaunch-left`, a plain line), or `recordlaunch-failed`, raised at the responder. One
     that was left is dropped, so it cannot open the microphone later.
   - Tests: `apps/tests/run-record-launch.sh` (when it asks and gives up), `server/test/recordlaunch.test.js`
     (the page's half, in a headless Chrome).

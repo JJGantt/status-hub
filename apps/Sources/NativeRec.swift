@@ -60,6 +60,7 @@ final class NativeRec: NSObject {
     private var tick: Timer?
     private var found: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
     private var interrupted = false
+    private var activeSince: Date?  // when the app last came to the front, logged with a refused activation
     private var pausedAt: Date?     // when the confirmed interruption began, for its matching end
     /// What the recording is, for the hub: its source label, and whether it is a dictation rather than a
     /// command (a dictation is never enqueued from its stream).
@@ -87,6 +88,7 @@ final class NativeRec: NSObject {
         }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
+                self.activeSince = Date()
                 guard self.interrupted, let engine = self.engine else { return }
                 self.resume(engine, foreground: true)
             }
@@ -102,11 +104,16 @@ final class NativeRec: NSObject {
             dry = (msg["dry"] as? Bool) ?? false
             Task { await start(rid) }
         case "stop": if rid == id { finish(deliver: true) }
-        case "cancel": if rid == id { finish(deliver: false) }
+        case "cancel":
+            guard rid == id, !rid.isEmpty else { break }
+            // Still opening: letting go of the id ends the start at its next check, so the microphone never
+            // opens for a recording already called off.
+            if engine == nil { id = ""; restore(); RecordLaunch.shared.calledOff() } else { finish(deliver: false) }
         case "reset":
             // A page that loaded while a recording ran cannot ask for it: nothing there holds its id. Its
             // stream is left open rather than cancelled, so the hub uses what arrived (it goes silent).
             if engine != nil { ClientLog.fail("nativerec-orphaned", ["secs": recorded]); finish(deliver: false, orphaned: true) }
+            else if !id.isEmpty { id = ""; restore() }   // one still opening: it must not open for a page that is gone
         default: break
         }
     }
@@ -151,35 +158,41 @@ final class NativeRec: NSObject {
         } catch {
             ClientLog.fail("nativerec-failed", ["error": String(describing: error).prefix(160).description,
                                                 "active": UIApplication.shared.applicationState == .active,
-                                                "otherAudio": s.isOtherAudioPlaying])
+                                                "otherAudio": s.isOtherAudioPlaying,
+                                                "sinceActive": sinceActive])
             teardown()
             fail("Mic unavailable")
         }
     }
 
-    /// iOS can refuse the activation for a moment with the app in front (`!pla`, seen three presses in a
-    /// row and then fine a second later), so it is tried `activateTries` times, `activateGap` apart, before
-    /// the start fails. A start that needed a retry is an occurrence (`nativerec-activate-retried`).
-    private let activateTries = 4
+    /// Seconds since the app came to the front, -1 when not known.
+    private var sinceActive: Double { activeSince.map { Date().timeIntervalSince($0) } ?? -1 }
+
+    /// iOS can refuse the activation for several seconds with the app in front (`!pla`, seen lasting 2.5 to
+    /// 4.7 s), so it is tried every `activateGap` for `RecordLaunchRule.activateWithin` before the start
+    /// fails. A start that needed a retry is an occurrence (`nativerec-activate-retried`).
     private let activateGap: TimeInterval = 0.4
 
     /// False when the recording was cancelled or replaced during a wait: that start then just stops,
     /// touching nothing, since the session and `id` now belong to whatever replaced it.
     private func activate(_ s: AVAudioSession, _ rid: String) async throws -> Bool {
         var first: String?
-        for n in 1...activateTries {
+        let began = Date()
+        var n = 0
+        while true {
+            n += 1
             do {
                 try s.setActive(true)
-                if let first { ClientLog.warn("nativerec-activate-retried", ["tries": n, "error": first]) }
+                if let first { ClientLog.warn("nativerec-activate-retried", ["tries": n, "error": first, "waited": Date().timeIntervalSince(began),
+                                                                               "otherAudio": s.isOtherAudioPlaying, "sinceActive": sinceActive]) }
                 return true
             } catch {
                 if first == nil { first = ClientLog.describe(error) }
-                if n == activateTries { throw error }
+                if Date().timeIntervalSince(began) >= RecordLaunchRule.activateWithin { throw error }
                 try? await Task.sleep(nanoseconds: UInt64(activateGap * 1e9))
                 guard id == rid else { return false }
             }
         }
-        return false
     }
 
     /// Taps the microphone into the file and the stream, converted to 16 kHz mono on `q`.

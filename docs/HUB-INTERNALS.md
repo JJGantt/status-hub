@@ -1955,11 +1955,22 @@ wrapper now:
 
 - **`HubWebView`** (StatusHubApp.swift): WKWebView over `Auth.host`, seeds the `hub` cookie from the
   Keychain password; grants webview media capture; bridges JS dialogs to native alerts.
-- **Voice entry points** (all land straight in "listening"): `statushub://record` URL scheme →
-  `onOpenURL` → `RecordLaunch` fires the web voice FAB (`window.__startVoiceCommand`); `HubVoiceIntent`
-  (Shared/, `openAppWhenRun`) drives it from a **Siri/Spotlight App Shortcut** (RecordIntent.swift) and
-  the **Lock Screen / Control Center control** (Controls/RecordControl.swift). `HUB_APP` compile flag
-  guards the app-only `RecordLaunch` call so the extension links without WebKit.
+- **Voice entry points** (all land straight in "listening", on the home page, one tap on the microphone to
+  send): the **Record widget** on the Home Screen and Lock Screen (Controls/RecordWidget.swift) through the
+  `statushub://record` URL scheme; the **Lock Screen / Control Center control** (Controls/RecordControl.swift)
+  and the **Siri/Spotlight App Shortcut** (RecordIntent.swift) through `HubVoiceIntent` (Shared/,
+  `openAppWhenRun`). Both routes end in `RecordLaunch`, which calls the page's `window.__startVoiceCommand`
+  (navbar.js). The `HUB_APP` compile flag guards the app-only `RecordLaunch` call so the extension links
+  without WebKit.
+  - **It waits for the app to be in front, and for the page to take it.** A launch from the Lock Screen runs
+    before the app is active, when iOS refuses the microphone. The page answers `false` while it is about to
+    reload itself (coming back after a deploy does exactly that) or another recording holds the app's
+    recorder, and is asked again.
+  - **Every launch ends in a known way** (`Sources/RecordLaunchRule.swift`): a recording started, the app was
+    left first (`recordlaunch-left`, a plain line), or `recordlaunch-failed`, raised at the responder. One
+    that was left is dropped, so it cannot open the microphone later.
+  - Tests: `apps/tests/run-record-launch.sh` (when it asks and gives up), `server/test/recordlaunch.test.js`
+    (the page's half, in a headless Chrome).
 - **Page → native bridge** (`userContentController`): the page posts `badge` (icon badge count, set
   the instant a reminder is cleared *inside* the web view — a background push can't be relied on) and
   `reloadWidgets` (§9b).
@@ -1977,13 +1988,18 @@ wrapper now:
 ## 9b. `StatusHubControls` — the Record control + the widgets
 
 One iOS-18 widgetkit-extension (`apps/Controls/`, bundle `com.jaredgantt.statushub.controls`,
-embedded by the app) hosts **all of them** — the Record control, the Macro Rings widget, the Due
-widget and the Projects widget — in a single `WidgetBundle` (bottom of `RecordControl.swift`).
+embedded by the app) hosts **all of them** — the Record control, the Record widget, the Macro Rings
+widget, the Due widget and the Projects widget — in a single `WidgetBundle` (bottom of `RecordControl.swift`).
 That is the intended shape — a bundle is meant to carry several widgets and controls.
 
 **Record control** (`RecordControl.swift`) — a Lock Screen / Control Center button. It runs
 `HubVoiceIntent`, so it needs none of the app's code: `openAppWhenRun` opens the app and `perform()`
-executes *in the app process*, where `HUB_APP` is defined and `RecordLaunch` fires the web voice FAB.
+executes *in the app process*, where `HUB_APP` is defined and `RecordLaunch` starts the page's recorder.
+
+**Record widget** (`RecordWidget.swift` = WidgetKit plumbing, `RecordView.swift` = drawing) — a microphone,
+`systemSmall` for the Home Screen and `accessoryCircular` for the Lock Screen. The whole widget opens
+`statushub://record`. It shows no data, so its timeline is one entry that never refreshes. PNGs:
+`swiftc -O tools/render-record.swift Controls/RecordView.swift -o /tmp/render-record && /tmp/render-record /tmp`.
 
 **Macro Rings widget** (`RingsWidget.swift` = WidgetKit plumbing, `RingsView.swift` = drawing) —
 today's Cal/P/C/F **pace** rings, drawn to match the hub's nutrition card. Not absolute progress: a

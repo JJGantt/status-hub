@@ -3,8 +3,8 @@ import SwiftUI
 import AppIntents
 
 // Lock Screen / Control Center control (iOS 18+): a "Record" button that opens Status Hub straight into a
-// voice command. Uses the statushub://record URL scheme the app already handles (fires the voice FAB), so
-// the control needs none of the app's code — it just opens the app to record.
+// voice command. HubVoiceIntent opens the app and runs there (RecordLaunch), so the control needs none of
+// the app's code. RecordWidget.swift is the same launch as a Home Screen and Lock Screen widget.
 struct RecordControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.jaredgantt.statushub.record") {
@@ -23,6 +23,7 @@ struct RecordControl: ControlWidget {
 struct StatusHubControlsBundle: WidgetBundle {
     var body: some Widget {
         RecordControl()
+        RecordWidget()
         RingsWidget()
         TodoWidget()
         ReposWidget()

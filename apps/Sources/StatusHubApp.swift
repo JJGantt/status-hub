@@ -143,8 +143,8 @@ struct StatusHubApp: App {
                 // need to resize around it too.
                 .ignoresSafeArea(.keyboard, edges: .bottom)
             #if os(iOS)
-                // Opened via statushub://record (a home-screen shortcut) → fire the same voice FAB the
-                // user would tap, so it lands straight in "listening".
+                // statushub://record (the Record widget) → the navbar microphone's recorder, straight into
+                // "listening".
                 .onOpenURL { url in
                     guard url.scheme == "statushub" else { return }
                     if url.host == "record" { RecordLaunch.shared.request() }
@@ -203,18 +203,14 @@ struct StatusHubApp: App {
 }
 
 #if os(iOS)
-// Bridges a statushub://record launch (from a home-screen shortcut) to the loaded web hub: fires the same
-// voice FAB the user would tap, so the app opens straight into "listening". Polls until the page has mounted
-// the recorder (window.__startVoiceCommand), so it works on a cold launch too (the URL can arrive before
-// the web content finishes loading).
 // Bridges an "open this item" launch (the widget's ↗ option, or statushub://item/<id>) to the loaded
-// web hub: asks the to-do pane to show that item in full, body and all. Same polling shape as
-// RecordLaunch — the request can arrive before the web content has mounted on a cold launch.
+// web hub: asks the to-do pane to show that item in full, body and all. Polled, because
+// the request can arrive before the web content has mounted on a cold launch.
 // Bridges statushub://pane/<name> to the loaded web hub: scrolls the phone's swipe panes to the named
-// one. Same polling shape as RecordLaunch — a cold launch can deliver the URL before the page has
+// one. Polled, because a cold launch can deliver the URL before the page has
 // mounted the pane machinery.
 // Bridges statushub://repo/<path> to the loaded web hub: lands on the repos pane and starts dictating
-// the opening message for that project. Same polling shape as RecordLaunch — a cold launch can deliver
+// the opening message for that project. Polled, because a cold launch can deliver
 // the URL before the page has mounted.
 final class RepoLaunch {
     static let shared = RepoLaunch()
@@ -242,7 +238,7 @@ final class RepoLaunch {
 
 // A tapped notification that opens something on the page: a session's reply opens that session on the
 // sessions pane (`__showSession`), an orchestrator answer opens the chat sheet on that answer
-// (`__showAnswer`). The page decides what each means. Same polling shape as RecordLaunch — a tap can
+// (`__showAnswer`). The page decides what each means. Polled, because a tap can
 // cold-launch the app before the page has mounted.
 final class PageLaunch {
     static let session = PageLaunch("__showSession")
@@ -361,24 +357,54 @@ final class ItemLaunch {
     }
 }
 
+/// Bridges a launch into recording (statushub://record, HubVoiceIntent) to the page: starts the navbar
+/// microphone's own recorder (`window.__startVoiceCommand`), so the app opens straight into "listening". When
+/// it asks and when it gives up is RecordLaunchRule; every launch ends as a recording or a client-log line.
+@MainActor
 final class RecordLaunch {
     static let shared = RecordLaunch()
     weak var webView: WKWebView?
-    private var pending = false
+    private var rule: RecordLaunchRule?
+    private var ticking = false
+    private var asking = false
 
-    func request() { pending = true; fire() }
-    func fireIfPending() { if pending { fire() } }
+    func request() {
+        rule = RecordLaunchRule(now: Date(), starts: NativeRec.shared.starts)
+        step()
+    }
+    func pageLoaded() { rule?.pageLoaded(); if rule != nil { step() } }
 
-    private func fire(retries: Int = 12) {
-        guard pending, let wv = webView else { return }
-        wv.evaluateJavaScript("!!(window.__startVoiceCommand)") { [weak self] ready, _ in
-            guard let self, self.pending else { return }
-            if (ready as? Bool) == true {
-                self.pending = false
-                wv.evaluateJavaScript("window.__startVoiceCommand()", completionHandler: nil)
-            } else if retries > 0 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.fire(retries: retries - 1) }
-            }
+    private func step() {
+        guard var r = rule else { return }
+        let next = r.step(now: Date(), active: UIApplication.shared.applicationState == .active,
+                          recording: NativeRec.shared.isRecording, starts: NativeRec.shared.starts)
+        rule = r
+        switch next {
+        case .started: rule = nil; return
+        case .left(let why): rule = nil; ClientLog.note("recordlaunch-left", ["why": why]); return
+        case .failed(let why): rule = nil; ClientLog.fail("recordlaunch-failed", ["error": why]); return
+        case .ask: ask()
+        case .wait: break
+        }
+        again()
+    }
+
+    /// Steps every quarter second, only while a launch is unfinished: the page cannot say when it is ready
+    /// before it has loaded.
+    private func again() {
+        guard !ticking else { return }
+        ticking = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.ticking = false; self.step() }
+    }
+
+    /// The page answers false when it cannot take it now (about to reload itself after a deploy).
+    private func ask() {
+        guard !asking, let wv = webView else { return }
+        asking = true
+        wv.evaluateJavaScript("typeof window.__startVoiceCommand === 'function' && window.__startVoiceCommand() === true") { [weak self] taken, _ in
+            guard let self else { return }
+            self.asking = false
+            self.rule?.answered(taken: (taken as? Bool) == true, now: Date())
         }
     }
 }
@@ -486,7 +512,7 @@ struct HubWebView {
             GuidedAccess.shared.attach(webView)   // the page cannot see this for itself; its beacon reports it
             AudioInterruption.shared.attach(webView)   // nor this: a recording pauses through it
             AppActive.shared.attach(webView)           // nor this: WebKit reports `visible` while backgrounded
-            RecordLaunch.shared.fireIfPending()   // statushub://record cold launch → auto-start the voice FAB
+            RecordLaunch.shared.pageLoaded()      // statushub://record cold launch → start the recorder
             ItemLaunch.shared.fireIfPending()     // statushub://item/<id> cold launch → open that item
             PaneLaunch.shared.fireIfPending()     // statushub://pane/<name> cold launch → land there
             RepoLaunch.shared.fireIfPending()     // statushub://repo/<path> cold launch → dictate there
@@ -579,7 +605,6 @@ struct HubWebView {
         wv.uiDelegate = coordinator
         wv.navigationDelegate = coordinator
         #if os(iOS)
-        RecordLaunch.shared.webView = wv   // so a statushub://record launch can drive this web view
         ItemLaunch.shared.webView = wv     // …and so can statushub://item/<id>
         PaneLaunch.shared.webView = wv     // …and statushub://pane/<name>
         RepoLaunch.shared.webView = wv     // …and statushub://repo/<path>
@@ -589,6 +614,7 @@ struct HubWebView {
         PageLaunch.handoff.webView = wv    // …and a tapped handoff notification
         MainActor.assumeIsolated { LiveMic.shared.web = wv }   // so the live mic can report its state to the page
         MainActor.assumeIsolated { NativeRec.shared.web = wv } // and the native recorder can hand back its clip
+        MainActor.assumeIsolated { RecordLaunch.shared.webView = wv }   // so a launch into recording can drive this web view
         MainActor.assumeIsolated { ElevatorUnlock.shared.web = wv } // and the elevator watch can feed its pane
         #endif
         #if os(iOS)

@@ -3,6 +3,7 @@
 // the single voice button — tap-to-talk, driving the shared activity popup.
 // Mounted once per page by core.js.
 import { makeRecorder, activityBar, bindMic, landChat, onThread } from './voiceagent.js';
+import { pageLeaving } from './shared.js';
 import { markOrchRead } from './sessionlist.js';
 import { primeAudio } from './speak.js';
 import { considerRow, resync } from './speakback.js';
@@ -61,9 +62,18 @@ export function mountNavbar() {
     // The reply lands long after the press, and iOS lets a page make sound only from an AudioContext a
     // gesture started — so the press builds it.
     if (speak) for (const ev of ['pointerdown', 'pointerup', 'touchend']) b.addEventListener(ev, primeAudio);
-    // The native app (opened via statushub://record from a home-screen shortcut) calls this to start the
-    // exact same recorder without an on-screen tap — so it lands straight in "listening", like pressing it.
-    if (cls === 'wfab-fast') window.__startVoiceCommand = () => rec.start();
+    // The native app calls this when it is opened to record (its widgets and controls; RecordLaunch in
+    // StatusHubApp.swift): this button's own recorder, with the page brought back to home so the button that
+    // sends it is on screen. False means not now, ask again: a page about to reload would take the recording
+    // with it, a start replaces a recording another button is making, and this one takes none while its last
+    // clip is still going up.
+    if (cls === 'wfab-fast') window.__startVoiceCommand = () => {
+      if (pageLeaving() || window.__nativeRec) return false;
+      rec.start();
+      if (!rec.live) return false;
+      window.dispatchEvent(new CustomEvent('hubreset'));
+      return true;
+    };
     return b;
   };
 

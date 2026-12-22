@@ -306,6 +306,8 @@ export function holdReload(on) {
   reloadHolds = Math.max(0, reloadHolds + (on ? 1 : -1));
   if (!reloadHolds && reloadWanted) setTimeout(safeReload, 3000);
 }
+/** The page is on its way out: anything started on it now is lost with it. */
+export const pageLeaving = () => leaving;
 export function safeReload() {
   if (reloadHolds) { reloadWanted = true; return; }
   reloadWanted = false;

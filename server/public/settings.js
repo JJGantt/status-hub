@@ -184,7 +184,8 @@ export async function open() {
   const vs = document.getElementById('voicesys');
   const vsAt = vs ? document.createComment('voicesys') : null;
   if (vs) { vs.before(vsAt); back.querySelector('.settings-panel').appendChild(vs); }
-  const close = () => { if (vs) vsAt.replaceWith(vs); back.remove(); };
+  const close = () => { if (vs) vsAt.replaceWith(vs); back.remove(); window.removeEventListener('hubreset', close); };
+  window.addEventListener('hubreset', close);
   back.addEventListener('click', (e) => { if (e.target === back) close(); });
   // Picking a tone previews it: choosing an alarm you have not heard is choosing blind, and this is
   // the only place it can be auditioned before 7am. One element reused, so a second press replaces

@@ -180,8 +180,8 @@ them into `veg_g` / `dark_green_g` / `fruit_g` (dark green ⊂ veg).
   `StatusHubControls`), xcodegen-generated (`project.yml`). A WKWebView shell over the web hub that
   seeds the auth cookie from the Keychain password (`Auth.swift`) and adds **push** (`Push.swift`) —
   **plus native voice entry points**: a `statushub://record` URL scheme, a Siri/Spotlight **App
-  Shortcut**, and an iOS-18 **Lock Screen / Control Center control** that all open the app straight
-  into "listening" (fire the web voice FAB via `RecordLaunch`). More than a thin wrapper — see
+  Shortcut**, a **Record widget** (Home and Lock Screen) and an iOS-18 **Lock Screen / Control Center
+  control** that all open the app straight into "listening" (`RecordLaunch`). More than a thin wrapper — see
   [docs/HUB-INTERNALS.md](docs/HUB-INTERNALS.md) §9.
 - **Home Screen widgets** — the only surfaces that are *not* the web hub: native SwiftUI drawing in
   the same `StatusHubControls` extension as the Record control, each fed by its own compact endpoint

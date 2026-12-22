@@ -50,6 +50,9 @@ final class NativeRec: NSObject {
     weak var web: WKWebView?
 
     private var engine: AVAudioEngine?
+    var isRecording: Bool { engine != nil }
+    /// Recordings started since launch: how `RecordLaunch` sees that the one it asked for began.
+    private(set) var starts = 0
     private var id = ""
     private var file: URL?
     private var writer: AVAudioFile?
@@ -142,6 +145,7 @@ final class NativeRec: NSObject {
             tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
                 MainActor.assumeIsolated { self.stream?.flush(secs: self.recorded, state: self.interrupted ? "paused" : "rec") }
             }
+            starts += 1
             emit(["state": "rec", "pauses": true])
             log("nativerec-start", ["stream": chunks.id])
         } catch {

@@ -495,7 +495,10 @@ TestFlight nor any public hosting but does need the phone reachable from the Mac
 `ios-check.yml` is the fourth workflow and the one that runs most: it compiles the app and renders the
 widget layouts to PNGs without shipping anything, so a machine with no Xcode can still find out
 whether its Swift builds and what the widgets look like. `gh run download <id> -D shots` pulls the
-images back.
+images back. A green run does not prove the todo and repos pictures were made: `render-todo.swift` and
+`render-repos.swift` do not compile in that step (`cannot find 'ClientLog' in scope`; its file list lacks what
+`Controls/TodoView.swift` now uses), and `swiftc … && render` in the middle of the script does not stop it on a failure.
+To fix: add the missing file to both lists and put each render on its own line.
 
 1. **`ios-devices.yml`** (Linux, 1x, effectively free) — lists the UDIDs registered with Apple, and
    registers new ones. Run it *first*. An Ad Hoc `.ipa` bakes the device list into its embedded

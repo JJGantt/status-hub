@@ -126,7 +126,8 @@ reported. The Mac and the Pi are equals here, both next to the lock: whichever c
 Behind realtime, each listener's backstop (every 60 s) reports any row older than 3 s (`GRACE_S`) that
 realtime never delivered to it, whoever claimed it, and acts on unclaimed rows under 10 s old. The grace
 matters: a pass that lands in the fraction of a second between an INSERT and its realtime frame would
-otherwise report a working socket as deaf.
+otherwise report a working socket as deaf. Rows from before the listener first joined realtime are not
+reported: a machine that was off was never sent them.
 
 Bluetooth needs the lock's key: `~/.config/switchbot/lock-key.json` on each machine, written once by
 `door/fetch-lock-key.py`, which asks for the SwitchBot account password in a Terminal (the open-API

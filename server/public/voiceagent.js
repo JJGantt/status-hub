@@ -10,6 +10,7 @@ import { esc, md, localNowNaive, liveStream, KIOSK, holdReload, threadScroll, re
 import { placeAt, checkOrder } from './threadorder.js';
 import { rememberSpoken } from './speakback.js';
 import { voiceSendMs } from './voicesend.js';
+import { heardPop } from './heardpop.js';
 
 // How long a FINISHED row — the reply, or an error — holds on the kiosk's activity bar before it hides.
 // There the running states (Listening / Thinking / each tool call) are sticky and ignore this entirely;
@@ -60,25 +61,20 @@ const threadSubs = [];
 function boot() {
   watchMic();                      // the microphone opens only while something is recording
   const activity = activityBar();
-  // Heard-you pop. The UI plays it ITSELF the instant the words land on screen — synced to the paint.
-  // ONLY WHILE THE PAGE IS ON SCREEN. A media element takes a non-mixing playback session, so a pop
-  // from a page running behind another app pauses that app's video — and the iOS app keeps this page
-  // running for minutes after it leaves the screen, while every command from any device (the watch, a
-  // false wake on a video's own speech) arrives here as `working`. WebKit still reports the page
-  // `visible` while the app is backgrounded, so the app's own word (`__appActive`, StatusHubApp.swift)
-  // decides there. In the app each pop is kept in client_log (`pop`, with `played`), so a reported
-  // pause can be checked against it.
+  // Heard-you pop (heardpop.js has the rules). The UI plays it ITSELF the instant the words land on screen,
+  // synced to the paint. WebKit still reports the page `visible` while the iOS app is backgrounded, so the
+  // app's own word (`__appActive`, StatusHubApp.swift) decides there. In the app each pop is kept in
+  // client_log (`pop`, with `played`), so a reported pause can be checked against it.
   const popSound = new Audio('/pop.m4a');
   popSound.preload = 'auto';
   const inApp = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.alarmAudio);
-  // Held, too, while the app records (`window.__nativeRec`): the element would interrupt the recording.
-  const playPop = () => {
-    const shown = document.visibilityState === 'visible' && window.__appActive !== false;
-    const held = !!window.__nativeRec;
-    if (inApp) clientLog({ src: 'phone', ev: 'pop', played: shown && !held, ...(held ? { held: 'recording' } : {}) });
-    if (!shown || held) return;
-    try { popSound.currentTime = 0; popSound.play().catch(() => {}); } catch (_) {}
-  };
+  const pop = heardPop(popSound, {
+    shown: () => document.visibilityState === 'visible' && window.__appActive !== false,
+    recording: () => !!window.__nativeRec,
+    log: inApp ? (f) => clientLog({ src: 'phone', ev: 'pop', ...f }) : null,
+  });
+  const playPop = () => { pop.play(); };
+  document.addEventListener('hub:nativeactive', (e) => { if (e.detail && e.detail.on) pop.stop(); });
   _card = initCard();                // null if the conversation card isn't on this page
 
   // Durable outboxes (photos, and every voice clip): resume any interrupted send now, and again whenever

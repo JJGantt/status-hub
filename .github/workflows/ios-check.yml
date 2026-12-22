@@ -40,7 +40,9 @@ defaults:
 
 jobs:
   check:
-    runs-on: macos-latest
+    # GitHub ships Xcode 27 only on this image; `macos-latest` stays on Xcode 26, whose builds App Store
+    # Connect refuses from April 2027 (ITMS-90725).
+    runs-on: xcode-27
     timeout-minutes: 30       # a hung xcodebuild must not quietly drain the allowance
 
     steps:

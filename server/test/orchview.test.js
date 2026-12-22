@@ -61,10 +61,16 @@ before(async () => {
     role: i % 2 ? 'user' : 'assistant', text: (i % 2 ? 'question ' : 'answer ') + (i >> 1), created_at: at(i + 1) }));
   hub = await h.startHub(supa);
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orchview-'));
-  chrome = spawn(CHROME, ['--headless', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${dir}`, 'about:blank'], { stdio: 'ignore' });
+  chrome = spawn(CHROME, ['--headless', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--remote-debugging-port=0',
+    `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Chrome's own output, to say why when it never comes up (a CI runner's first start can be slow, or it can exit).
+  let said = '', exited = null;
+  chrome.stderr.on('data', (d) => { said = (said + d).slice(-4000); });
+  chrome.once('exit', (code, sig) => { exited = sig || code; });
   const portFile = path.join(dir, 'DevToolsActivePort');
-  for (let i = 0; i < 200 && !fs.existsSync(portFile); i++) await sleep(50);
+  for (let i = 0; i < 600 && exited === null && !fs.existsSync(portFile); i++) await sleep(50);
   await sleep(100);
+  if (!fs.existsSync(portFile)) throw new Error(`Chrome did not start (${exited === null ? 'no port after 30 s' : 'exited ' + exited}): ${said}`);
   const port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
   const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
   ws = new WebSocket(page.webSocketDebuggerUrl);

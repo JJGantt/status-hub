@@ -11,6 +11,7 @@ const { localDate, etNowString } = require('../lib/dates');
 const ops = require('../lib/report');
 const { clientFailure, SOURCES: CLIENT_FAIL_SOURCES } = require('../lib/clientfail');
 const { createFloodGuard } = require('../lib/clientflood');
+const { keepRow } = require('../lib/clientkeep');
 const { createResendGuard } = require('../lib/clientresend');
 const { vanishedRecordings, RECORD_EVENTS } = require('../lib/outcomes');
 const { FrameReader, endOf, adtsSeconds, PauseClock, BrokenStreams, endedBy, RECOVER_GRACE_MS } = require('../lib/livestream');
@@ -786,12 +787,7 @@ module.exports = function (ctx) {
   // Client error sink: the phone POSTs a failed quick-photo's real reason here (step, file type/size,
   // server error) so a failure that's otherwise invisible in the phone's console lands in the app log.
 
-  // THE WATCH'S AND THE PHONE'S LINES ARE KEPT (client_log, 14 days). The console alone holds about an
-  // hour, which is not long enough to trace a command lost on the wrist once the user mentions it. The TV's
-  // alarm heartbeats and the watch's per-frame lines stay console-only: they are once a minute, or once
-  // per tool call, and say nothing a step of a command does not.
-  const CLIENT_LOG_SOURCES = new Set(['watch', 'phone', 'tv']);
-  const CLIENT_LOG_SKIP = new Set(['frame', 'geo', 'alarmclock', 'tvring']);
+  // Which lines are KEPT in client_log for 14 days, and as what row, is lib/clientkeep.js.
   // A client may send one line, or a batch as `{ lines: [...] }`: the watch keeps its lines until they
   // are acknowledged and sends what piled up while it was offline all at once. A kept batch is answered
   // only once it is stored, so a failed write leaves the lines on the watch to be sent again.
@@ -863,13 +859,8 @@ module.exports = function (ctx) {
             { machine: 'client', service: 'phone', context: { recorded: l.recorded, dur: l.dur, session: l.session,
               look: "client_log where ev='voice-dictation-stranded' has the whole transcript" } });
         }
-        if (CLIENT_LOG_SOURCES.has(l.src) && l.ev && !CLIENT_LOG_SKIP.has(l.ev)) {
-          const { src, ev, t, ...data } = l;
-          const at = Date.parse(t);
-          // Every row names its time (a batch insert needs the same keys in every row): the device's own
-          // clock when it sent one, which is when it happened rather than when it got here.
-          keep.push({ src, ev: String(ev).slice(0, 40), data, at: new Date(Number.isFinite(at) ? at : Date.now()).toISOString() });
-        }
+        const row = keepRow(l);
+        if (row) keep.push(row);
       }
       // The watch's own stamps for a command (it has the id, the answer arrived, the answer is on screen)
       // go onto that request's timing, next to the hub's and the worker's.

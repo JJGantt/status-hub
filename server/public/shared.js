@@ -18,7 +18,8 @@ export function reportPageError(message, stack, page = location.pathname) {
 }
 // A failure the page handles by itself, or one a frozen page causes: counted by the responder, raised only
 // when its watch rate is crossed (routes/voice.js `/api/clientlog`, `ev: 'occurrence'`).
-// `detail` rides along for the hub log and stays out of the fingerprint, which is the message alone.
+// `detail` is kept with the line in client_log (lib/clientkeep.js) and stays out of the fingerprint, which is the
+// message alone.
 export function reportPageOccurrence(message, detail) {
   try {
     const body = JSON.stringify({ src: 'web', ev: 'occurrence', page: location.pathname, msg: String(message).slice(0, 500),

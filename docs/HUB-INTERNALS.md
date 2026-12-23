@@ -1852,7 +1852,10 @@ find what is spending the CPU, or move the VM to performance-1x in `server/fly.t
 
 **Every client failure reaches it by default, through `/api/clientlog`.** A page's uncaught errors, its
 `console.error`, and every same-origin `fetch` that fails or answers 4xx (`public/shared.js`; not while the
-page is hidden, when iOS kills its requests) are `ev: 'error'` lines. The iPhone app's native failures go
+page is hidden, when iOS kills its requests) are `ev: 'error'` lines. A failure the page expects to outlast
+(`reportPageOccurrence`, such as a request cut by the app going to the background) is `ev: 'occurrence'`:
+counted by the responder, which stores the message alone, and kept 14 days in `client_log` (`src = 'web'`)
+with which request it was in `data->>'detail'` (`lib/clientkeep.js`). The iPhone app's native failures go
 through `ClientLog.fail` (`apps/Shared/ClientLog.swift`, app and widgets, held in an outbox until the hub
 has them), and the app's own crashes, hangs and CPU or disk kills, which iOS hands to MetricKit on the next
 launch, as `app-crash` / `app-hang` / `app-cpu-exception` / `app-disk-exception` (`apps/Sources/Diagnostics.swift`;

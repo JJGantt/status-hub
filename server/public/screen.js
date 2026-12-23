@@ -8,6 +8,7 @@
 // spreading. The text box sends each character as it is typed.
 
 import { noteWake, reportPageOccurrence } from './shared.js';
+import { pasteText } from './paste.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -285,7 +286,12 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); key('enter'); } });
   const dragBtn = btn('Drag', () => { dragMode = !dragMode; dragBtn.classList.toggle('on', dragMode); });
-  row1.append(input, dragBtn);
+  const pasteBtn = btn('Paste', () => pasteText({
+    read: () => navigator.clipboard.readText(), send,
+    busy: (on) => pasteBtn.classList.toggle('on', on),
+    occurrence: reportPageOccurrence, error: (m) => console.error(m),
+  }));
+  row1.append(input, pasteBtn, dragBtn);
   row2.append(btn('Fit', fit), btn('Close', () => { close(); if (onEnd) onEnd(); }));
 
   // ---- the connection ----------------------------------------------------------------------------

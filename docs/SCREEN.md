@@ -83,6 +83,7 @@ it goes through the relay. Listens on UDP and TCP 3478 and TCP 443; relay ports 
 | two fingers spreading | zooms the picture |
 | two fingers moving together | scrolls whatever is under them |
 | typing in the box | each character as typed; the phone's delete key and ⏎ as keys. The box is reset to one invisible character, never to empty, because iOS sends nothing for delete in an empty box |
+| **Paste** | the phone's clipboard, typed into whatever has focus on the Mac, without a trailing line break; iOS shows its own Paste bubble first (`public/paste.js`) |
 | ⌘ then a key or letter | that shortcut |
 
 A drag that starts on the picture never swipes back out of the session: the session view's swipe-back

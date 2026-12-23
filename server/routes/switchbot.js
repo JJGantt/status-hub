@@ -8,7 +8,7 @@ const ops = require('../lib/report');
 const { stateOf, leftAndCameBack, backstopMayRecord } = require('../lib/door');
 const { createSwitchBot } = require('../lib/switchbot');
 const OPS_URL = (process.env.OPS_URLS || 'https://ops-responder.fly.dev').split(',')[0].trim();
-const { createDoorCommands } = require('../lib/doorcmd');
+const { createDoorCommands, listenerReady } = require('../lib/doorcmd');
 
 // A backstop behind the event sources, in minutes: a change none of them recorded is written as a
 // 'backstop' row and reported, because it means every event path missed it.
@@ -105,14 +105,13 @@ module.exports = function (ctx) {
   const cmds = createDoorCommands({
     // The one readiness signal: the ops responder's GET /live, fed by each home machine's 5 s beat and each
     // service's own heartbeat. A listener can take a command when its machine is live and its
-    // door-listener beat is within its interval. Unreachable responder: assume up, and the claim wait
+    // door-listener beat is within its interval and near the lock (listenerReady). Unreachable responder: assume up, and the claim wait
     // decides.
     listenersUp: async () => {
       const r = await fetch(`${OPS_URL}/live`, { headers: { Authorization: `Bearer ${process.env.OPS_TOKEN || ''}` }, signal: AbortSignal.timeout(1500) });
       if (!r.ok) throw new Error(`responder /live ${r.status}`);
       const { machines } = await r.json();
-      return Object.values(machines || {}).some((m) => m.live && m.services && m.services['door-listener']
-        && m.services['door-listener'].ago_s <= m.services['door-listener'].every_s);
+      return listenerReady(machines);
     },
     insert: async (want, reason) => {
       const r = await rest('door_commands', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ want, reason, token: ctx.rowSigner.token('door_commands', [want]) }) });

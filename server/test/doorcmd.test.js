@@ -3,7 +3,7 @@
 // way the Bluetooth path can fail ends in the cloud, reported.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createDoorCommands } = require('../lib/doorcmd');
+const { createDoorCommands, listenerReady } = require('../lib/doorcmd');
 
 function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = true, deaf = false, together = false, up = true } = {}) {
   const rows = new Map();
@@ -98,4 +98,16 @@ test('with no listener ready the command goes straight to the cloud, with no wai
   assert.ok(Date.now() - t0 < 40, 'did not wait for a claim');
   assert.equal(h.cloud(), 1);
   assert.deepEqual(h.reports, []);
+});
+
+test('a listener is ready only while its machine is live, its beat is fresh and it is near the lock', () => {
+  const m = (live, ago_s, info) => ({ live, services: { 'door-listener': { every_s: 120, ago_s, info } } });
+  assert.equal(listenerReady({ mac: m(true, 30, null) }), true);
+  assert.equal(listenerReady({ mac: m(true, 30) }), true, 'a responder that sends no info');
+  assert.equal(listenerReady({ mac: m(true, 30, { out_of_range: true }) }), false, 'the Mac is away from home');
+  assert.equal(listenerReady({ mac: m(true, 30, { out_of_range: true }), pi: m(true, 30, null) }), true, 'the Pi is at the door');
+  assert.equal(listenerReady({ mac: m(true, 500, null) }), false);
+  assert.equal(listenerReady({ mac: m(false, 30, null) }), false);
+  assert.equal(listenerReady({ mac: { live: true, services: {} } }), false);
+  assert.equal(listenerReady(undefined), false);
 });

@@ -15,6 +15,16 @@
 const CLAIM_MS = 1500;
 const DONE_MS = 15e3;
 
+// Whether any door listener can take a command, from the responder's /live `machines`: its machine is up,
+// its own beat is within its interval, and it is not away from the lock (`out_of_range`: the Mac taken out
+// of the house beats, because it works, but hears no lock).
+function listenerReady(machines) {
+  return Object.values(machines || {}).some((m) => {
+    const s = m.live && m.services && m.services['door-listener'];
+    return !!s && s.ago_s <= s.every_s && !(s.info && s.info.out_of_range);
+  });
+}
+
 function createDoorCommands({ insert, claimAsCloud, read, cloud, finish, report, listenersUp = async () => true, claimMs = CLAIM_MS, doneMs = DONE_MS }) {
   const waiting = new Map();   // id -> { onClaim, onDone }
 
@@ -76,4 +86,4 @@ function createDoorCommands({ insert, claimAsCloud, read, cloud, finish, report,
   return { run, changed };
 }
 
-module.exports = { createDoorCommands, CLAIM_MS, DONE_MS };
+module.exports = { createDoorCommands, listenerReady, CLAIM_MS, DONE_MS };

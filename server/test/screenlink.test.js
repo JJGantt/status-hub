@@ -92,3 +92,22 @@ test('a connection that stays down is replaced by a new share, even when the fir
   await key();
   assert.equal(await keys(2), 1);
 });
+
+test('closing the view keeps the connection until the Mac has heard the bye, or 2 s', opts, async () => {
+  const shut = async () => {
+    const i = await js('window.__pcs.length - 1');
+    await js(`[...document.querySelectorAll('.scr button')].find((b)=>b.textContent==='Close').click()`);
+    assert.equal(await js(`window.__pcs[${i}].sent.at(-1).t`), 'bye');
+    await sleep(300);
+    assert.equal(!!(await js(`window.__pcs[${i}].closed`)), false);
+    return i;
+  };
+  let i = await shut();
+  await js(`window.__pcs[${i}].dc.onclose()`);
+  await until(`window.__pcs[${i}].closed === true`, 'the connection closing once the Mac ended it');
+  await js(`document.querySelector('.sv-screen').click()`);
+  await until(LIVE, 'the picture showing again');
+  i = await shut();
+  await sleep(2200);
+  assert.equal(await js(`window.__pcs[${i}].closed`), true);
+});

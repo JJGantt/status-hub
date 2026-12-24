@@ -8,7 +8,7 @@
 // spreading. The text box sends each character as it is typed.
 
 import { noteWake, reportPageOccurrence } from './shared.js';
-import { pasteText } from './paste.js';
+import { pasteText, readClipboard } from './paste.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -18,6 +18,8 @@ const CONNECT_MS = 25_000;
  *  inside this; the phone moving to another network does not, since the new network has no path in the old
  *  share's offer. */
 const LINK_DOWN_MS = 2500;
+/** The longest a closed view keeps its connection for its `bye` to arrive. */
+const BYE_MS = 2000;
 
 // `mount`: the pane to draw into. `onEnd`: called once he closes it. Returns `close`.
 export function openScreen({ mount, session = null, onEnd = null }) {
@@ -295,7 +297,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); key('enter'); } });
   const dragBtn = btn('Drag', () => { dragMode = !dragMode; dragBtn.classList.toggle('on', dragMode); });
   const pasteBtn = btn('Paste', () => pasteText({
-    read: () => navigator.clipboard.readText(), send,
+    read: () => readClipboard(window), send,
     busy: (on) => pasteBtn.classList.toggle('on', on),
     occurrence: reportPageOccurrence, error: (m) => console.error(m),
   }));
@@ -493,15 +495,22 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     fetch(`/api/screen/${id}/stats`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) }).catch(() => {});
   }
 
+  // A `bye` lost on the way is sent again only while the connection is open, so it stays open until the Mac
+  // has ended its side, or BYE_MS where that never shows.
+  const byeHeard = (ch) => new Promise((ok) => { ch.onclose = ok; setTimeout(ok, BYE_MS); });
+
   let gone = '';   // why the last connection was torn down, for a share whose start was still in flight
   function teardown(why, froze) {
     gone = why;
     clearTimeout(timer); clearTimeout(linkTimer);
     const id = shareId; shareId = null;
     if (pc) {
-      if (dc && dc.readyState === 'open') { try { dc.send(JSON.stringify({ t: 'bye' })); } catch (_) {} }
-      const p = pc;
-      report(id, why, froze).finally(() => { try { p.close(); } catch (_) {} });
+      const p = pc, ch = dc;
+      let told = Promise.resolve();
+      if (ch && ch.readyState === 'open') {
+        try { ch.send(JSON.stringify({ t: 'bye' })); if (why !== 'recording') told = byeHeard(ch); } catch (_) {}
+      }
+      report(id, why, froze).finally(() => told).finally(() => { try { p.close(); } catch (_) {} });
     }
     pc = null; dc = null; path = ''; linkDown = 0;
   }

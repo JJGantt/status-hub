@@ -83,7 +83,7 @@ it goes through the relay. Listens on UDP and TCP 3478 and TCP 443; relay ports 
 | two fingers spreading | zooms the picture |
 | two fingers moving together | scrolls whatever is under them |
 | typing in the box | each character as typed; the phone's delete key and ⏎ as keys. The box is reset to one invisible character, never to empty, because iOS sends nothing for delete in an empty box |
-| **Paste** | the phone's clipboard, typed into whatever has focus on the Mac, without a trailing line break; iOS shows its own Paste bubble first (`public/paste.js`) |
+| **Paste** | the phone's clipboard, typed into whatever has focus on the Mac, without a trailing line break; the app reads it (`apps/Sources/ClipboardRead.swift`, message `clipboard`; `public/paste.js`) and iOS asks to allow the paste. The page's own `navigator.clipboard.readText()` was refused on all three tries logged from his iPhone, so it is used only in a browser or an app build without the handler |
 | ⌘ then a key or letter | that shortcut |
 
 A drag that starts on the picture never swipes back out of the session: the session view's swipe-back
@@ -108,6 +108,8 @@ A page torn down without Close (a deploy's reload, the app closing) sends `bye` 
 helper ends the share as `bye` rather than waiting ten seconds on a dead connection and reporting it failed.
 The app going to the background ends the share the same way, on `visibilitychange` to hidden, because
 iOS freezes the page without firing `pagehide`; coming back opens a new share.
+A `bye` lost on the way is resent only while the connection is open, so a closed view keeps its connection
+until the Mac ends its side, at most 2 s (`BYE_MS` in `screen.js`).
 A device that opens a new share (its page reloaded) has its earlier one ended by the screen agent as `stopped`,
 matched by the request's user agent, so two shares of one device never overlap. A capture macOS stops on its own ("Stream was stopped by the system", which one share's helper tearing
 down its capture can cause in another's) is started again; three stops within a minute end the share.

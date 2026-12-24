@@ -37,3 +37,18 @@ test('an empty clipboard, a dismissed bubble and a failure send nothing and each
   assert.equal(broke.errors.length, 1);
   assert.deepEqual(broke.busy, [true, false]);
 });
+
+test('in the app the app reads the clipboard, in a browser the page does', async () => {
+  const { readClipboard } = await load();
+  const navigator = { clipboard: { readText: async () => 'page' } };
+  assert.equal(await readClipboard({ navigator }), 'page');
+  assert.equal(await readClipboard({ navigator, webkit: { messageHandlers: {} } }), 'page');
+  assert.equal(await readClipboard({ navigator, webkit: { messageHandlers: { clipboard: { postMessage: async () => 'app' } } } }), 'app');
+});
+
+test("the app's refusal is counted, and any other failure of its read is an error", async () => {
+  const no = await run(async () => { throw new Error('clipboard not allowed'); });
+  assert.deepEqual([no.said.length, no.errors.length, no.sent.length], [1, 0, 0]);
+  const other = await run(async () => { throw new Error('clipboard asked for by another page'); });
+  assert.deepEqual([other.said.length, other.errors.length, other.sent.length], [0, 1, 0]);
+});

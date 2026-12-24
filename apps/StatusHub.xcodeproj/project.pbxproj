@@ -66,6 +66,7 @@
 		6A70F2AD168EE3EAEF10A245 /* LocationTrail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45C78D4725DD9720852DFFD9 /* LocationTrail.swift */; };
 		6E741EA6022469DE675FB215 /* SleepSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8500D56F95DF5A6D21132960 /* SleepSync.swift */; };
 		6F48E2C9C6071F502AB252A0 /* ReposView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1D1C7A5D148A4366347C65 /* ReposView.swift */; };
+		6F4E852068F1E71807DC5B47 /* ClipboardRead.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A5E75672DF95B85FB5AE1A7 /* ClipboardRead.swift */; };
 		6FE7499AA416AAC697E41564 /* DoorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57FE80CD7772EFB084E2F0BE /* DoorView.swift */; };
 		70AEAF3F633ACDFC32C23FF6 /* LiveMic.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC9DA7D425E32C05CDE6A7EA /* LiveMic.swift */; };
 		734F54125D4F0BC0B31B51EF /* VolumeKnob.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E94C4C0D42288352ED7299B /* VolumeKnob.swift */; };
@@ -74,6 +75,7 @@
 		751D569CB797DF41F82F80DB /* ReposWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61B4D21322132BFB2C145C0C /* ReposWidget.swift */; };
 		77A3FC66BCC0B5FAA82C04C6 /* StatusHubWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C00E5B1C61B9780EE2BE1945 /* StatusHubWatchApp.swift */; };
 		7876C764C368F15A396CAEDC /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D699B5FDC0F7476374CF07 /* Auth.swift */; };
+		7E0CD803E00F758A4B563812 /* ClipboardRead.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A5E75672DF95B85FB5AE1A7 /* ClipboardRead.swift */; };
 		80C001EA5124225A4538240B /* StatusHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBE4FD566029B00F912457DA /* StatusHubApp.swift */; };
 		84576EE6AA3704FFBF9AEB5E /* WatchLinkWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2178880DDA457F94DF263D1B /* WatchLinkWatch.swift */; };
 		86F3FAF2206C002FF5A79054 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65394C860C697D281720B76A /* Chat.swift */; };
@@ -247,6 +249,7 @@
 		8500D56F95DF5A6D21132960 /* SleepSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepSync.swift; sourceTree = "<group>"; };
 		873557B07E80836244D009CE /* HubImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubImage.swift; sourceTree = "<group>"; };
 		88D699B5FDC0F7476374CF07 /* Auth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Auth.swift; sourceTree = "<group>"; };
+		8A5E75672DF95B85FB5AE1A7 /* ClipboardRead.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardRead.swift; sourceTree = "<group>"; };
 		8A6CF06569ADA26F12549120 /* RecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordView.swift; sourceTree = "<group>"; };
 		8CA83F39B78BED158714499A /* Remote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Remote.swift; sourceTree = "<group>"; };
 		9419549DA51FE94B7B444F29 /* AwaitRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwaitRule.swift; sourceTree = "<group>"; };
@@ -343,6 +346,7 @@
 		4F3C15E0045F52C4F298B679 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				8A5E75672DF95B85FB5AE1A7 /* ClipboardRead.swift */,
 				3A637F9A514F97A82C92CF99 /* Diagnostics.swift */,
 				3251682C199FAA956E5C87A4 /* ElevatorDetector.swift */,
 				AFEE3FF677694CD6E81410DE /* ElevatorUnlock.swift */,
@@ -770,6 +774,7 @@
 			files = (
 				D8B3EEDED01AB105C95F173D /* Auth.swift in Sources */,
 				D3ECE2A6D86575CE3CCD341A /* ClientLog.swift in Sources */,
+				6F4E852068F1E71807DC5B47 /* ClipboardRead.swift in Sources */,
 				3503CEA08F42A3E3B1E5F151 /* Diagnostics.swift in Sources */,
 				5C4FDFB95CAA6A48D814F684 /* ElevatorDetector.swift in Sources */,
 				569570CC6401CDD2E901C2A0 /* ElevatorUnlock.swift in Sources */,
@@ -799,6 +804,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2AE6971801629766230C380C /* Auth.swift in Sources */,
+				7E0CD803E00F758A4B563812 /* ClipboardRead.swift in Sources */,
 				41FC44213E7CD0C3FA3C12C6 /* Diagnostics.swift in Sources */,
 				E7F73336CAD33F9713A3C981 /* ElevatorDetector.swift in Sources */,
 				9E515CC9B4B7DE81D5FDE1E4 /* ElevatorUnlock.swift in Sources */,

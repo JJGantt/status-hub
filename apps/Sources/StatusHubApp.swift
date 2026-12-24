@@ -598,6 +598,7 @@ struct HubWebView {
         cfg.userContentController.add(coordinator, name: "openURL")        // page -> open a reply's link in Safari
         cfg.userContentController.add(coordinator, name: "workoutSet")     // page -> a set landed; start the watch's workout
         cfg.userContentController.add(coordinator, name: "elevator")       // page -> send the elevator pane its state now
+        cfg.userContentController.addScriptMessageHandler(ClipboardRead(), contentWorld: .page, name: ClipboardRead.name)   // page -> read the clipboard for Paste
         #endif
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.websiteDataStore = .default()          // persistent cookies → stays signed in across launches

@@ -55,6 +55,10 @@ it (`failover.test.js`, the rules; `desk-routes.test.js`, the routes against a f
 Fly `/wake`). `.github/workflows/server-test.yml` runs them on every push to main
 that touches `server/`.
 
+A test of a `public/` ES module reads the file and imports it as a `data:text/javascript` URL
+(`handofflink.test.js`). `import('../public/x.js')` passes on the Mac's Node 22 and fails in CI, whose
+Node 20 (the hub's version) reads the file as CommonJS.
+
 ## Apps (`apps/`)
 
 ```sh

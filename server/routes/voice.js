@@ -31,7 +31,7 @@ const BOOT_MS = Date.now();
 module.exports = function (ctx) {
   const {
     CLIENT_NOW_RE, GROQ_API_KEY, SUPABASE_KEY, SUPABASE_URL, VOICE_RESET_SENTINEL,
-    dirtySettings, gated, noteRinger, pushVoice, putSetting, rowSigner, sb, sbWrite, settingsAll, watchBattery,
+    deliverDictation, dirtySettings, gated, noteRinger, pushVoice, putSetting, rowSigner, sb, sbWrite, settingsAll, watchBattery,
   } = ctx;
   // Every voice_requests row the hub writes carries its token (lib/rowsign.js): the worker acts on no other.
   const enqueue = (row) => sbWrite('voice_requests', 'POST', signVoiceRequest(rowSigner, row));
@@ -605,7 +605,11 @@ module.exports = function (ctx) {
       // minute of audio, lib/latency.js hubStage).
       if (dry) latency.sample(...hubStage(timing.audio_via, since(t0), dur, source));
       if (dry) {
-        res.json({ transcript, enqueued: false, ...(damaged ? { capture: 'damaged', ...damaged } : {}) });
+        // `session`: a follow-up for that session, which the hub hands over itself (routes/sessions.js
+        // deliverDictation). `delivering` tells the watch so; its own post with this id joins the delivery.
+        const session = msgId ? String(req.query.session || '').slice(0, 64) : '';
+        if (session) deliverDictation(session, { text: transcript.trim(), msgId, spoken: String(req.query.speak || '') === '1' });
+        res.json({ transcript, enqueued: false, ...(session ? { delivering: true } : {}), ...(damaged ? { capture: 'damaged', ...damaged } : {}) });
         await keepDictation(id, { source, msgId, transcript, file: tmp, ct, size, dur });   // before the finally deletes the temp file
         return;
       }

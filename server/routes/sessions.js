@@ -496,6 +496,38 @@ module.exports = function (ctx) {
     return reply(409, { error: `${why}, and the session could not be moved (${m.why})`, saved });
   }
 
+  // One message id is one delivery, however many requests carry it: a second one while the first is still
+  // being handed over (the watch's own post behind the hub's `deliverDictation`) waits for that outcome, and
+  // one after it gets the command already written. A delivery that failed is forgotten, so a retry sends again.
+  const delivering = new Map();   // message id -> the followUpSession in flight
+  async function deliverOnce(row, opts) {
+    // Only "thank you" asks the session for nothing, and from a microphone it is Whisper hearing
+    // silence (lib/transcribe.js). Never typed into a session.
+    if (!(opts.attachments || []).length && NOTHING_SAID.test(opts.text)) return { status: 200, body: { ignored: true } };
+    const { msgId } = opts;
+    if (!msgId) return followUpSession(row, opts);
+    if (delivering.has(msgId)) return delivering.get(msgId);
+    const seenKey = 'followup:' + msgId;
+    if (seenMsgIds.has(seenKey)) return { status: 200, body: { id: seenMsgIds.get(seenKey), duplicate: true } };
+    const p = followUpSession(row, { ...opts, seenKey })
+      .then((r) => { if (r.status !== 200) seenMsgIds.delete(seenKey); return r; })
+      .finally(() => delivering.delete(msgId));
+    delivering.set(msgId, p);
+    return p;
+  }
+
+  // A follow-up spoken into the watch, delivered by the hub as soon as it is transcribed (routes/voice.js,
+  // `?dry=1&session=`): the watch loses its network the moment the wrist drops, so words that needed a
+  // second request from it could stay on the watch.
+  async function deliverDictation(id, opts) {
+    try {
+      const [row] = await sb(`desk_sessions?id=eq.${encodeURIComponent(id)}&select=*`);
+      if (!row) throw new Error('no such session');
+      const r = await deliverOnce(row, opts);
+      if (r.status !== 200) throw new Error(r.body.error);
+    } catch (e) { console.error(`[sessions] a follow-up spoken to ${id} (msg ${opts.msgId}) was not delivered: ${e.message || e}`); }
+  }
+
   /**
    * Resume a parked session, or end one, on the machine that owns it (data-layer sessionCommand). A
    * machine that is down cannot be told: an end closes the row here (parked when it has a transcript, so it
@@ -638,17 +670,12 @@ module.exports = function (ctx) {
         const attachments = (Array.isArray((req.body || {}).attachments) ? (req.body || {}).attachments : [])
           .map(String).filter((n) => /^[\w.-]+$/.test(n)).slice(0, 8);
         if (!text && !attachments.length) return res.status(400).json({ error: 'text or attachments required' });
-        // Only "thank you" asks the session for nothing, and from a microphone it is Whisper hearing
-        // silence (lib/transcribe.js). Never typed into a session.
-        if (!attachments.length && NOTHING_SAID.test(text)) return res.json({ ignored: true });
         const msgId = String((req.body || {}).client_msg_id || '').slice(0, 64);
-        const seenKey = msgId ? 'followup:' + msgId : '';
-        if (seenKey && seenMsgIds.has(seenKey)) return res.json({ id: seenMsgIds.get(seenKey), duplicate: true });
         const v = (req.body || {}).via || {};
         const via = {};
         for (const k of ['how', 'device', 'stream']) if (typeof v[k] === 'string' && v[k]) via[k] = v[k].slice(0, 64);
-        const r = await followUpSession(rowsFull[0], { text, attachments, spoken: (req.body || {}).spoken === true, msgId, seenKey,
-                                                      via: Object.keys(via).length ? via : null });
+        const r = await deliverOnce(rowsFull[0], { text, attachments, spoken: (req.body || {}).spoken === true, msgId,
+                                                  via: Object.keys(via).length ? via : null });
         return res.status(r.status).json(r.body);
       }
 
@@ -721,5 +748,5 @@ module.exports = function (ctx) {
     } catch (e) { fail(res, e); }
   });
 
-  return { MACHINE_NAME, deadLetter, desk, followUpSession, machineAwake, openSession, orchMessage, pushSessions, sessionVerb, transferSession };
+  return { MACHINE_NAME, deadLetter, deliverDictation, desk, followUpSession, machineAwake, openSession, orchMessage, pushSessions, sessionVerb, transferSession };
 };

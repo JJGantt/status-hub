@@ -168,6 +168,8 @@ require('./routes/healthdata')({ SUPABASE_KEY, SUPABASE_URL, gated, sbWrite });
 const { cleanSaid, markSeen, seenMsgIds, settleReply } = require('./routes/voice')({
   CLIENT_NOW_RE, GROQ_API_KEY, SUPABASE_KEY, SUPABASE_URL, VOICE_RESET_SENTINEL,
   dirtySettings, gated, noteRinger, pushVoice, putSetting, rowSigner, sb, sbWrite, settingsAll, watchBattery,
+  // Called while a request is handled, by which time routes/sessions below exists.
+  deliverDictation: (id, opts) => deliverDictation(id, opts),
 });
 
 const { overdueCount, pushAll } = require('./routes/notify')({
@@ -187,7 +189,7 @@ const { itemTitle } = require('./routes/lists')({
 
 const { TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, tvInserted } = require('./routes/tv')({ PING, gated, putSetting, sb, sbUpsert, sbWrite, sessionClients });
 
-const { MACHINE_NAME, deadLetter, desk, followUpSession, machineAwake, openSession, orchMessage, pushSessions, sessionVerb, transferSession } = require('./routes/sessions')({
+const { MACHINE_NAME, deadLetter, deliverDictation, desk, followUpSession, machineAwake, openSession, orchMessage, pushSessions, sessionVerb, transferSession } = require('./routes/sessions')({
   rowSigner, DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, cleanSaid, convOfRow, ensureLog, gated, liveLine,
   markSeen, numbered, putSetting, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll,
   // Read on every build of the payload, by which time `prompts` below exists.

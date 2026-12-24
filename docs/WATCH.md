@@ -450,6 +450,16 @@ connection are transcribed together — and the short one wins a race to the hub
 the hand-over before it (`Sessions.delivery`) before posting its words. One that fails holds every later
 one (logged `followup-held`), and the retry resends them all in order.
 
+**The hub delivers a follow-up itself, as soon as it is transcribed.** watchOS takes the network away the
+moment the wrist drops, so words that needed a second request from the watch would stay on it behind a
+Retry. The upload names the session (`/api/voice-command?dry=1&session=<id>`), the hub hands the words over
+(`deliverDictation`, routes/sessions.js) and answers `delivering: true`; the watch's own
+`/api/sessions/followup` with the same id joins that delivery instead of typing them again (`deliverOnce`).
+When that request dies with the app out of front, the send counts as made (`followup-by-hub`): a delivery
+that fails is reported by the hub, and one that never shows in the list is `await-dropped`. The session is
+named only when nothing said earlier is still on its way from the watch, since only the watch can order those.
+A send marked failed is cleared, Retry and all, when its words turn up in the list (`settleOutgoing`).
+
 **The edge sweeps until every follow-up sent from here is answered**: `awaiting` holds their message
 ids, and the wait ends when a reply lands AFTER every one of them has been read — a prompt event
 carrying that id, `seen`, with a seq below the reply's (`settle`). A reply to an earlier command, or
@@ -493,8 +503,8 @@ more than 10s after it is reported as `sessions-frame-late` (a frame that will n
 sit on top, marked Queued and not openable, since nothing is running yet.
 
 A tap or double tap records a follow-up: the hub transcribes it without enqueueing anything
-(`/api/voice-command?dry=1`), and `POST /api/sessions/followup` types the words in, or resumes a
-parked session with them (`HUB-INTERNALS.md` §6b). **A follow-up is always locked**: red edge, no silence ends it, and the
+(`/api/voice-command?dry=1&session=`) and types the words in, or resumes a
+parked session with them, which `POST /api/sessions/followup` then confirms (`HUB-INTERNALS.md` §6b). **A follow-up is always locked**: red edge, no silence ends it, and the
 next press sends it (`Capture.Flow.locked`, from `Sessions.startRecording`). A session gets talked to
 in long, paused thoughts, and a pause there must not send half of one.
 

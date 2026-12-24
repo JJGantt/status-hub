@@ -43,7 +43,7 @@ still dispatch to it and report back.
 
 | Piece | Where | Does |
 |---|---|---|
-| `orchestrator/src/commands.js` | Mac (launchd) | drains `desk_commands`, launches a background session headless in tmux (`tmux -L desk`) and a shown one straight in a Terminal window, no tmux |
+| `orchestrator/src/commands.js` | Mac (launchd) | drains `desk_commands`, launches a background session headless in tmux (`tmux -S ~/.local/state/voice-orchestrator/desk.sock`) and a shown one straight in a Terminal window, no tmux |
 | `orchestrator/src/deskSessions.js` | Mac, every 30s | adopts, reports liveness, mirrors, starts watchers |
 | `orchestrator/src/sessionWatch.js` | both, on file events | watches live transcripts: pushes tool calls + finished turns |
 | `orchestrator/src/discover.js` | both | which conversation each `claude` process is in, from Claude Code's own record |

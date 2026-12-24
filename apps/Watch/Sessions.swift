@@ -443,8 +443,11 @@ final class Sessions: ObservableObject {
         // for them never arrived by either rule: the doubled prompt on screen. Reported once, as an error, so
         // the responder hears of it rather than the user. The wait lets the event for words typed just as the
         // previous turn ended arrive behind that turn's reply.
+        // Words not sent yet are not that (`AwaitRule.stuck`); `drop` looks again once they are.
+        let replies = events.compactMap { $0.kind == "reply" ? $0.seq : nil }
+        let unsent = Set((outgoing[key] ?? []).map(\.msgId))
         for p in left where !stuckChecked.contains(p.msgId)
-            && events.contains(where: { $0.kind == "reply" && $0.seq > p.after }) {
+            && AwaitRule.stuck(p.msgId, after: p.after, replies: replies, unsent: unsent) {
             stuckChecked.insert(p.msgId)
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(10))
@@ -610,6 +613,7 @@ final class Sessions: ObservableObject {
 
     private func drop(_ key: String, _ msgId: String) {
         outgoing[key]?.removeAll { $0.msgId == msgId }
+        settlePlaceholders(key)
     }
 
     /// One `ev` frame: an event of some conversation, with its seq. **The whole rule**: the next seq is

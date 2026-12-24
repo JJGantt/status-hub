@@ -412,7 +412,9 @@ good. And a prompt that comes back with no `cmd` after the placeholder was drawn
 last seq then) takes down the oldest placeholder, so a path that loses the id cannot leave one up
 either. Neither rule compares text. A placeholder still up ten seconds after a reply that came after it is reported as an
 error (`ev: error` on the client log, so the ops responder opens an incident): the doubled prompt is a
-failure the device notices, not one the user has to.
+failure the device notices, not one the user has to. Words still in `outgoing` (on their way, or behind
+Retry) are not judged: no event can come for them yet, and a send that failed is already reported as
+`send-failed` (`AwaitRule.stuck`, cases in `apps/tests/run-await-rule.sh`).
 
 **It lands on the newest words sent**: a placeholder if any, else the last prompt since the last reply,
 with what the session does about them underneath; with none, the last event — the reply when it lands

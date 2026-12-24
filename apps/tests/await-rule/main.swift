@@ -19,5 +19,12 @@ check(gone(Array(100...107) + [129], [], [:]).isEmpty, "not even for one with no
 check(gone([], [], old) == ["m"], "an empty list has no gap")
 check(gone([42], [], old) == ["m"], "one event has no gap")
 
+// A placeholder reported as stuck: its words went in, a reply came after, and no event carried them.
+check(AwaitRule.stuck("m", after: 13, replies: [13, 17], unsent: []), "sent words still up after a later reply are stuck")
+check(!AwaitRule.stuck("m", after: 13, replies: [13], unsent: []), "a reply from before they were spoken says nothing")
+check(!AwaitRule.stuck("m", after: 13, replies: [], unsent: []), "no reply yet is not stuck")
+check(!AwaitRule.stuck("m", after: 13, replies: [13, 17], unsent: ["m"]), "words still waiting to be sent are not stuck")
+check(AwaitRule.stuck("m", after: 13, replies: [17], unsent: ["other"]), "another send waiting does not hide a stuck one")
+
 if failures > 0 { print("\(failures) failed"); exit(1) }
 print("all passed")

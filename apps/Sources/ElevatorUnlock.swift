@@ -227,13 +227,18 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         event("stopped watching", [:])
     }
 
-    /// Re-reads the unlock modes. A failed read keeps the last value and is reported.
+    private var modesRead: Task<Void, Never>?
+    private var approachRead: Task<Void, Never>?
+
+    /// Re-reads the unlock modes, replacing a read still under way. A failed read keeps the last value and
+    /// is reported (`read`).
     private func refreshModes() {
-        Task {
+        modesRead?.cancel()
+        modesRead = Task {
             guard let req = Self.request("/api/door/modes", "GET", nil) else { return }
+            guard let (data, code) = await Self.read(req, "elevator unlock: reading the unlock modes",
+                                                     needed: { self.started != nil }) else { return }
             do {
-                let (data, resp) = try await URLSession.shared.data(for: req)
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200, let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let on = j["elevator"] as? Bool else {
                     Self.error("elevator unlock: GET /api/door/modes answered \(code)"); return
@@ -265,11 +270,12 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
     private static let walkingWithin: TimeInterval = 20
 
     private func loadApproach() {
-        Task {
+        approachRead?.cancel()
+        approachRead = Task {
             guard let req = Self.request("/api/lobby/approach", "GET", nil) else { return }
+            guard let (data, code) = await Self.read(req, "lobby approach: reading the setup",
+                                                     needed: { self.started != nil }) else { return }
             do {
-                let (data, resp) = try await URLSession.shared.data(for: req)
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200, let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let lead = j["lead_s"] as? Double else {
                     Self.error("lobby approach: GET /api/lobby/approach answered \(code)"); return
@@ -445,11 +451,25 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         return r
     }
 
+    /// A GET, tried again while no answer comes back and `needed` still holds (`RetriedRead`): his phone's
+    /// connection drops as he moves. Nil when there was no answer.
+    private static func read(_ req: URLRequest, _ what: String, needed: () -> Bool) async -> (Data, Int)? {
+        await RetriedRead.run(needed: needed, report: {
+            switch $0 {
+            case let .missed(why): ClientLog.warn("elevator-unlock-failed", ["error": "\(what) failed: \(why)"])
+            case let .gaveUp(n, why): error("\(what) failed on all \(n) tries: \(why)")
+            }
+        }) {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+    }
+
     nonisolated private static func home() async -> (lat: Double, lon: Double, radius: Double)? {
         guard let req = request("/api/door/home", "GET", nil) else { error("elevator unlock: no hub token"); return nil }
+        // Always needed: without it the geofence is not armed until the next launch.
+        guard let (data, code) = await read(req, "elevator unlock: reading home", needed: { true }) else { return nil }
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200, let j = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let lat = j["lat"] as? Double, let lon = j["lon"] as? Double else {
                 error("elevator unlock: GET /api/door/home answered \(code)"); return nil

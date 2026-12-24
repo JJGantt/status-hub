@@ -57,6 +57,10 @@ Riding the elevator up to the apartment and walking out of it unlocks the door.
   `server/routes/elevator.js`) the Wi-Fi joins (`/api/presence/joins`) and `presence_devices`. In a browser it has no live
   state. The app reads the modes when watching starts and as each ride begins; with `elevator` off a
   ride is still detected and stored, as `disabled`, and nothing is unlocked.
+- **A hub read that gets no answer** (home, the modes, the lobby setup; `RetriedRead.swift`) is counted
+  (`elevator-unlock-failed`, `level: warn`) and tried again after 30, 60 and 120 s (home always, the others while he is in the
+  home area); no answer on any try is an error. The pane's own read, made away from home, is tried once: the
+  next focus reads again. Tests: `apps/tests/run-retried-read.sh`.
 - Tests: `apps/tests/run-elevator-detector.sh` compiles the detector with its cases and runs them.
 
     select at, outcome, rise_m, ride_s, steps_in_ride, steps_after, unlock_ms from elevator_rides order by at desc;

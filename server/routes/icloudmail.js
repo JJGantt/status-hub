@@ -16,6 +16,13 @@ const { fromEmail } = require('../lib/doorpin');
 const MAILBOXES = ['INBOX', 'Junk'];
 const CURSOR = 'hub_icloud_uid';
 
+// A refused password stays refused until a new one is set (which restarts the hub), and Apple can lock an
+// account over repeated bad sign-ins, so after three tries it is tried hourly rather than every 5 minutes.
+const REFUSED = 'Apple refused the app-specific password';
+/** Why a connection failed: imapflow's own message for any refused command is only "Command failed". */
+const failure = (e) => (e && e.authenticationFailed ? REFUSED : [e && e.message, e && e.responseText].filter(Boolean).join(': ') || String(e));
+const retryWait = (failures, why) => (why === REFUSED && failures >= 3 ? 3600e3 : Math.min(300e3, 2e3 * 2 ** Math.min(failures, 8)));
+
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL, handlePin, sb } = ctx;
   const USER = process.env.ICLOUD_EMAIL || '';
@@ -86,7 +93,7 @@ module.exports = function (ctx) {
       } catch (e) {
         client.removeAllListeners('close');
         client.close();
-        reconnect(e.message || String(e));
+        reconnect(failure(e));
       }
     }
     function onReadError(e) {
@@ -99,11 +106,12 @@ module.exports = function (ctx) {
       failures += 1;
       // Three in a row is a watch that is not coming back by itself.
       if (failures === 3) { console.error(`[icloudmail] ${box}: ${failures} connection failures in a row (${why})`); }
-      const wait = Math.min(300e3, 2e3 * 2 ** Math.min(failures, 8));
-      pending = setTimeout(() => { pending = null; connect(); }, wait);
+      pending = setTimeout(() => { pending = null; connect(); }, retryWait(failures, why));
     }
     connect();
   }
 
   setTimeout(() => MAILBOXES.forEach(watch), 15e3);
 };
+module.exports.failure = failure;
+module.exports.retryWait = retryWait;

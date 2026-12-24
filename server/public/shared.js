@@ -2,6 +2,7 @@
 // Imports only leaf modules (handoff.js) so it fully initializes before any card module evaluates (avoids the
 // circular-import temporal-dead-zone that bites a shared `const` imported from core.js).
 import { openHandoff } from './handoff.js';
+import { handoffLink } from './handofflink.js';
 import { openImage } from './imgview.js';
 import { requestFailureVerdict } from './reqfail.js';
 import { watchMoment, describeMoment } from './errmoment.js';
@@ -513,6 +514,15 @@ document.addEventListener('click', (e) => {
 // it opens the handoff's session on its handoff tab (`__openHandoffTab`, cards/repos.js); anywhere else
 // it is drawn over everything.
 window.__openHandoff = (id) => (window.__openHandoffTab ? window.__openHandoffTab(id) : openHandoff(id));
+// A link to one in a reply does the same. In the capture phase, before the handler above sends it to Safari.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a[href]');
+  const id = a && handoffLink(a.href, location.origin);
+  if (!id) return;
+  e.preventDefault();
+  e.stopPropagation();
+  window.__openHandoff(id);
+}, true);
 
 // A tap on an inline image opens it in the full-screen viewer (imgview.js). Caught in the capture phase
 // so the card the reply sits in never also takes the tap as its own.

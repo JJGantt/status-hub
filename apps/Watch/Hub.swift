@@ -313,6 +313,8 @@ enum Hub {
     struct Heard: Decodable {
         let transcript: String?
         let id: String?
+        /// The hub is putting these words into the session itself (`sendAudio`'s `session`).
+        var delivering: Bool? = nil
     }
 
     /// Uploads a recorded clip, transcribed with the same Groq Whisper as the phone's microphone. The
@@ -322,13 +324,18 @@ enum Hub {
     /// `listener` is set for an utterance the always-on listener cut: it goes up as the listener `watch`
     /// with the utterance's own window, which is what lets the worker collapse it against the Mac or the
     /// ESP hearing the same sentence (docs/LISTENERS.md).
+    ///
+    /// `session`, with `dry`: the hub also hands the words to that session as soon as it has them, so a
+    /// wrist lowered before `followUp` goes out cannot strand them here. `spoken` as in `followUp`.
     static func sendAudio(_ clip: Recorder.Clip, msgId: String, dry: Bool = false,
+                          session target: String? = nil, spoken: Bool = false,
                           listener: (start: Date, end: Date)? = nil, rewind: String? = nil,
                           timeout: TimeInterval = 60) async throws -> Heard {
         try blockInSimulator("voice-command")
         var query = commandQuery(clip, msgId: msgId, dry: dry, listener: listener)
         // Instructions for a rewind grab: the hub sends the grab's words along with them (docs/REWIND.md).
         if let rewind { query += "&rewind=\(rewind)" }
+        if let target { query += "&session=\(pathComponent(target))" + (spoken && !clip.speak ? "&speak=1" : "") }
         // **A recording that was streamed is not uploaded again.** The hub already holds its audio from
         // `/api/voice-live`, so the command goes up as just its details and the hub transcribes what it
         // has. It answers 409 when the stream did not arrive whole, and only then does the clip go up.

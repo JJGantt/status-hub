@@ -183,7 +183,7 @@ final class Sessions: ObservableObject {
     /// **Commands can overlap, and still arrive in the order they were spoken.** Each recording is its
     /// own `Outgoing`, uploaded and transcribed on its own, so one still transcribing blocks no new
     /// recording. Kept until its words are in the session, which is what a retry resends.
-    private struct Outgoing { let msgId: String; var clip: Recorder.Clip?; var words: String? }
+    private struct Outgoing { let msgId: String; var clip: Recorder.Clip?; var words: String?; var delivering = false }
     private var outgoing: [String: [Outgoing]] = [:]
     /// The last hand-over per conversation, true once its words are in (or there were none to send). Each
     /// send waits on the one before it before handing its words to the hub, because transcriptions finish
@@ -403,11 +403,23 @@ final class Sessions: ObservableObject {
         logs[key] = log
         if let last = log.events.last { latest[key] = last }
         settlePlaceholders(key)
+        settleOutgoing(key, log.events)
         // Before `settle`, which lets go of the wait that makes this a reply worth speaking.
         if let held, let reply = log.events.last(where: { $0.kind == "reply" }), reply.seq > held {
             speakIfNew(key, reply)
         }
         settle(key)
+    }
+
+    /// A failed send whose words are in the list after all (the hub delivered them and its answer was lost
+    /// on the way here) is not failed: nothing is left to retry.
+    private func settleOutgoing(_ key: String, _ events: [SessionEvent]) {
+        guard failures[key] != nil, let mine = outgoing[key], !mine.isEmpty else { return }
+        let cmds = Set(events.compactMap { $0.kind == "prompt" ? $0.cmd : nil })
+        let left = mine.filter { !cmds.contains($0.msgId) }
+        guard left.count < mine.count else { return }
+        outgoing[key] = left
+        if left.isEmpty { failures[key] = nil; delivery[key] = nil }
     }
 
     /// A placeholder ends when the list holds its words, judged against EVERYTHING held, never only the
@@ -523,13 +535,18 @@ final class Sessions: ObservableObject {
         guard var item = outgoing[key]?.first(where: { $0.msgId == msgId }) else { return }
         inFlight[key, default: 0] += 1
         let before = delivery[key]
+        // The hub hands the words over itself, unless earlier ones are still on their way from here: those
+        // go in first, which only this side can order.
+        let alone = outgoing[key]?.first?.msgId == msgId
         delivery[key] = Task { @MainActor in
             defer { inFlight[key, default: 1] -= 1 }
+            var trips = Hub.requestMark()
             do {
                 if item.words == nil {
                     guard let clip = item.clip else { return true }
                     Hub.log("upload", ["view": "session", "seconds": clip.duration])
-                    let heard = try await Hub.sendAudio(clip, msgId: msgId, dry: true)
+                    let heard = try await Hub.sendAudio(clip, msgId: msgId, dry: true,
+                                                        session: alone ? row(for: key)?.id ?? key : nil, spoken: speakMode)
                     try? FileManager.default.removeItem(at: clip.url)
                     guard let text = heard.transcript, !text.isEmpty else {
                         Hub.log("heard-nothing", ["view": "session"])
@@ -539,6 +556,7 @@ final class Sessions: ObservableObject {
                     }
                     item.words = text
                     item.clip = nil
+                    item.delivering = heard.delivering == true
                     update(key, item)
                     Hub.log("heard", ["view": "session", "words": text.count])
                     // The user's words on screen the instant they are transcribed, before the hub has them.
@@ -552,6 +570,7 @@ final class Sessions: ObservableObject {
                 }
                 let words = item.words ?? ""
                 let rowId = row(for: key)?.id ?? key
+                trips = Hub.requestMark()
                 let ignored = try await Hub.followUp(rowId, text: words, msgId: msgId, spoken: speakMode)
                 Hub.log("followup-sent", ["row": rowId, "words": item.words?.count ?? 0, "ignored": ignored])
                 drop(key, msgId)
@@ -565,6 +584,17 @@ final class Sessions: ObservableObject {
                 sentAt[msgId] = Date()
                 return true
             } catch {
+                // The hub already has these words and is delivering them; this request only waited to hear
+                // so, and the wrist dropped under it. A delivery that fails is the hub's to report, and one
+                // that never shows in the session is `await-dropped`.
+                if item.delivering, Hub.backgrounded(error, since: trips) {
+                    Hub.log("followup-by-hub", ["row": row(for: key)?.id ?? key, "msg": msgId])
+                    drop(key, msgId)
+                    awaiting[key, default: []].insert(msgId)
+                    sentAt[msgId] = Date()
+                    settle(key)
+                    return true
+                }
                 Hub.log("send-failed", ["view": "session", "error": String(describing: error).prefix(120).description])
                 failures[key] = .message(error.localizedDescription)
                 WKInterfaceDevice.current().play(.failure)

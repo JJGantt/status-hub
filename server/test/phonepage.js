@@ -65,7 +65,11 @@ async function open(hub, inject) {
 async function close() {
   if (ws) ws.close();
   if (chrome) { const gone = new Promise((r) => chrome.once('exit', r)); chrome.kill('SIGKILL'); await gone; }
-  if (dir) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  // Chrome's helper processes outlive it for a moment and can still be writing in the profile.
+  for (let i = 0; dir; i++) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); return; }
+    catch (e) { if (i >= 50) throw e; await sleep(100); }
+  }
 }
 
 module.exports = { CHROME, opts, sleep, cdp, js, until, touch, middle, tap, open, close };

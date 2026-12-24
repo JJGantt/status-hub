@@ -14,6 +14,10 @@ const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) 
 
 /** How long to wait for the picture before offering Retry. */
 const CONNECT_MS = 25_000;
+/** How long a share that was showing may stay disconnected before a new one is opened. A blip mends itself
+ *  inside this; the phone moving to another network does not, since the new network has no path in the old
+ *  share's offer. */
+const LINK_DOWN_MS = 2500;
 
 // `mount`: the pane to draw into. `onEnd`: called once he closes it. Returns `close`.
 export function openScreen({ mount, session = null, onEnd = null }) {
@@ -44,6 +48,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
 
   let inputsSent = 0, inputsDropped = 0;
   let alive = true, pc = null, dc = null, shareId = null, askedAt = 0, firstAt = 0, timer = null, ended = false, frozen = 0, replaced = false;
+  let linkDown = 0, linkTimer = null, linkDrops = 0;   // since when the connection has been down, and how often it went
   let disp = { w: 0, h: 0 };          // the Mac display in points, from the helper
   let cmd = false, dragMode = false;
 
@@ -150,7 +155,10 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   // His input goes only over the data channel. One that cannot be sent is reported once per connection
   // and counted, and both counts go in the end report, which the Mac compares with what it received
   // (data-layer screenAgent.ts inputsLost): a tap that shows its mark and goes nowhere is otherwise silent.
+  // While the connection is down the channel still reads `open` and would queue his taps, to land late and
+  // blind if it came back, so none is sent: the veil over the picture shows it is not live.
   const send = (m) => {
+    if (linkDown) { inputsDropped++; return; }
     if (dc && dc.readyState === 'open') { dc.send(JSON.stringify(m)); inputsSent++; return; }
     if (inputsDropped++ === 0) console.error(`[screen] his ${m.t} was not sent: the input channel is ${dc ? dc.readyState : 'missing'}`);
   };
@@ -316,9 +324,9 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     teardown('reconnect');
     waiting(true);
     setState('');
-    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0; inputsSent = 0; inputsDropped = 0;
+    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0; inputsSent = 0; inputsDropped = 0; linkDrops = 0;
     try {
-      const ice = await (await fetch('/api/screen/ice')).json();
+      const ice = await (await fetch('/api/screen/ice', { signal: AbortSignal.timeout(8000) })).json();
       pc = new RTCPeerConnection({ iceServers: ice.iceServers || [] });
       const tr = pc.addTransceiver('video', { direction: 'recvonly' });
       // H.264 first: the phone decodes it in hardware, and the Mac encodes it in hardware.
@@ -342,9 +350,15 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       pc.ontrack = (e) => { video.srcObject = new MediaStream([e.track]); play('track'); };
       pc.onconnectionstatechange = () => {
         if (!pc) return;
+        if (mine !== pc) return;
         const st = pc.connectionState;
         if (st === 'failed') checkReplaced('failed');
-        else if (st === 'connected') describe();
+        else if (st === 'connected') { linkUp(); describe(); }
+        else if (st === 'disconnected' && firstAt && !linkDown) {
+          linkDown = Date.now(); linkDrops++;
+          waiting(true);
+          linkTimer = setTimeout(() => { if (mine === pc && linkDown) checkReplaced('disconnected'); }, LINK_DOWN_MS);
+        }
       };
       const mine = pc;
       await pc.setLocalDescription(await pc.createOffer());
@@ -390,9 +404,17 @@ export function openScreen({ mount, session = null, onEnd = null }) {
         if (Date.now() - askedAt > CONNECT_MS) return;
       }
     } catch (e) {
-      console.error(`[screen] could not connect: ${e.message || e}`);
+      if (shown && drops < 3) reportPageOccurrence(`[screen] could not reconnect: ${e.message || e}`);
+      else console.error(`[screen] could not connect: ${e.message || e}`);
       lost(String(e.message || e));
     }
+  }
+
+  function linkUp() {
+    clearTimeout(linkTimer); linkTimer = null;
+    if (!linkDown) return;
+    linkDown = 0;
+    if (firstAt) waiting(false);
   }
 
   // A connection that fails, before its first picture or after, may be one the screen agent ended on
@@ -401,10 +423,13 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     const id = shareId;
     if (id) {
       try {
-        const v = await (await fetch(`/api/screen/${id}`)).json();
+        // Bounded: on a network that has just gone, a request can hang far longer than he should wait.
+        const v = await (await fetch(`/api/screen/${id}`, { signal: AbortSignal.timeout(2000) })).json();
         if (id !== shareId) return;
         if (v.status === 'ended' && v.ended_reason === 'stopped') { frozen = 0; replaced = true; lost('replaced'); return; }
       } catch (_) {}
+      if (id !== shareId) return;
+      if (why === 'disconnected' && !linkDown) return;   // it came back while the row was read
     }
     lost(why);
   }
@@ -416,14 +441,14 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     const now = performance.now();
     if (!firstAt) {
       firstAt = Date.now(); clearTimeout(timer); waiting(false);
-      fpsAt = now; drops = 0;
+      fpsAt = now; drops = 0; shown = true;
     }
     fpsN++;
     if (now - fpsAt >= 1000) { setState(`${path}${path ? ' · ' : ''}${Math.round(fpsN * 1000 / (now - fpsAt))} fps`); fpsN = 0; fpsAt = now; }
     video.requestVideoFrameCallback(onFrame);
   };
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onFrame);
-  else video.addEventListener('playing', () => { if (!firstAt) { firstAt = Date.now(); clearTimeout(timer); waiting(false); } });
+  else video.addEventListener('playing', () => { if (!firstAt) { firstAt = Date.now(); clearTimeout(timer); waiting(false); drops = 0; shown = true; } });
 
   async function describe() {
     try {
@@ -445,7 +470,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     if (!conn || !id) return;
     const from = Math.max(askedAt, shownAt || 0);
     const out = { why, first_picture_ms: firstAt ? Math.max(0, firstAt - from) : null, unshown_ms: shownAt > askedAt ? shownAt - askedAt : (shownAt ? 0 : null), secs: Math.round((Date.now() - askedAt) / 1000),
-      frozen_ms: froze > 0 ? froze : null, inputs_sent: inputsSent, inputs_dropped: inputsDropped, input_channel: dc ? dc.readyState : null };
+      frozen_ms: froze > 0 ? froze : null, inputs_sent: inputsSent, inputs_dropped: inputsDropped, link_drops: linkDrops, link_down_ms: linkDown ? Date.now() - linkDown : null, input_channel: dc ? dc.readyState : null };
     try {
       const st = await conn.getStats();
       st.forEach((x) => {
@@ -471,31 +496,33 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   let gone = '';   // why the last connection was torn down, for a share whose start was still in flight
   function teardown(why, froze) {
     gone = why;
-    clearTimeout(timer);
+    clearTimeout(timer); clearTimeout(linkTimer);
     const id = shareId; shareId = null;
     if (pc) {
       if (dc && dc.readyState === 'open') { try { dc.send(JSON.stringify({ t: 'bye' })); } catch (_) {} }
       const p = pc;
       report(id, why, froze).finally(() => { try { p.close(); } catch (_) {} });
     }
-    pc = null; dc = null; path = '';
+    pc = null; dc = null; path = ''; linkDown = 0;
   }
 
   function lost(why) {
     if (!alive || ended) return;
     ended = true;
+    const again = shown && drops < 3 && !replaced;
     if (!firstAt && replaced) reportPageOccurrence('[screen] no picture from the Mac: replaced by a newer share from this device');
     else if (replaced) reportPageOccurrence('[screen] a live share was replaced by a newer share from this device');
     else if (!firstAt && frozen) reportPageOccurrence(`[screen] no picture from the Mac: the page was frozen ${Math.round(frozen / 1000)}s`);
+    else if (!firstAt && again) reportPageOccurrence(`[screen] reconnecting got no picture, trying again: ${why}`);
     else if (!firstAt) console.error(`[screen] no picture from the Mac: ${why}`);
-    const froze = frozen, wasReplaced = replaced;
+    const froze = frozen;
     frozen = 0; replaced = false;
     teardown(why, froze);
     // A share that was showing and dropped (the Mac's agent restarted, the network blinked) comes back by
     // itself: a few attempts a few seconds apart, and only then the Retry button. One replaced by a newer
     // share from this device is not asked again: two viewers on one phone would otherwise take the share
     // from each other every few seconds, each dropping the taps sent to it in between.
-    if (firstAt && drops < 3 && !wasReplaced) {
+    if (again) {
       drops++;
       setState(why);
       waiting(true);
@@ -505,8 +532,8 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     veil.classList.add('on'); retry.hidden = false;
     setState(why);
   }
-  let drops = 0;
-  retry.onclick = () => connect();
+  let drops = 0, shown = false;   // reconnects since the last picture; whether this view ever had one
+  retry.onclick = () => { shown = false; connect(); };
 
   // Into the background: iOS freezes the page without a pagehide, so the Mac would see a dead peer and end
   // the share `failed`. The share is ended with `bye` here instead. Back from the background: a connection

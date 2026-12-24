@@ -128,7 +128,8 @@ since its viewer was cut off.
   cannot send `bye` (the data channel is not open yet), so that also ends `failed`; stats with `why`
   `closed`, `hidden` or `recording` (dropped because the app began recording, which a connecting share
   would interrupt) make it the occurrence `… share ended: failed: the phone left before it connected
-  (<why>)`. A viewer torn down while its start request is still in flight reports that share once the
+  (<why>)`. Stats with a `first_picture_ms` did connect, so `closed` there is the error: the link died and
+  the phone did not see it. A viewer torn down while its start request is still in flight reports that share once the
   id comes back. No stats by then, or stats with any other `why` and no freeze, and it is the error.
 - The phone reports a share that never showed a picture (`console.error`, reported through
   `/api/clientlog`). When its 25 s timer fires more than 2 s late, iOS froze the page while it stayed
@@ -153,8 +154,16 @@ since its viewer was cut off.
   ends, `why` `replaced` when the agent stopped it for a newer share from the same device, so the phone
   drops a dead share at once instead of showing its last picture until the connection times out (about
   15 s), during which every tap goes nowhere.
-- **A share that was showing and drops** (the Mac's agent restarted, the network blinked) reconnects by
-  itself, up to three times a few seconds apart, before the Retry button appears. One that was
+- **A connection that goes down is covered at once.** On the connection's `disconnected` the picture gets the
+  spinner and no tap is sent (the channel still reads `open`, and would deliver them late if it came back). A
+  blip mends on the same share. Still down after 2.5 s, usually the phone moving to another network, which
+  the old share has no path to, it is given up as `why` `disconnected` and a new share is opened. The Mac then
+  counts the old share's end, and any taps sent in the seconds before the drop showed, as occurrences
+  (`… the connection dropped and the phone reconnected`). `phone_stats.link_drops` is how often the
+  connection went down.
+- **A share that was showing and drops** (the Mac's agent restarted, the network changed) reconnects by
+  itself, up to three times a few seconds apart, before the Retry button appears; a try that gets no picture
+  is an occurrence, the last one an error. One that was
   **replaced** by a newer share from the same device does not: it shows Retry. Two viewers on one phone
   that both reconnected took the share from each other every 18 s or so, each losing the taps sent to it
   in between.

@@ -1,10 +1,11 @@
 'use strict';
 
+const express = require('express');
 const { PAGE_CSP, PAGE_SANDBOX, REPORT_CSS, pageDoc } = require('../lib/untrusted');
 const { fail } = require('../lib/httpfail');
 
 module.exports = function (ctx) {
-  const { gated, sb } = ctx;
+  const { gated, sb, sbUpsert } = ctx;
 
   // ---- reports: a dispatched session's HTML write-up of finished work -------------------------
   //
@@ -47,7 +48,7 @@ module.exports = function (ctx) {
   gated.get('/report/:id', async (req, res) => {
     const r = await readReport(req, res);
     if (!r) return;
-    const id = encodeURIComponent(r.id);
+    const id = encodeURIComponent(r.id).replace(/'/g, '%27');   // it goes inside a quoted script string below
     res.setHeader('Cache-Control', 'no-cache');
     res.type('html').send(`<!doctype html><html><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -58,7 +59,30 @@ iframe{display:block;border:0;width:100%;height:100%}</style></head><body>
 <script>(function(){var f=document.querySelector('iframe');addEventListener('message',function(e){var d=e.data;
 if(e.source!==f.contentWindow||!d||d.hubPageError!==1)return;try{navigator.sendBeacon('/api/clientlog',new Blob([JSON.stringify({src:'web',ev:'error',
 page:'/report/${id}',msg:'page script: '+String(d.msg||'error').slice(0,480),stack:String(d.stack||'').slice(0,2000),t:new Date().toISOString()})],{type:'application/json'}))}catch(_){}});})();</script>
+<script type=module>import{isMarkMessage,reportMarks}from'/reportmarks.js';
+var f=document.querySelector('iframe'),on=reportMarks(f,decodeURIComponent('${id}'),{failed:function(e){navigator.sendBeacon('/api/clientlog',new Blob([JSON.stringify({src:'web',ev:'error',
+page:'/report/${id}',msg:'report marks: '+e.message,t:new Date().toISOString()})],{type:'application/json'}))}});
+addEventListener('message',function(e){if(e.source===f.contentWindow&&isMarkMessage(e.data))on(e.data)});on({hubMarksGet:1});</script>
 </body></html>`);
+  });
+
+  // Marks on a page (public/reportmarks.js): the hub page framing the report reads and saves them, by key.
+  gated.get('/api/report/:id/marks', async (req, res) => {
+    try {
+      const rows = await sb(`report_marks?report_id=eq.${encodeURIComponent(req.params.id)}&select=key,value&limit=1000`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ marks: Object.fromEntries((rows || []).map((r) => [r.key, r.value])) });
+    } catch (e) { fail(res, e, 502, { error: 'could not read marks' }); }
+  });
+  gated.post('/api/report/:id/marks', express.json({ limit: '16kb' }), async (req, res) => {
+    const { key, value } = req.body || {};
+    if (typeof key !== 'string' || !key || key.length > 100 || typeof value !== 'string' || value.length > 2000) {
+      return res.status(400).json({ error: 'key (1-100) and value (at most 2000) must be strings' });
+    }
+    try {
+      await sbUpsert('report_marks', 'report_id,key', { report_id: req.params.id, key, value, at: new Date().toISOString() });
+      res.json({ ok: true });
+    } catch (e) { fail(res, e, 502, { error: 'could not save mark' }); }
   });
 
   // The index as JSON, for the walls' reports pane (cards/reports.js). `html` is deliberately not selected: a list of a

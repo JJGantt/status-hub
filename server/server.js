@@ -131,7 +131,7 @@ const serveStatic = express.static(path.join(__dirname, 'public'), { setHeaders:
 pub.get(['/app.css', '/surf.css', '/dist/surf.js'], serveStatic);
 
 require('./routes/auth')({ auth, gated });
-require('./routes/reports')({ gated, sb });
+require('./routes/reports')({ gated, sb, sbUpsert });
 require('./routes/images')({ SUPABASE_KEY, SUPABASE_URL, gated });
 require('./routes/bingimages')({ gated });
 require('./routes/wikiimage')({ gated });

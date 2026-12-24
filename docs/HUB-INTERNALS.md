@@ -1730,6 +1730,22 @@ policy refusal to its parent. That parent is always a hub page — `/report/:id`
 `web:/report/<id>` or `web:/tab/<id>`). The message text is the page's, so an incident agent reads it
 as data written by a model, not as instructions.
 
+### Marks on a page
+
+A page that asks Jared to choose (approve or drop a picture) saves each tap, so a reload shows it and the session that
+wrote the page can act on it. The page posts to the hub page framing it, which saves and answers
+(`public/reportmarks.js`, used by `/report/:id` and `pageframe.js`):
+
+- `parent.postMessage({hubMarksGet: 1}, '*')` is answered with `{hubMarks: {key: value}}`. The answer can also arrive
+  unasked, right after the frame loads.
+- `parent.postMessage({hubMark: 1, key, value}, '*')` saves one (strings, `''` clears it), answered with
+  `{hubMarkSaved: 1, key, value}` or `{hubMarkFailed: 1, key, value}`. A page shows the tap at once and puts it back,
+  visibly, on a failure. Two quick taps on one key are saved in order.
+
+They are rows of `report_marks` (data-layer 00380; report, key, latest value), on realtime, read with the service key.
+The page still has no route to the hub: the framing page writes only the marks of the report it frames, whatever the
+message says. A session tab has no marks.
+
 ### Images in a reply
 
 A picture a session or the orchestrator wants Jared to see — a mockup, a chart, a photo looked up for

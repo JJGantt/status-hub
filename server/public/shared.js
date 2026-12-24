@@ -4,15 +4,16 @@
 import { openHandoff } from './handoff.js';
 import { openImage } from './imgview.js';
 import { requestFailureVerdict } from './reqfail.js';
+import { watchMoment, describeMoment } from './errmoment.js';
 
 // Every page's uncaught error reaches the hub as a client-log line with `ev: 'error'`, and the hub hands
 // it to the ops responder (health/responder). Here, in the first module every page evaluates, so it is
 // listening before anything else can throw; a beacon, so a page on its way out still gets it sent.
 // `page` names a different page when the error is a framed one's (public/pageframe.js).
-export function reportPageError(message, stack, page = location.pathname) {
+export function reportPageError(message, stack, page = location.pathname, detail = '') {
   try {
     const body = JSON.stringify({ src: 'web', ev: 'error', page, msg: String(message).slice(0, 500),
-      stack: String(stack || '').slice(0, 2000), t: new Date().toISOString() });
+      stack: String(stack || '').slice(0, 2000), ...(detail ? { detail } : {}), t: new Date().toISOString() });
     navigator.sendBeacon('/api/clientlog', new Blob([body], { type: 'application/json' }));
   } catch (_) { /* nothing left to report it with */ }
 }
@@ -33,7 +34,10 @@ export function reportPageOccurrence(message, detail) {
 // late marks the wake here, and request failures within three seconds of it are counted, not raised.
 let wokeAt = 0, frozeFor = 0;
 export function noteWake(frozenMs) { wokeAt = Date.now(); frozeFor = frozenMs; }
-addEventListener('error', (e) => reportPageError(e.message || 'error', e.error && e.error.stack));
+watchMoment();
+// An error with no error object (a masked "Script error.") carries what the page was doing instead.
+addEventListener('error', (e) => reportPageError(e.message || 'error', e.error && e.error.stack, location.pathname,
+  e.error ? '' : describeMoment()));
 addEventListener('unhandledrejection', (e) => reportPageError((e.reason && e.reason.message) || String(e.reason), e.reason && e.reason.stack));
 
 // A caught failure is reported too: `console.error` is how every module here says one, so it reaches

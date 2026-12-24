@@ -823,7 +823,8 @@ module.exports = function (ctx) {
         // reported as that client's, not the hub's. The watch's, the phone's and the TV's are decided by lib/clientfail.js.
         if (l.ev === 'error' && !CLIENT_FAIL_SOURCES.has(l.src)) {
           ops.report(String(l.msg || 'client error'), { machine: 'client', service: `${l.src || 'unknown'}${l.page ? `:${l.page}` : ''}`,
-            stack: l.stack ? String(l.stack) : undefined, context: { ua: req.headers['user-agent'] } });
+            stack: l.stack ? String(l.stack) : undefined,
+            context: { ua: req.headers['user-agent'], ...(l.detail ? { doing: String(l.detail).slice(0, 400) } : {}) } });
         }
         // A page's counted failure (public/shared.js reportPageOccurrence): kept and counted, raised only past its watch.
         if (l.ev === 'occurrence' && l.src === 'web') {

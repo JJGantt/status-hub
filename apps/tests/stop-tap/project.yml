@@ -1,0 +1,11 @@
+name: UI
+options: {bundleIdPrefix: com.jg.tmp}
+targets:
+  T:
+    type: bundle.ui-testing
+    platform: watchOS
+    deploymentTarget: "11.0"
+    sources: [StopTap.swift]
+    settings: {GENERATE_INFOPLIST_FILE: YES, CODE_SIGN_IDENTITY: "-"}
+schemes:
+  T: {build: {targets: {T: [test]}}, test: {targets: [T]}}

@@ -1180,9 +1180,14 @@ rendered buffer and how many have played, and resumes from the first unplayed on
 notifications and whenever the app comes to the front and finds the player silent (`checkOnWake`).
 
 **While a reply is spoken, the next press only stops it** (`CommandBorder.press`): a double tap, or a tap
-anywhere on the screen (the top half included, which otherwise does nothing). The press after that
-records as usual.
+anywhere on home or in a session (the top half included, which otherwise does nothing). The press after
+that records as usual.
 
+**Every page has a stop button, home and the sessions list included** (`StopPlayback`, over the whole page row): a disc in the bottom
+right corner, there only while the watch plays something, a reply or the live mic, so stopping never means
+going back to the session that is speaking. It also drops the Hub Speak replies queued behind the one
+playing (`SpokenCommands.dropQueued`); they stay in the thread. An open session and the live mic page keep
+their own stop instead (`StopRule`, cases in `apps/tests/run-stop-rule.sh`; `run-stop-tap.sh` taps it in the simulator).
 
 **Treating the reply as long-form audio does not keep it running.** `.playback` with
 `routeSharingPolicy: .longFormAudio` and a Now Playing entry is the documented way an audio app plays
@@ -1427,6 +1432,7 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
 | `phase` | the app becoming active, inactive or background: wrist up and down. `veiled` is whether the black launch veil was up at the change |
 | `veil-stuck` | the veil was still up 400ms after the app became active and the deadline lifted it (The launcher section) |
 | `speak-pause`, `speak-unpause` | the pause glyph holding a reply, and carrying it on |
+| `stop-playback` | the stop button over the pages was pressed: whether a reply (`speaking`) or the live mic (`live`) was playing |
 | `session-shown` | what the session page actually has on screen and why it was logged (see The sessions page) |
 | `stream-open`, `stream-end`, `stream-error` | the event streams |
 | `resend` | a call's connection dropped mid-flight and it was sent again |
@@ -1445,6 +1451,7 @@ device builds:
 - `-threaddemo` gives home a made-up thread and then walks one command through it as the hub delivers a
   real one (the words pending, tool calls, the reply loaded, the pending words dropped), so each landing
   can be screenshotted without a token;
+- `-say <seconds>` reads a made-up reply aloud and stops it that many seconds later, as the stop button does;
 - `-page <sessions|home|day|health>` lands on a page; `-dayview <totals|muscles>` opens the day page's
   totals or its muscles page; `-health <weight|food|training>` opens a health page's full view;
 - `DAY_CLOCKS=<rest s>,<session s>` (as `SIMCTL_CHILD_DAY_CLOCKS`) sets the day page's rest and session

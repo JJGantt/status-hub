@@ -77,6 +77,7 @@
 		7876C764C368F15A396CAEDC /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D699B5FDC0F7476374CF07 /* Auth.swift */; };
 		7E0CD803E00F758A4B563812 /* ClipboardRead.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A5E75672DF95B85FB5AE1A7 /* ClipboardRead.swift */; };
 		80C001EA5124225A4538240B /* StatusHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBE4FD566029B00F912457DA /* StatusHubApp.swift */; };
+		81480B06306646C6BB5BAF25 /* StopPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8371B1958756F6990BF480C /* StopPlayback.swift */; };
 		84576EE6AA3704FFBF9AEB5E /* WatchLinkWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2178880DDA457F94DF263D1B /* WatchLinkWatch.swift */; };
 		86F3FAF2206C002FF5A79054 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65394C860C697D281720B76A /* Chat.swift */; };
 		8F4734EA7CF078B6F76963FB /* StatusHubWatchWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73F9EE0177B282256E68470C /* StatusHubWatchWidgets.swift */; };
@@ -125,6 +126,7 @@
 		ED30317D3B77A590C83D95BC /* StatusHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBE4FD566029B00F912457DA /* StatusHubApp.swift */; };
 		EE1E28331D9AE8401BEE3601 /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835C09DFE3C581C0FCD41116 /* Push.swift */; };
 		F36D787F3CD628CEA04839C7 /* NativeRec.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AD8CFD4B9B1D6C7A06379E /* NativeRec.swift */; };
+		F6A4020D595250E73124846A /* StopRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = F937AE451C5FB9BC9B69E7B3 /* StopRule.swift */; };
 		F6AB2F65BC1CE1BE65F7EF8A /* RewindBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BA599375B5694F4C40BB517 /* RewindBuffer.swift */; };
 		F964E0C4FF8B76C7A8E3762E /* TracePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5147C0E6969FDCCAAD78C12 /* TracePolicy.swift */; };
 		F9B3AEDE8FF26869DC2B821B /* Nutrition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38BD5AA187D80545B616356B /* Nutrition.swift */; };
@@ -273,6 +275,7 @@
 		B1AD8CFD4B9B1D6C7A06379E /* NativeRec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRec.swift; sourceTree = "<group>"; };
 		B42DFB1DCF42C6F293770A86 /* Watchset */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Watchset; path = Packages/Watchset; sourceTree = SOURCE_ROOT; };
 		B47D0D32A221BCBB3473BE45 /* LiveStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveStream.swift; sourceTree = "<group>"; };
+		B8371B1958756F6990BF480C /* StopPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopPlayback.swift; sourceTree = "<group>"; };
 		BFB816327EEE71F799C893C8 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		C00E5B1C61B9780EE2BE1945 /* StatusHubWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusHubWatchApp.swift; sourceTree = "<group>"; };
 		C1B9AF9392A0C09A17C9E4E6 /* RecordWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordWidget.swift; sourceTree = "<group>"; };
@@ -292,6 +295,7 @@
 		F198CD20CEADF9EC7C93F50C /* RecordIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordIntent.swift; sourceTree = "<group>"; };
 		F4BAD78C211DC1432CDEB572 /* Workout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workout.swift; sourceTree = "<group>"; };
 		F62C833499BAA9A4A1C9F660 /* RecordIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordIntent.swift; sourceTree = "<group>"; };
+		F937AE451C5FB9BC9B69E7B3 /* StopRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopRule.swift; sourceTree = "<group>"; };
 		FAC9C25A7B946678D80BA77A /* RecordControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordControl.swift; sourceTree = "<group>"; };
 		FC9DA7D425E32C05CDE6A7EA /* LiveMic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveMic.swift; sourceTree = "<group>"; };
 		FD06B420AFC554D37540118C /* Hub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hub.swift; sourceTree = "<group>"; };
@@ -406,6 +410,8 @@
 				0CCEEA80476195F783FCFFE4 /* SpokenCommands.swift */,
 				C00E5B1C61B9780EE2BE1945 /* StatusHubWatchApp.swift */,
 				D6D77B6FDE8A4317F6D9AF76 /* StayAwake.swift */,
+				B8371B1958756F6990BF480C /* StopPlayback.swift */,
+				F937AE451C5FB9BC9B69E7B3 /* StopRule.swift */,
 				5757142AE4AD25B5E06EA231 /* Stretch.swift */,
 				C5BC025316A849C88D6F8017 /* ThreadOrder.swift */,
 				50AE228EE180062CB3C46C98 /* Usage.swift */,
@@ -734,6 +740,8 @@
 				31A8D11B5A102215DE9D5E5F /* SpokenCommands.swift in Sources */,
 				77A3FC66BCC0B5FAA82C04C6 /* StatusHubWatchApp.swift in Sources */,
 				ECFE4E33BA03FA448EA542E7 /* StayAwake.swift in Sources */,
+				81480B06306646C6BB5BAF25 /* StopPlayback.swift in Sources */,
+				F6A4020D595250E73124846A /* StopRule.swift in Sources */,
 				B0A4730199CF2646C3BC2A37 /* Stretch.swift in Sources */,
 				BDAA680227F803AD6297CE27 /* ThreadOrder.swift in Sources */,
 				2E99FBE2382B78CBEBE467EE /* Usage.swift in Sources */,

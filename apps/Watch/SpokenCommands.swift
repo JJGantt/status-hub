@@ -101,6 +101,9 @@ final class SpokenCommands {
         if !Speaker.shared.isSpeaking { next() }   // nothing in it to say once the markdown is gone
     }
 
+    /// Forgets the replies waiting their turn: playback was stopped (`StopPlayback`). They stay in the thread.
+    func dropQueued() { queue = [] }
+
     private func live() -> [String: Double] {
         let all = defaults.dictionary(forKey: Self.reqsKey) as? [String: Double] ?? [:]
         let now = Date().timeIntervalSince1970

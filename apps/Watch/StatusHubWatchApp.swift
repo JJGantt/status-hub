@@ -226,6 +226,10 @@ struct RootView: View {
         // glass (`CommandBorder`), which also holds the double-tap binding. Inside a page it would be
         // part of that page's content and slide with it on a swipe; over the row it stays put.
         .overlay { CommandBorder() }
+        // Stops whatever is playing, on whichever page.
+        .overlay {
+            StopPlayback(sessionOpen: page == .sessions && !sessions.path.isEmpty, livePage: page == .live)
+        }
         // A ringing alarm covers every page, and the border, until it is answered (`Alarm`).
         .overlay { if let r = alarm.ringing { AlarmView(item: r) } }
         // Never takes a touch: if it ever outstays its beat, the page under it still works.
@@ -310,6 +314,15 @@ struct RootView: View {
                 Task {
                     try? await Task.sleep(for: .seconds(4))
                     chat.land(on: id)
+                }
+            }
+            // `-say <seconds>`: a reply read aloud, then stopped as the stop button does it.
+            if let i = args.firstIndex(of: "-say"), i + 1 < args.count, let secs = Double(args[i + 1]) {
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    Speaker.shared.speak("One two three four five six seven eight nine ten. This reply is long enough to be stopped part way through, so it goes on for a while and says very little.")
+                    try? await Task.sleep(for: .seconds(secs))
+                    StopPlayback.stop()
                 }
             }
             // `-record <seconds>`: a locked command recorded for that long, then stopped, so the stream to

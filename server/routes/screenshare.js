@@ -8,7 +8,7 @@ const { fail, logged } = require('../lib/httpfail');
 // the TURN relay on Fly (`jared-turn`, status-hub turn/) when the two cannot reach each other.
 //
 //   GET  /api/screen/ice                     the ICE servers, with short-lived TURN credentials
-//   POST /api/screen                         {offer, session?} → {id}: a screen_shares row,
+//   POST /api/screen                         {id?, offer, session?} → {id}: a screen_shares row,
 //                                            which the Mac's screen agent (data-layer) claims and answers
 //   GET  /api/screen/:id?wait=<s>            the share, held until the Mac has answered or it has ended
 //                                            (a held request woken by realtime, not a poll)
@@ -59,7 +59,9 @@ module.exports = function ({ gated, sb, sbInsert, sbWrite, rowSigner }) {
   gated.post('/api/screen', express.json({ limit: '64kb' }), async (req, res) => {
     const b = req.body || {};
     if (typeof b.offer !== 'string' || !b.offer.startsWith('v=')) return res.status(400).json({ error: 'offer required' });
-    const id = crypto.randomUUID();
+    // The phone names the share, so it can report on one whose answer to this request never reached it.
+    if (b.id != null && !(typeof b.id === 'string' && uuidOk(b.id))) return res.status(400).json({ error: 'bad id' });
+    const id = b.id || crypto.randomUUID();
     try {
       const ok = await sbInsert('screen_shares', {
         id, target: 'mac', offer: b.offer, ice: iceServers('mac'),

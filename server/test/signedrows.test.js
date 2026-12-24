@@ -23,6 +23,19 @@ test('a screen share the hub records is signed for its id and its offer', async 
   assert.equal(verifyRowToken(PUB, row.token, 'screen_shares', [row.id, crypto.createHash('sha256').update('x').digest('base64url')]), false);
 });
 
+test('a screen share takes the id the phone chose, signed, and refuses one that is not a uuid', async () => {
+  const offer = 'v=0', id = crypto.randomUUID();
+  const ask = (b) => fetch(`${hub.base}/api/screen`, { method: 'POST',
+    headers: { 'X-Hub-Token': h.DEVICE_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+  assert.equal((await (await ask({ id, offer })).json()).id, id);
+  const row = supa.tables.screen_shares.at(-1);
+  assert.equal(row.id, id);
+  assert.ok(verifyRowToken(PUB, row.token, 'screen_shares', [id, crypto.createHash('sha256').update(offer).digest('base64url')]));
+  const n = supa.tables.screen_shares.length;
+  assert.equal((await ask({ id: 'x&status=eq.live', offer })).status, 400);
+  assert.equal(supa.tables.screen_shares.length, n);
+});
+
 // The settings that decide whether the door may open (lib/signedsetting.js).
 const get = (path) => fetch(`${hub.base}${path}`, { headers: { 'X-Hub-Token': h.DEVICE_TOKEN } }).then((r) => r.json());
 const post = (path, body) => fetch(`${hub.base}${path}`, { method: 'POST',

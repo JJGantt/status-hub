@@ -14,7 +14,7 @@ closes the ask itself.
 
 1. The phone (`public/screen.js`) fetches ICE servers (`GET /api/screen/ice`), builds a receive-only
    video offer with a data channel `input`, waits for its relay candidate (at most 2 s; no trickle), and posts it
-   (`POST /api/screen`).
+   (`POST /api/screen`) with an id it chose, so it can report on a share whose start it never heard back about.
 2. The hub (`routes/screenshare.js`) inserts a `screen_shares` row carrying the offer and the Mac's own
    TURN credentials, and the hub's signature over its id and offer (`token`, HUB-INTERNALS § Signed command
    rows).
@@ -131,8 +131,9 @@ since its viewer was cut off.
   `closed`, `hidden` or `recording` (dropped because the app began recording, which a connecting share
   would interrupt) make it the occurrence `… share ended: failed: the phone left before it connected
   (<why>)`. Stats with a `first_picture_ms` did connect, so `closed` there is the error: the link died and
-  the phone did not see it. A viewer torn down while its start request is still in flight reports that share once the
-  id comes back. No stats by then, or stats with any other `why` and no freeze, and it is the error.
+  the phone did not see it. A viewer torn down while its start request is still in flight (iOS suspending the page cuts the
+  reply) reports that share as it goes, and again once the request ends, in case the row was not there yet; a
+  start that ends after its connection was replaced touches nothing of the newer one. No stats by then, or stats with any other `why` and no freeze, and it is the error.
 - The phone reports a share that never showed a picture (`console.error`, reported through
   `/api/clientlog`). When its 25 s timer fires more than 2 s late, iOS froze the page while it stayed
   `visible` (no `visibilitychange`, so no `bye`), the viewer could not connect, and the end is an

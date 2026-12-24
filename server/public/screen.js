@@ -326,10 +326,12 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     teardown('reconnect');
     waiting(true);
     setState('');
+    let mine = null;               // this start's own connection, whatever `pc` has become since
+    const sid = crypto.randomUUID();   // chosen here, so a start whose reply never comes can still be reported on
     askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0; inputsSent = 0; inputsDropped = 0; linkDrops = 0;
     try {
       const ice = await (await fetch('/api/screen/ice', { signal: AbortSignal.timeout(8000) })).json();
-      pc = new RTCPeerConnection({ iceServers: ice.iceServers || [] });
+      mine = pc = new RTCPeerConnection({ iceServers: ice.iceServers || [] });
       const tr = pc.addTransceiver('video', { direction: 'recvonly' });
       // H.264 first: the phone decodes it in hardware, and the Mac encodes it in hardware.
       if (tr.setCodecPreferences && window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities) {
@@ -362,7 +364,6 @@ export function openScreen({ mount, session = null, onEnd = null }) {
           linkTimer = setTimeout(() => { if (mine === pc && linkDown) checkReplaced('disconnected'); }, LINK_DOWN_MS);
         }
       };
-      const mine = pc;
       await pc.setLocalDescription(await pc.createOffer());
       // No trickle: the offer goes once. It waits for the relay candidate (one round trip to the TURN
       // server) and no longer: what is still gathering after it (TCP relays, other interfaces) is not
@@ -374,14 +375,13 @@ export function openScreen({ mount, session = null, onEnd = null }) {
         setTimeout(ok, 2000);
       });
       if (mine !== pc) return;
-      const r = await fetch('/api/screen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ offer: pc.localDescription.sdp, session }) });
-      if (!r.ok) throw new Error(`start ${r.status}`);
-      const sid = (await r.json()).id;
-      // Torn down while the start was in flight (closed, backgrounded, a recording began): teardown had no
-      // id to report, so the Mac would wait out a dead peer and end it `failed` with nothing from here.
-      if (mine !== pc) { report(sid, gone || 'closed', 0, mine); return; }
       shareId = sid;
+      const r = await fetch('/api/screen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: sid, offer: pc.localDescription.sdp, session }) });
+      if (!r.ok) throw new Error(`start ${r.status}`);
+      // Torn down while the start was in flight (closed, backgrounded, a recording began): teardown's report
+      // may have reached the hub before the share's row did, so it is sent again now that the row is there.
+      if (mine !== pc) { report(sid, gone.get(mine) || 'closed', 0, mine); return; }
       // A timer that fires well past its time means iOS froze the page (it stays `visible`, so nothing
       // else says so): the viewer was not running, so the share could not connect. That is the phone, not
       // the share, and it is counted rather than raised.
@@ -406,6 +406,9 @@ export function openScreen({ mount, session = null, onEnd = null }) {
         if (Date.now() - askedAt > CONNECT_MS) return;
       }
     } catch (e) {
+      // The same, with the reply cut (iOS suspended the page): the share may well have started. Whatever is
+      // connecting by now is another start's, and this failure is not its own.
+      if (mine !== pc) { if (mine) report(sid, gone.get(mine) || 'closed', 0, mine); return; }
       if (shown && drops < 3) reportPageOccurrence(`[screen] could not reconnect: ${e.message || e}`);
       else console.error(`[screen] could not connect: ${e.message || e}`);
       lost(String(e.message || e));
@@ -499,13 +502,13 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   // has ended its side, or BYE_MS where that never shows.
   const byeHeard = (ch) => new Promise((ok) => { ch.onclose = ok; setTimeout(ok, BYE_MS); });
 
-  let gone = '';   // why the last connection was torn down, for a share whose start was still in flight
+  const gone = new WeakMap();   // connection -> why it was torn down, for one whose start was still in flight
   function teardown(why, froze) {
-    gone = why;
     clearTimeout(timer); clearTimeout(linkTimer);
     const id = shareId; shareId = null;
     if (pc) {
       const p = pc, ch = dc;
+      gone.set(p, why);
       let told = Promise.resolve();
       if (ch && ch.readyState === 'open') {
         try { ch.send(JSON.stringify({ t: 'bye' })); if (why !== 'recording') told = byeHeard(ch); } catch (_) {}

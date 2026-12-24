@@ -9,7 +9,7 @@ const h = require('./harness');
 const { CHROME, opts, sleep, js, until, tap, open, close } = require('./phonepage');
 
 const STUB = `(() => {
-  window.__pcs = []; window.__reports = []; window.__failStarts = 0;
+  window.__pcs = []; window.__reports = []; window.__failStarts = 0; window.__starts = [];
   const c = document.createElement('canvas'); c.width = 640; c.height = 400; const g = c.getContext('2d'); let n = 0;
   setInterval(() => { g.fillStyle = n++ % 2 ? '#c44' : '#4c4'; g.fillRect(0, 0, 640, 400); }, 50);
   window.RTCPeerConnection = class extends EventTarget {
@@ -23,14 +23,17 @@ const STUB = `(() => {
     go(s) { this.connectionState = s; this.onconnectionstatechange(); }
     close() { this.closed = true; }
   };
-  const real = window.fetch.bind(window); let id = 0;
+  const real = window.fetch.bind(window);
   const say = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
   window.fetch = async (u, o) => {
     const p = String(u);
     if (!p.startsWith('/api/screen')) return real(u, o);
     if (p === '/api/screen/ice') return say({ iceServers: [] });
-    if (p === '/api/screen') { if (window.__failStarts > 0) { window.__failStarts--; throw new TypeError('Load failed'); } return say({ id: 'share' + ++id }); }
-    if (p.endsWith('/stats')) { window.__reports.push(JSON.parse(o.body)); return say({}); }
+    if (p === '/api/screen') { if (window.__failStarts > 0) { window.__failStarts--; throw new TypeError('Load failed'); }
+      const sid = JSON.parse(o.body).id; window.__starts.push(sid);
+      if (window.__holdStart) { window.__holdStart = false; await new Promise((_, no) => { window.__cutStart = () => no(new TypeError('Load failed')); }); }
+      return say({ id: sid }); }
+    if (p.endsWith('/stats')) { window.__reports.push({ id: p.split('/')[3], ...JSON.parse(o.body) }); return say({}); }
     return say({ status: 'live', answer: 'v=0' });
   };
 })()`;
@@ -91,6 +94,29 @@ test('a connection that stays down is replaced by a new share, even when the fir
   assert.equal(r.inputs_dropped, 1);
   await key();
   assert.equal(await keys(2), 1);
+});
+
+test('a start cut by the page being suspended is reported on, and leaves the next share alone', opts, async () => {
+  const show = (v) => js(`(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>${JSON.stringify(v)}});document.dispatchEvent(new Event('visibilitychange'))})()`);
+  await show('hidden');
+  await js('window.__holdStart = true');
+  await show('visible');
+  await until('!!window.__cutStart', 'the start going out');
+  const cut = await js('window.__starts.at(-1)');
+  await show('hidden');
+  await until(`window.__reports.some((r) => r.id === '${cut}' && r.why === 'hidden')`, 'the report as the page is hidden');
+  await show('visible');
+  await until(LIVE, 'the next share showing');
+  const n = await js('window.__pcs.length'), told = await js('window.__reports.length');
+  await js('window.__cutStart()');
+  await until(`window.__reports.length === ${told + 1}`, 'the report again once the start is known to be cut');
+  const r = await js('window.__reports.at(-1)');
+  assert.equal(r.id, cut);
+  assert.equal(r.why, 'hidden');
+  await sleep(2500);
+  assert.ok(await js(LIVE));
+  assert.equal(await js('window.__pcs.length'), n);
+  await js(`delete document.visibilityState`);
 });
 
 test('closing the view keeps the connection until the Mac has heard the bye, or 2 s', opts, async () => {

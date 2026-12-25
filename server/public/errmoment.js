@@ -1,7 +1,8 @@
 // Leaf module: what the page was doing when an error arrived that says nothing itself. The browser masks an error
-// from a script it treats as foreign (another origin's, or one injected into the page) as "Script error.", with no
-// file, line or stack, so the page's own state is the only lead. Tag, id and class only for the control last
-// pressed and path only for frames: never text, a query or a token.
+// from a script it treats as foreign as "Script error.", with no file, line or stack, so the page's own state is the
+// only lead. In WebKit that is another origin's script, a user script (WKUserScript, in any content world), or a
+// native function passed straight to a timer; the page's own code and the app's evaluateJavaScript arrive whole.
+// Tag, id and class only for the control last pressed and path only for frames: never text, a query or a token.
 let tap = null, shownAt = 0;
 
 const label = (el) => {

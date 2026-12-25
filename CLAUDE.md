@@ -27,6 +27,9 @@ which returns `ok <7-char sha>` from the `COMMIT` stamped in at deploy time — 
 thing separating "shipped" from "silently didn't". `.github/workflows/` is iOS-only; nothing there
 touches the server. `fly.toml` lives in `server/`, which is also the build context.
 
+Deploy every push that changes anything under `server/`, a comment included: the Pi's drift check compares
+`server/` at the live commit with origin/main, and one left undeployed opens an incident.
+
 `Dockerfile` copies all of `server/` except what `.dockerignore` lists (dependencies, the generated
 bundle, tests, dev tools, deploy files). Anything that must not ship goes there.
 

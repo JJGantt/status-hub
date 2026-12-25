@@ -527,6 +527,30 @@ struct HubWebView {
             PageLaunch.answer.fireIfPending()    // an answer notification cold launch → land on the answer
             PageLaunch.handoff.fireIfPending()   // a handoff notification cold launch → its tap screen
         }
+
+        // WebKit's process for the page ended: taken for memory while the app is behind others, or crashed.
+        // Unimplemented, WebKit reloads the page by itself and says nothing, so a recording the reload then
+        // drops (`nativerec-orphaned`) has no cause. When to load again is PageProcessRule.swift.
+        private var pageProcess = PageProcessRule()
+        private var pageWaiting: NSObjectProtocol?
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            let active = UIApplication.shared.applicationState == .active
+            let recording = MainActor.assumeIsolated { NativeRec.shared.isRecording }
+            let step = pageProcess.ended(now: Date(), active: active)
+            let fields: [String: Any] = ["active": active, "recording": recording, "step": String(describing: step)]
+            // Behind other apps with nothing recording it costs nothing but the load on return.
+            if step == .giveUp { ClientLog.fail("page-process-ended", fields) }
+            else if active || recording { ClientLog.warn("page-process-ended", fields) }
+            else { ClientLog.note("page-process-ended", fields) }
+            if step == .reload { webView.reload(); return }
+            guard pageWaiting == nil else { return }
+            pageWaiting = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                                                 object: nil, queue: .main) { [weak self, weak webView] _ in
+                if let o = self?.pageWaiting { NotificationCenter.default.removeObserver(o) }
+                self?.pageWaiting = nil
+                webView?.reload()
+            }
+        }
         #endif
 
         // The page tells us the icon badge count directly. Clearing a reminder happens INSIDE the web

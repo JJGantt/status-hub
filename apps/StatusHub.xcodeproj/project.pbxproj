@@ -53,6 +53,7 @@
 		52BE51A996FC01A545A5FF93 /* Watchset in Frameworks */ = {isa = PBXBuildFile; productRef = CE96B08D8352AA5DFAC296E7 /* Watchset */; };
 		569570CC6401CDD2E901C2A0 /* ElevatorUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFEE3FF677694CD6E81410DE /* ElevatorUnlock.swift */; };
 		58F20A294FB54B942342ABB3 /* StatusHubControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = AD44A10C47F3ACE73074E7B2 /* StatusHubControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		595D9E9228501262DD3A5CF4 /* PageProcessRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29C109F9CC32EDC0EF0267D9 /* PageProcessRule.swift */; };
 		5B95BB853AE0BB3D7E93EC0F /* OpenTodoItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 980C6D4E9785922A04236D2D /* OpenTodoItem.swift */; };
 		5C4FDFB95CAA6A48D814F684 /* ElevatorDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3251682C199FAA956E5C87A4 /* ElevatorDetector.swift */; };
 		5D50E610532DA949FF006920 /* OpenTodoItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 980C6D4E9785922A04236D2D /* OpenTodoItem.swift */; };
@@ -105,6 +106,7 @@
 		C692F0368E5A3BD1BA7E0679 /* WatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B899987639512DD905DCE /* WatchLink.swift */; };
 		C917F517205EDE3DA975EE4A /* HubVoiceIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630A58399AEBE9A0EB63449B /* HubVoiceIntent.swift */; };
 		CBAD81738815335B41DE4408 /* LocationTrail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45C78D4725DD9720852DFFD9 /* LocationTrail.swift */; };
+		CCEC82D2D273A24522E1FB43 /* PageProcessRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29C109F9CC32EDC0EF0267D9 /* PageProcessRule.swift */; };
 		CD22A3EBA6EE9D2C53EDDF1E /* Alarm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48D67EA0EDD114BE83131655 /* Alarm.swift */; };
 		CD84EBB55F5F0A883DCBDE96 /* BodyFigure.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CB6EB26E2B1AFE0D9B2153 /* BodyFigure.swift */; };
 		CDDBE30861DC50F9003C9B3C /* StatusHubWatchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7A798171A56FC30D0250CDD7 /* StatusHubWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -220,6 +222,7 @@
 		1E94C4C0D42288352ED7299B /* VolumeKnob.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeKnob.swift; sourceTree = "<group>"; };
 		2178880DDA457F94DF263D1B /* WatchLinkWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLinkWatch.swift; sourceTree = "<group>"; };
 		279F09507BAD56AB8AD69831 /* TodoWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoWidget.swift; sourceTree = "<group>"; };
+		29C109F9CC32EDC0EF0267D9 /* PageProcessRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageProcessRule.swift; sourceTree = "<group>"; };
 		2BA599375B5694F4C40BB517 /* RewindBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewindBuffer.swift; sourceTree = "<group>"; };
 		3251682C199FAA956E5C87A4 /* ElevatorDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElevatorDetector.swift; sourceTree = "<group>"; };
 		38BD5AA187D80545B616356B /* Nutrition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nutrition.swift; sourceTree = "<group>"; };
@@ -360,6 +363,7 @@
 				12B2F6A89FA87D30EEC5ED56 /* Info-iOS.plist */,
 				FC9DA7D425E32C05CDE6A7EA /* LiveMic.swift */,
 				B1AD8CFD4B9B1D6C7A06379E /* NativeRec.swift */,
+				29C109F9CC32EDC0EF0267D9 /* PageProcessRule.swift */,
 				835C09DFE3C581C0FCD41116 /* Push.swift */,
 				F198CD20CEADF9EC7C93F50C /* RecordIntent.swift */,
 				A693CD85E62BAD78B63D34CB /* RecordLaunchRule.swift */,
@@ -794,6 +798,7 @@
 				E34E8A8F7CA83D65E839396E /* LocationTrail.swift in Sources */,
 				9D93338C7128191D773C1991 /* NativeRec.swift in Sources */,
 				5D50E610532DA949FF006920 /* OpenTodoItem.swift in Sources */,
+				595D9E9228501262DD3A5CF4 /* PageProcessRule.swift in Sources */,
 				A4E6D950656AE1A3B80EECAA /* Push.swift in Sources */,
 				FB6B5DF33E6070D5348F0E27 /* RecordIntent.swift in Sources */,
 				A6CD65A33C52E52F9B17D7C7 /* RecordLaunchRule.swift in Sources */,
@@ -821,6 +826,7 @@
 				677132CF8B69600035B4E046 /* HomeTrace.swift in Sources */,
 				70AEAF3F633ACDFC32C23FF6 /* LiveMic.swift in Sources */,
 				F36D787F3CD628CEA04839C7 /* NativeRec.swift in Sources */,
+				CCEC82D2D273A24522E1FB43 /* PageProcessRule.swift in Sources */,
 				EE1E28331D9AE8401BEE3601 /* Push.swift in Sources */,
 				0C6EDE683DFC99BC5DD60409 /* RecordIntent.swift in Sources */,
 				17DA70B24C3F6FF463986857 /* RecordLaunchRule.swift in Sources */,

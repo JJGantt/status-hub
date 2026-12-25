@@ -1775,6 +1775,11 @@ a plain link. The route refuses any name that is not flat `name.ext` with a rast
 answers with `nosniff` and a sandboxing CSP, because it is served on the authenticated origin. SVG is
 refused at upload: the watch cannot decode it and it can carry script.
 
+A WebP goes to the watch as a still: its first frame, as JPEG (PNG when it has transparency), at most
+1400 px either way. The watch failed to decode an animated one (108 frames, 7.5 MB, build 274). The route
+picks by request: signed in by header rather than cookie, and an `Accept` that does not name `image/webp`.
+Pages get the stored file, animation included.
+
 ## 6d. Deploying, and confirming it shipped
 
 **`server/deploy.sh`, from whichever machine changed the code.** Both machines have `flyctl`

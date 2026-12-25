@@ -319,4 +319,4 @@ async function publishFallbackConfig({ auth, supabaseUrl: SUPABASE_URL, supabase
 }
 
 module.exports = { createAuth, createGate, publishFallbackConfig, addressKey, isNavigation, isBrowser, stripToken,
-                   safeEqual, getCookie };
+                   safeEqual, getCookie, headerToken };

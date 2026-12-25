@@ -116,6 +116,7 @@
 		D3ECE2A6D86575CE3CCD341A /* ClientLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99B568BCF8AE4F335EBA84B3 /* ClientLog.swift */; };
 		D75951639D8E19EF3004D9E2 /* SleepSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8500D56F95DF5A6D21132960 /* SleepSync.swift */; };
 		D8B3EEDED01AB105C95F173D /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D699B5FDC0F7476374CF07 /* Auth.swift */; };
+		DDA8BA7F9B33FE556DA9A020 /* OwedReads.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEB1CA9B204EAC179D518ADA /* OwedReads.swift */; };
 		E34E8A8F7CA83D65E839396E /* LocationTrail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45C78D4725DD9720852DFFD9 /* LocationTrail.swift */; };
 		E5F01E32A844356CC4D3F449 /* WatchUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15B459BE174F4274C78B54E /* WatchUI.swift */; };
 		E61B504A70548076F6AB0631 /* WatchWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 122F17573AF11E3BFB34C78C /* WatchWorkout.swift */; };
@@ -303,6 +304,7 @@
 		FC9DA7D425E32C05CDE6A7EA /* LiveMic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveMic.swift; sourceTree = "<group>"; };
 		FD06B420AFC554D37540118C /* Hub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hub.swift; sourceTree = "<group>"; };
 		FDACDF8F4E8551D7430E12F2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FEB1CA9B204EAC179D518ADA /* OwedReads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwedReads.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -403,6 +405,7 @@
 				50C9941AC596855E4C447F11 /* Markdown.swift */,
 				38BD5AA187D80545B616356B /* Nutrition.swift */,
 				7300D161B8F2C8E565CA4FAB /* NutritionView.swift */,
+				FEB1CA9B204EAC179D518ADA /* OwedReads.swift */,
 				14EB30894FADCF33B66D0455 /* Recorder.swift */,
 				8CA83F39B78BED158714499A /* Remote.swift */,
 				5A7D22E52C6A0ABBCB9FF3BF /* Rewind.swift */,
@@ -731,6 +734,7 @@
 				2DE5C68D7C666AA0FFB4B465 /* Markdown.swift in Sources */,
 				F9B3AEDE8FF26869DC2B821B /* Nutrition.swift in Sources */,
 				B63E8DE2508FDBEB38EC60C7 /* NutritionView.swift in Sources */,
+				DDA8BA7F9B33FE556DA9A020 /* OwedReads.swift in Sources */,
 				1C569FFA9D76D921D56B85D8 /* RecordIntent.swift in Sources */,
 				51D9EC4E888D09D03D22734A /* Recorder.swift in Sources */,
 				7361D0C7E360603243CFD673 /* Remote.swift in Sources */,

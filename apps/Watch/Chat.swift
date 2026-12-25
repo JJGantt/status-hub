@@ -113,6 +113,7 @@ final class Chat: ObservableObject {
     var homeOpen = false
     /// Read on this watch, kept so the mark goes the moment it is read rather than at the next reload.
     @Published private var readHere: Set<String> = []
+    private var owedReads = OwedReads()
     /// What the hub heard of each command still running, oldest first, shown until it lands in the
     /// thread: this watch's own, and those sent from anywhere else (the hub's `request` frames).
     @Published private(set) var pending: [String] = []
@@ -501,9 +502,30 @@ final class Chat: ObservableObject {
         guard !readHere.contains(id) else { return }
         readHere.insert(id)
         Hub.log("read", ["id": id])
+        sendRead(id)
+    }
+
+    private func sendRead(_ id: String) {
         Task {
-            do { try await Hub.read(id) } catch { Hub.log("read-failed", ["id": id, "error": "\(error)"]) }
+            let trips = Hub.requestMark()
+            do { try await Hub.read(id) } catch {
+                let away = Hub.backgrounded(error, since: trips)
+                var fields: [String: Any] = ["id": id, "error": String(describing: error).prefix(120).description]
+                // Left waiting while the watch put the app away: the transport counted it
+                // (`Hub.requestFailed`), and the mark is sent again below or by `resendReads`.
+                if away {
+                    fields["also"] = "request-failed"
+                    fields["background"] = true
+                }
+                Hub.log("read-failed", fields)
+                if owedReads.failed(id, backgrounded: away, inFront: Hub.foreground.withLock({ $0 })) { sendRead(id) }
+            }
         }
+    }
+
+    /// The app came to the front: the marks that did not go through are sent again.
+    func resendReads() {
+        for id in owedReads.take() { sendRead(id) }
     }
 
     /// The inbox's "Mark all read": every unread answer cleared here at once, and on the hub.

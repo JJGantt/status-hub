@@ -645,7 +645,7 @@ A module that needs something made later in `server.js` gets it moved up rather 
 **Pages:** `/` + `/phone` (the phone's home page — the home wall's content, in portrait and at the
 phone's own scale) · `/tv` (the home wall, the TV default) · `/tv-health` (health wall — what
 the health wall) · `/tv-session-focus` (sessions wall) · `/tv-calendar` (calendar wall) · `/calendar` (phone/desktop calendar) · `/page` (desktop dashboard) · `/mic` (voice
-launcher) · `/reports` + `/report/:id` (§6c) · `/img/:name` (§6c, images in a reply) · `/login` · `/healthz` · `/privacy` · `/terms`.
+launcher) · `/reports` + `/report/:id` (§6c) · `/img/:name` (§6c, images in a reply) · `/shared/:token` (§6c, public) · `/login` · `/healthz` · `/privacy` · `/terms`.
 
 **Read:** `/api/status` (full payload) · `/api/stream` (SSE status) · `/api/voice-stream` (SSE voice
 frames for the kiosk, and `request` frames for every thread view, § A command in flight) · `/api/voice-pending` (unfinished hub requests and commands still being heard, a thread view's reload) · `/api/list-stream` (SSE, one bodiless `lists` event whenever a dated item or
@@ -1651,6 +1651,7 @@ writes a self-contained HTML page, it lands as a push notification, and tapping 
 | the instruction to publish | `REPORT_DIRECTIVE`, appended to the prompt by `pi-desk` and the Mac orchestrator |
 | the notification | `reportTick()` here — fired by realtime the moment a `reports` row is INSERTed, with a 10-minute backstop behind it |
 | the page | `GET /report/:id` (a hub page framing the document) and `GET /report/:id/page` (the document itself, under `PAGE_CSP`); every report at `GET /reports` |
+| a page for someone else | `GET /shared/:token`, public: serves the report whose `share_token` (22-64 url-safe characters, set by hand on the row; null is private) is in the link, under the same CSP and marked noindex. Clearing the column closes the link. Its script errors reach nobody, since no hub page frames it, so check it signed out before sending it |
 | the way in | the notification; on the phone page it opens the standalone `/report/:id` (the phone has no reports pane, so the app's `__showReport` check falls through to loading the page) |
 | the list | `GET /reports`, and `GET /api/reports` (list only; `html` is never selected) → `cards/reports.js`, which mounts only where `#reportspane` exists |
 

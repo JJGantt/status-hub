@@ -24,7 +24,7 @@ const quiet = console.error;
 before(async () => {
   console.error = () => {};
   const app = express(), gated = express.Router();
-  require('../routes/reports')({ gated,
+  require('../routes/reports')({ gated, pub: express.Router(),
     sb: async (q) => {
       if (q.startsWith('report_marks')) {
         const id = decodeURIComponent(/report_id=eq\.([^&]+)/.exec(q)[1]);

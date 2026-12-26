@@ -360,7 +360,7 @@ describe('which routes are public', () => {
   // which carries no hub credential and is authenticated by its HMAC signature (routes/ci.js); SwitchBot's
   // front-door webhook and Withings' scale notification, which sign nothing and are authenticated by their secret
   // path segment (routes/switchbot.js, routes/withings.js); Withings' OAuth redirect, which is checked by its
-  // signed state.
+  // signed state; a report shared by link, whose random token is the credential (routes/reports.js).
   const PUBLIC = new Set([
     'GET /healthz', 'GET /login', 'POST /login', 'GET /${doc}', 'GET /${process.env.GSC_VERIFICATION}',
     'POST /api/cg/transcribe', 'GET /api/cg/orders', 'POST /api/cg/orders', 'POST /api/cg/orders/standardize',
@@ -369,6 +369,7 @@ describe('which routes are public', () => {
     'GET /app.css', 'GET /surf.css', 'GET /dist/surf.js',
     'POST /api/ci/github', 'POST /api/switchbot/:token', 'GET /api/lobby/opened/:nonce/:path', 'GET /api/lobby/started/:nonce/:path', 'POST /api/gmail/push/:token',
     'GET /api/withings/notify/:token', 'POST /api/withings/notify/:token', 'GET /api/withings/callback',
+    'GET /shared/:token',
   ]);
 
   test('the source was read', () => assert.ok(routes.filter((r) => r.router === 'gated').length > 50));

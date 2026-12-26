@@ -5,7 +5,7 @@ const { PAGE_CSP, PAGE_SANDBOX, REPORT_CSS, pageDoc } = require('../lib/untruste
 const { fail } = require('../lib/httpfail');
 
 module.exports = function (ctx) {
-  const { gated, sb, sbUpsert } = ctx;
+  const { gated, pub, sb, sbUpsert } = ctx;
 
   // ---- reports: a dispatched session's HTML write-up of finished work -------------------------
   //
@@ -64,6 +64,24 @@ var f=document.querySelector('iframe'),on=reportMarks(f,decodeURIComponent('${id
 page:'/report/${id}',msg:'report marks: '+e.message,t:new Date().toISOString()})],{type:'application/json'}))}});
 addEventListener('message',function(e){if(e.source===f.contentWindow&&isMarkMessage(e.data))on(e.data)});on({hubMarksGet:1});</script>
 </body></html>`);
+  });
+
+  // A report shared by link: `reports.share_token` is the credential, so this answers anyone who holds it and
+  // nobody else. Only a row given a token is reachable, never by its id. Same CSP as the signed-in page, no
+  // repo or date, and nothing for a search engine or a linked site to learn the address from.
+  pub.get('/shared/:token', async (req, res) => {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const missing = () => res.status(404).type('text').send('not found');
+    if (!/^[A-Za-z0-9_-]{22,64}$/.test(req.params.token)) return missing();
+    let rows;
+    try { rows = await sb(`reports?share_token=eq.${req.params.token}&select=title,html`); }
+    catch (e) { return fail(res, e, 502, 'could not read page'); }
+    const r = rows && rows[0];
+    if (!r) return missing();
+    res.setHeader('Content-Security-Policy', PAGE_CSP);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(pageDoc(r.html, { title: escHtml(r.title), header: `<header><h1>${escHtml(r.title)}</h1></header>` }));
   });
 
   // Marks on a page (public/reportmarks.js): the hub page framing the report reads and saves them, by key.

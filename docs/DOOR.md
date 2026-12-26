@@ -131,7 +131,9 @@ Behind realtime, each listener's backstop (every 60 s) reports any row older tha
 realtime never delivered to it, whoever claimed it, and acts on unclaimed rows under 10 s old. The grace
 matters: a pass that lands in the fraction of a second between an INSERT and its realtime frame would
 otherwise report a working socket as deaf. Rows from before the listener first joined realtime are not
-reported: a machine that was off was never sent them.
+reported: a machine that was off was never sent them. A row from while its socket was down (the Mac asleep or
+offline) is the occurrence `door command N came while realtime was down`; the other machine or the cloud
+carried it.
 
 Bluetooth needs the lock's key: `~/.config/switchbot/lock-key.json` on each machine, written once by
 `door/fetch-lock-key.py`, which asks for the SwitchBot account password in a Terminal (the open-API

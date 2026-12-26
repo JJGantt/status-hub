@@ -837,7 +837,9 @@ recording its silence can end (`watchForHubEnd` in `Capture.swift`), and an `end
 exactly as the silence would: `mic-end` with reason `hub`, then `onSilence`. Locking a recording mid-way
 sends an `L` frame and closes the listener, and the hub stops checking it; a locked recording is never
 checked. The command carries the decision as `timing.hub_end` (`why`, `at_s`, `quiet_s`, `checks`, `told`).
-A watch told to send whose recording is still open 20s later is reported; an end with no watch listening
+A listener whose connection drops logs `live-end-failed`, which is counted rather than raised: the watch's own
+silence still ends the recording, and a network that broke the stream as well is raised as `live-broken`. A
+watch told to send whose recording is still open 20s later is reported; an end with no watch listening
 (a build from before this) is only logged. Every check's duration feeds the latency tracker as
 `live-end:check`, and a failed check (the transcriber, the model) is reported and the next checkpoint runs.
 `watch_end_check` = `0` turns it off.
@@ -965,7 +967,8 @@ yet measured on a watch, where traffic may go through the iPhone. Every stream l
 
 **A streamed command is not uploaded a second time.** `Hub.sendAudio` posts `/api/voice-command`
 (carrying `live=<id>`) with `X-Audio-Source: live` and no body, and the hub transcribes the audio the stream
-already delivered, waiting up to 12s for a stream still draining its backlog. It answers 409 `upload` when
+already delivered, waiting up to 12s for a stream still draining its backlog but only 3s for one that delivers
+nothing (a dead network whose socket has not noticed). It answers 409 `upload` when
 it has no such stream, the stream did not end with `E`, it is still open, or it holds more than 0.6s less
 than the recording; only then does the clip itself go up (`live-refused` in `client_log`, and the request's
 `timing.audio_via` says which path ran). On the watch, `live-open`, `live-done` and `live-dropped` (the stream

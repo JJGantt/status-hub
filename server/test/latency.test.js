@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { stagesOf, hubStage, judge, makeTracker, RECENT_N } = require('../lib/latency');
+const { stagesOf, hubStage, hubStages, judge, makeTracker, RECENT_N } = require('../lib/latency');
 
 const DAY = 86400000;
 const NOW = Date.parse('2026-11-22T20:00:00Z');
@@ -176,4 +176,27 @@ test('tracker: a worker slow to take the next command once free is reported', ()
   t.seed([...pickupHistory(), { id: 'ahead', created_at: at('16:00:00'), timing: { hub_ms: 500, worker: 'fly', finished: at('16:00:10') } }]);
   for (let i = 0; i < RECENT_N; i++) t.request(command('s' + i, ['16:00:05', '16:00:20', '16:00:30']).answering);
   assert.strictEqual(said.filter((m) => /slower: pickup median 10000ms/.test(m)).length, 1);
+});
+
+test('a watch upload: its network and the hub work after it are separate stages', () => {
+  assert.deepStrictEqual(stagesOf({ hub_ms: 2191, audio_in_ms: 1845, audio_via: 'upload', clip_s: 16.4 }, 'watch-cmd'),
+    { 'hub:upload:watch': 346, 'arrive:upload:watch': 1845 });
+  assert.deepStrictEqual(hubStages('upload', 1500, 50, 'watch-cmd', 1000), [['hub:upload:watch:30-60s', 500], ['arrive:upload:watch:30-60s', 1000]]);
+  // A stream's audio_in is the hub's own wait and remux, and the web's arrival is not judged apart.
+  assert.deepStrictEqual(hubStages('live', 1329, 15, 'watch-cmd', 1001), [['hub:live:watch', 1329]]);
+  assert.deepStrictEqual(hubStages('upload', 900, 15, 'web', 40), [['hub:upload', 900]]);
+  assert.deepStrictEqual(hubStages('upload', 900, 15, 'watch-cmd', undefined), [['hub:upload:watch', 900]]);
+});
+
+test('tracker: a watch network getting slower is counted; the hub getting slower on its uploads is raised', () => {
+  const said = [], counted = [];
+  const t = makeTracker({ report: (m) => said.push(m), count: (m) => counted.push(m), now: () => NOW });
+  const row = (id, at, hub, arrive) => ({ id, created_at: new Date(at).toISOString(), source: 'watch-cmd',
+    timing: { hub_ms: hub, audio_in_ms: arrive, audio_via: 'upload', first_output: '2026-11-22T13:57:42.000Z' } });
+  t.seed(Array.from({ length: 20 }, (_, i) => row('old' + i, NOW - 3 * DAY + i * 60000, 900, 500)));
+  for (let i = 0; i < RECENT_N; i++) t.request(row('net' + i, NOW, 2600, 2200));
+  assert.strictEqual(said.length, 0);
+  assert.match(counted[0], /arrive:upload:watch median 2200ms/);
+  for (let i = 0; i < RECENT_N; i++) t.request(row('hub' + i, NOW, 5500, 500));
+  assert.match(said[0], /hub:upload:watch median 5000ms/);
 });

@@ -1,7 +1,7 @@
 'use strict';
 const { transcribe, shortenPauses, diarize, clipSeconds, extFor, wordTimes, cutFrom } = require('../lib/transcribe');
 const { startAfter, timedLine } = require('../lib/recording');
-const { latency, hubStage } = require('../lib/latency');
+const { latency, hubStages } = require('../lib/latency');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const express = require('express');
@@ -602,8 +602,8 @@ module.exports = function (ctx) {
         return res.json({ transcript: '', enqueued: false, ...(damaged ? { capture: 'damaged', ...damaged } : {}) });
       }
       // A dictation writes no row to be judged from, so its hub time is fed here (one over a minute per
-      // minute of audio, lib/latency.js hubStage).
-      if (dry) latency.sample(...hubStage(timing.audio_via, since(t0), dur, source));
+      // minute of audio, lib/latency.js hubStages).
+      if (dry) for (const [k, v] of hubStages(timing.audio_via, since(t0), dur, source, timing.audio_in_ms)) latency.sample(k, v);
       if (dry) {
         // `session`: a follow-up for that session, which the hub hands over itself (routes/sessions.js
         // deliverDictation). `delivering` tells the watch so; its own post with this id joins the delivery.
@@ -1071,6 +1071,10 @@ module.exports = function (ctx) {
   // delivering its backlog when the command lands; past this the clip is asked for instead. Well inside
   // the watch's own patience with the hub (Hub.hubPatience, 25s), so that upload still fits in it.
   const LIVE_WAIT_MS = 12 * 1000;
+  // A stream that delivers nothing for this long, counted from the ask, is not draining: its network is gone
+  // and only the socket has not noticed, so the clip is asked for now. One that is whole settles within
+  // about 1.3s of the ask.
+  const LIVE_QUIET_MS = 3000;
   // A live command's wait for its stream's audio above this is reported (normally ~100 ms).
   const LIVE_SLOW_MS = 2000;
   // A stream may begin a moment after the file (it opens once the microphone is live), so it is judged
@@ -1164,12 +1168,20 @@ module.exports = function (ctx) {
   });
 
   // The audio of a finished stream, written to `file` as m4a. { ok:false, why } when there is no such
-  // stream on this machine, it did not end with E, or it is still open after LIVE_WAIT_MS.
+  // stream on this machine, it did not end with E, or it is still open after
+  // LIVE_QUIET_MS with nothing arriving, or LIVE_WAIT_MS in all.
   async function liveAudio(id, file, dur) {
     const s = LIVE_ID.test(id) ? liveStreams.get(id) : null;
     if (!s) return { ok: false, why: 'unknown' };
     const t = Date.now();
-    const end = await Promise.race([s.ended, new Promise((r) => setTimeout(() => r(null), LIVE_WAIT_MS))]);
+    let end = null;
+    while (!end) {
+      const left = Math.min(t + LIVE_WAIT_MS, Math.max(t, s.lastByteAt || 0) + LIVE_QUIET_MS) - Date.now();
+      if (left <= 0) break;
+      let timer;
+      end = await Promise.race([s.ended, new Promise((r) => { timer = setTimeout(() => r(null), left); })]);
+      clearTimeout(timer);
+    }
     const endWaitMs = Date.now() - t;
     // When the stream settled against when this command asked for it: negative means it had already
     // settled before the command arrived, so any wait is not the stream's.

@@ -98,3 +98,10 @@ test("the TV app's failures are decided the same way, and named as the TV's", ()
   assert.ok(clientFailure(tv('guide-load-failed', { level: 'error', error: 'HTTP 401 https://hub/api/tv/guide' })));
   assert.equal(clientFailure(tv('wall-no-token', { level: 'error' })).message, 'tv wall-no-token');
 });
+
+test('the end listener losing its connection is counted; refused by the hub it is raised', () => {
+  const l = (error) => clientFailure({ src: 'watch', ev: 'live-end-failed', level: 'error', id: 'c1', error });
+  assert.equal(l('Error Domain=NSURLErrorDomain Code=-1005 "The network connection was lost."').occurrence, true);
+  const refused = l('status(400)');
+  assert.ok(refused && !refused.occurrence);
+});

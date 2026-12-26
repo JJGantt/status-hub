@@ -21,6 +21,10 @@
 // set, and is counted at the responder rather than raised.
 
 const FAILURE_NAME = /-(failed|broken)$/;
+// The listener for the hub's word to stop (Capture.swift watchForHubEnd) lost its connection. The recording
+// still ends by the watch's own silence or a press, and a network that broke the recording's stream too is
+// raised as `live-broken`, so it is counted. Any other failure of it (an HTTP status) is raised.
+const endListenerDropped = (l) => l.ev === 'live-end-failed' && /NSURLErrorDomain/.test(String(l.error));
 const HUB_5XX = /status(\(| )5\d\d\b|HTTP 5\d\d/;
 const TV_NOT_CONNECTED = 'the TV is off, or its app is not connected to the hub';
 
@@ -35,7 +39,7 @@ function clientFailure(l) {
   if (!l || !SOURCES.has(l.src) || typeof l.ev !== 'string') return null;
   const who = l.src;
   const ev = l.ev;
-  const occurrence = l.level === 'warn';
+  const occurrence = l.level === 'warn' || endListenerDropped(l);
   if (!(occurrence || l.level === 'error' || ev === 'error' || FAILURE_NAME.test(ev))) return null;
   if (l.also) return null;
   const why = l.error ?? l.why ?? l.msg ?? '';

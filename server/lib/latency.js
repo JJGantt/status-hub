@@ -40,6 +40,9 @@ const ms = (a, b) => {
 // medians over a fortnight of uploads: watch 790ms, web-quick 573ms, web 454ms, and a watch day runs
 // 1.1-1.5s), so a run of five watch dictations judged against a baseline of mostly web uploads read as
 // the hub doubling.
+// A watch UPLOAD is split in two, because the watch uploads mostly when its own network has just broken the
+// stream: `hub:upload:watch…` is the hub's work once the clip is in, and `arrive:upload:watch…` the body's
+// time on that network, which says nothing about the hub. A slower arrival is sent as an occurrence.
 const fromWatch = (source) => /^watch/.test(String(source || ''));
 function hubStage(via, hubMs, clipS, source) {
   const v = (via || 'upload') + (fromWatch(source) ? ':watch' : '');
@@ -53,10 +56,20 @@ function hubStage(via, hubMs, clipS, source) {
 // time, so a command spoken while one is running waits for it to end: its `pickup` is timed from that
 // end, and the whole wait is its own stage, `pickup:queued`. Counted as pickup, three quick follow-ups
 // in a window read as the worker being slow when it took each within a second of being free.
+function hubStages(via, hubMs, clipS, source, audioInMs) {
+  const v = via || 'upload';
+  if (v !== 'upload' || !fromWatch(source) || !(audioInMs >= 0 && audioInMs <= hubMs)) return [hubStage(via, hubMs, clipS, source)];
+  const [arrive, ms] = hubStage(via, audioInMs, clipS, source);
+  return [hubStage(via, hubMs - audioInMs, clipS, source), [arrive.replace(/^hub:/, ARRIVE), ms]];
+}
+const ARRIVE = 'arrive:';
+
 function stagesOf(timing, source, finishes = []) {
   const t = timing || {};
   const out = {};
-  if (Number.isFinite(t.hub_ms)) { const [k, v] = hubStage(t.audio_via, t.hub_ms, t.clip_s, source); out[k] = v; }
+  if (Number.isFinite(t.hub_ms)) {
+    for (const [k, v] of hubStages(t.audio_via, t.hub_ms, t.clip_s, source, t.audio_in_ms)) out[k] = v;
+  }
   const pickup = ms(t.hub_enqueued, t.worker_start);
   if (pickup != null) {
     const enqueued = Date.parse(t.hub_enqueued), start = Date.parse(t.worker_start);
@@ -93,7 +106,7 @@ function judge(samples, now = Date.now()) {
   };
 }
 
-function makeTracker({ report = (msg) => console.error(msg), now = () => Date.now() } = {}) {
+function makeTracker({ report = (msg) => console.error(msg), count = (msg) => console.warn(msg), now = () => Date.now() } = {}) {
   const series = new Map();   // stage → [{ at, ms }] oldest first
   const flagged = new Set();  // stages reported and not yet recovered
   const seenIds = new Set();  // a request's update arrives more than once
@@ -120,7 +133,7 @@ function makeTracker({ report = (msg) => console.error(msg), now = () => Date.no
     const v = judge(series.get(stage) || [], now());
     if (v.slow && !flagged.has(stage)) {
       flagged.add(stage);
-      report(`[latency] voice commands are slower: ${stage} median ${Math.round(v.recent)}ms over the last ` +
+      (stage.startsWith(ARRIVE) ? count : report)(`[latency] voice commands are slower: ${stage} median ${Math.round(v.recent)}ms over the last ` +
         `${RECENT_N}, against ${Math.round(v.baseline)}ms normally (${v.n} commands, 1-14 days old)`);
     } else if (flagged.has(stage) && v.recovered) {
       flagged.delete(stage);
@@ -171,4 +184,4 @@ function makeTracker({ report = (msg) => console.error(msg), now = () => Date.no
 // The hub's one tracker: fed by realtime (lib/realtime.js) and by dictations (routes/voice.js).
 const latency = makeTracker();
 
-module.exports = { latency, stagesOf, hubStage, judge, makeTracker, RECENT_N, BASELINE_MIN_N, SLOW_RATIO, SLOW_MIN_MS };
+module.exports = { latency, stagesOf, hubStage, hubStages, judge, makeTracker, RECENT_N, BASELINE_MIN_N, SLOW_RATIO, SLOW_MIN_MS };

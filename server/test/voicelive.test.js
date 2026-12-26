@@ -120,3 +120,41 @@ test('a command naming a stream that was lost asks for the clip', async () => {
   assert.equal(r.status, 409);
   assert.equal((await r.json()).why, 'lost');
 });
+
+// Opens a stream that sends one frame and stays open; the caller writes the rest.
+function openStream(id) {
+  const u = new URL(hub.base);
+  const req = http.request({ host: u.hostname, port: u.port, method: 'POST', path: `/api/voice-live?id=${id}&view=chat`,
+    headers: { 'X-Hub-Token': h.DEVICE_TOKEN, 'Content-Type': 'application/octet-stream', 'Transfer-Encoding': 'chunked' } });
+  req.on('error', () => {});
+  req.on('response', (r) => r.resume());
+  req.write(frame('A', Buffer.from('xx')));
+  return req;
+}
+
+test('a command naming a stream gone silent on an open socket is asked for the clip within seconds', async () => {
+  const id = crypto.randomUUID();
+  const req = openStream(id);
+  await pause(200);
+  const t = Date.now();
+  const r = await fromLive(id);
+  const took = Date.now() - t;
+  assert.equal(r.status, 409);
+  assert.equal((await r.json()).why, 'still open');
+  assert.ok(took >= 2500 && took < 6000, `took ${took}ms`);
+  req.destroy();
+});
+
+test('a command waits past that for a stream still delivering its backlog', async () => {
+  const id = crypto.randomUUID();
+  const req = openStream(id);
+  await pause(200);
+  const t = Date.now();
+  const answer = fromLive(id);
+  for (let i = 0; i < 5; i++) { await pause(900); req.write(frame('A', Buffer.from('yy'))); }
+  req.end(frame('E'));
+  const r = await answer;
+  // The bytes are not real audio, so the finished stream fails its remux: the point is that it was waited for.
+  assert.equal((await r.json()).why, 'remux');
+  assert.ok(Date.now() - t >= 4400);
+});

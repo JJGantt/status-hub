@@ -143,7 +143,8 @@ if (cmd === 'devices') {
       await api('POST', '/v1/bundleIdCapabilities', {
         data: {
           type: 'bundleIdCapabilities',
-          attributes: { capabilityType },
+          // Apple refuses Sign in with Apple without saying the id is its own primary App ID.
+          attributes: { capabilityType, ...(capabilityType === 'APPLE_ID_AUTH' ? { settings: [{ key: 'APPLE_ID_AUTH_APP_CONSENT', options: [{ key: 'PRIMARY_APP_CONSENT' }] }] } : {}) },
           relationships: { bundleId: { data: { type: 'bundleIds', id: bid.id } } },
         },
       });

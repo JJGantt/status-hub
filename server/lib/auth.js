@@ -19,6 +19,10 @@
 //     loads a page with it is moved onto a session (`upgrade`), so its stored cookie becomes
 //     revocable.
 //
+// Beside them, the STYLE SEARCH token, STYLE_SEARCH_TOKEN, signs nobody in: in a header it lets a GET of
+// the routes in STYLE_SEARCH_PATHS through and nothing else. It is for the rented Mac, whose admins are
+// not only Jared, so that machine never holds a credential that opens the hub.
+//
 // GUESSING. Sessions, the device token and the device cookie are random, so guessing them is hopeless;
 // the password and the password-derived token are not, since each is only as strong as the password.
 // Every way to try one (POST /login, a header, the cookie) draws on ONE budget per client address
@@ -32,6 +36,9 @@
 // credential answers 503 rather than 401, so a deploy never bounces a signed-in page to /login.
 const crypto = require('crypto');
 const { logged } = require('./httpfail');
+
+// What non-local-frame's holiday worker asks the hub for: its searches, and the usage that paces them.
+const STYLE_SEARCH_PATHS = new Set(['/api/bing-images', '/api/wiki-image', '/api/usage']);
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 3650;   // ten years: signing in is meant to be one-time
 
@@ -115,7 +122,7 @@ function guessLimit({ windowMs = GUESS_WINDOW_MS, max = GUESS_MAX } = {}) {
 // the device cookie, which are checked against random secrets and never against the password.
 const passwordShaped = (v) => !!v && !/^[sd]\./.test(v);
 
-function createAuth({ password, deviceToken, signingKey, supabaseUrl, supabaseKey }) {
+function createAuth({ password, deviceToken, styleSearchToken, signingKey, supabaseUrl, supabaseKey }) {
   if (!signingKey) throw new Error('createAuth: signingKey (HUB_SIGNING_KEY) is required');
   const SESSION_KEY = crypto.createHmac('sha256', signingKey).update('status-hub session mac').digest();
   const sessionMac = (secret) => crypto.createHmac('sha256', SESSION_KEY).update(sha256hex(secret)).digest('hex');
@@ -211,6 +218,11 @@ function createAuth({ password, deviceToken, signingKey, supabaseUrl, supabaseKe
   // The device token in a header. Never read from the URL: a token there ends up in proxy and history logs.
   const deviceRequest = (req) => isDeviceToken(headerToken(req));
 
+  // A GET of a STYLE_SEARCH_PATHS route carrying the style search token. Kept out of `identify`, so it is
+  // never taken for a sign-in by anything else that asks who a request is.
+  const styleSearchRequest = (req) => !!styleSearchToken && req.method === 'GET' && STYLE_SEARCH_PATHS.has(req.path)
+    && safeEqual(headerToken(req), styleSearchToken);
+
   const cookie = (value) => `hub=${value}; Max-Age=${COOKIE_MAX_AGE}; Path=/; HttpOnly; Secure; SameSite=Lax`;
   const setDeviceCookie = (res) => res.setHeader('Set-Cookie', cookie(DEVICE_COOKIE));
 
@@ -258,7 +270,7 @@ function createAuth({ password, deviceToken, signingKey, supabaseUrl, supabaseKe
   }
 
   return { PASSWORD_TOKEN, start, onChange, identify, refused, mayGuess, failGuess, authed, isDeviceToken,
-           deviceRequest, setDeviceCookie, login, upgrade, list, revoke, clientIp };
+           deviceRequest, styleSearchRequest, setDeviceCookie, login, upgrade, list, revoke, clientIp };
 }
 
 // The auth gate, mounted by server.js between `pub` and `gated`. A credential is any of the three above,
@@ -269,6 +281,7 @@ function createAuth({ password, deviceToken, signingKey, supabaseUrl, supabaseKe
 // token is never logged. Nothing else is ever signed in by `?token=`.
 function createGate(auth) {
   async function hubGate(req, res, next) {
+    if (auth.styleSearchRequest(req)) return next();
     const q = typeof req.query.token === 'string' ? req.query.token : '';
     const nav = isNavigation(req);
     const who = auth.identify(req);

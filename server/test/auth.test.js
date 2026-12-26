@@ -18,6 +18,33 @@ async function login(password = h.PASSWORD, ip = freshIp(), headers = {}) {
     headers: { 'Fly-Client-IP': ip, 'User-Agent': h.SAFARI, ...headers } });
 }
 
+describe('the style search token', () => {
+  const TOKEN = 'style-search-test-token';
+  let own;
+  before(async () => { own = await h.startHub(supa, { STYLE_SEARCH_TOKEN: TOKEN }); });
+  after(() => own.stop());
+  const ask = async (p, init = {}) => (await own.req(p, { ...init,
+    headers: { 'X-Hub-Token': TOKEN, 'Fly-Client-IP': freshIp(), ...(init.headers || {}) } })).status;
+  test('opens the two image routes and usage', async () => {
+    assert.equal(await ask('/api/bing-images'), 400);   // past the gate: the route refuses a missing q
+    assert.equal(await ask('/api/wiki-image'), 400);
+    assert.notEqual(await ask('/api/usage'), 401);
+  });
+  test('opens nothing else: other routes, other methods, pages, a cookie or the URL', async () => {
+    assert.equal(await ask('/api/todos'), 401);
+    assert.equal(await ask('/api/auth/sessions'), 401);
+    assert.equal(await ask('/api/notify', { method: 'POST', body: '{}' }), 401);
+    assert.equal(await ask('/api/bing-images', { method: 'POST', body: '{}' }), 401);
+    assert.equal(await ask('/', { headers: h.NAV }), 302);
+    assert.equal(await ask('/api/bing-images', { headers: { 'X-Hub-Token': '', Cookie: `hub=${TOKEN}` } }), 401);
+    assert.equal(await ask(`/api/bing-images?token=${TOKEN}`, { headers: { 'X-Hub-Token': '' } }), 401);
+  });
+  test('a hub with no such token set accepts neither it nor an empty one', async () => {
+    assert.equal(await status('/api/bing-images', { headers: { 'X-Hub-Token': TOKEN, 'Fly-Client-IP': freshIp() } }), 401);
+    assert.equal(await status('/api/bing-images', { headers: { 'X-Hub-Token': '', 'Fly-Client-IP': freshIp() } }), 401);
+  });
+});
+
 describe('the gate, unauthenticated', () => {
   test('an API route answers 401', async () => assert.equal(await status('/api/todos'), 401));
   test('a page redirects to /login', async () => {

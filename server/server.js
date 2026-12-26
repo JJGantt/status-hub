@@ -49,6 +49,7 @@ if (!HUB_SIGNING_KEY) {
 }
 const rowSigner = createRowSigner(HUB_SIGNING_KEY);   // lib/rowsign.js: door_commands carry its token
 const auth = createAuth({ password: HUB_PASSWORD, deviceToken: TV_TOKEN, signingKey: HUB_SIGNING_KEY,
+                          styleSearchToken: process.env.STYLE_SEARCH_TOKEN || '',
                           supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_KEY });
 auth.start();
 publishFallbackConfig({ auth, supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_KEY });

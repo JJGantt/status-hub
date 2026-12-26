@@ -761,6 +761,11 @@ uses is `cg_orders_model_first` / `cg_orders_model_second` (§7).
   which WKWebView's lacks) is moved onto a session (`via = 'upgrade'`). It is a password equivalent
   and ends only when `HUB_PASSWORD` changes.
 
+**The style search token** `STYLE_SEARCH_TOKEN` (a Fly secret) signs nobody in: in a header it opens a GET of
+`/api/bing-images`, `/api/wiki-image` and `/api/usage` (`STYLE_SEARCH_PATHS`) and nothing else, never a page and
+never a write. The rented Mac holds it as the `HUB_TOKEN` of its copy of `bin/hub` (non-local-frame
+`docs/rented-mac.md`); `TV_TOKEN` never goes there, because the provider's admins can read that Mac's files.
+
 **Signing devices out**, without changing the password:
 
     bin/hub GET /api/auth/sessions                          # every session: id, created, user agent, ip

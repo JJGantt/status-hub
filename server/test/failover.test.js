@@ -198,3 +198,23 @@ describe('presenceReady', () => {
     assert.match(presenceReady('mac', beat({}), { now, agent: 'codex' }).why, /Codex is not signed in/);
   });
 });
+
+describe('the rented Mac', () => {
+  const { createDesk, machineOf } = require('../lib/failover');
+  const desk = (mode, row) => createDesk({ SUPABASE_URL: 'http://x', SUPABASE_KEY: 'k', rowSigner: null,
+    sb: async (q) => { if (mode instanceof Error) throw mode; return q.startsWith('app_settings') ? (mode ? [{ value: mode }] : []) : (row ? [row] : []); } });
+  const beat = (info = {}) => ({ last_seen: new Date().toISOString(), info });
+  test('nothing falls over to it, and its answer is never followed elsewhere', () => {
+    for (const m of ['pi', 'mac', 'fly']) assert.ok(!failoverOrder(m).includes('rented'), m);
+    assert.equal(parseHandoff('rented Mac: handed to the Mac as abc'), null);
+    assert.deepEqual(['rented-desk', 'desk', 'fly-desk', 'pi-desk', null].map(machineOf), ['rented', 'mac', 'fly', 'pi', 'pi']);
+  });
+  test('it is reached only with its switch on and a fresh beat', async () => {
+    assert.equal(await desk('on', beat()).machineAwake('rented'), true);
+    for (const mode of ['off', 'test', null]) assert.equal(await desk(mode, beat()).machineAwake('rented'), false, String(mode));
+    assert.equal(await desk('on', null).machineAwake('rented'), false);
+    assert.equal(await desk('on', { last_seen: new Date(Date.now() - 600e3).toISOString() }).machineAwake('rented'), false);
+    assert.equal(await desk(new Error('read failed')).machineAwake('rented'), false);
+    assert.equal((await desk('on', beat({ login_expires_at: null })).deps().ready('rented')).ok, false);
+  });
+});

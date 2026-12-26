@@ -15,9 +15,12 @@
 const crypto = require('crypto');
 const { signDeskCommand } = require('./rowsign');
 
-const DESK_WORKER = { pi: 'pi-desk', mac: 'desk', fly: 'fly-desk' };
-const NAME = { pi: 'Pi', mac: 'Mac', fly: 'Fly machine' };
-const machineOf = (worker) => (worker === 'desk' ? 'mac' : worker === 'fly-desk' ? 'fly' : 'pi');
+// `rented` is the Mac in a data center (voice-pipeline rented-desk/): never a fallback for another machine, and its
+// sessions never move. The hub only reaches sessions already there; starting one is data-layer's start_session.
+const DESK_WORKER = { pi: 'pi-desk', mac: 'desk', fly: 'fly-desk', rented: 'rented-desk' };
+const NAME = { pi: 'Pi', mac: 'Mac', fly: 'Fly machine', rented: 'rented Mac' };
+const machineOf = (worker) => (worker === 'desk' ? 'mac' : worker === 'fly-desk' ? 'fly' : worker === 'rented-desk' ? 'rented' : 'pi');
+const STAYS = 'sessions on the rented Mac stay there';
 
 /** The order to try machines in, `first` first: the other home machine before Fly, and Fly last. */
 function failoverOrder(first) {
@@ -197,12 +200,26 @@ function createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, rowSigner, DESK_STALE_S = 
     return { cancelled: false, status: String((row && row.status) || 'missing'), detail: String((row && row.detail) || '') };
   }
 
+  /** The rented Mac: its switch (app_settings.rented_desk) on, and beating. A failed read is a no. */
+  async function rentedReady() {
+    try {
+      const [mode, row] = await Promise.all([sb('app_settings?key=eq.rented_desk&select=value'),
+        sb('worker_presence?worker=eq.rented-desk&select=last_seen,info')]);
+      if (!mode || !mode[0] || mode[0].value !== 'on') return { ok: false, why: 'the rented Mac is switched off for sessions' };
+      return presenceReady('rented', row && row[0], { staleS: DESK_STALE_S });
+    } catch (e) {
+      console.error('[desk] reading the rented Mac\'s state failed, treating it as down:', e);
+      return { ok: false, why: 'the rented Mac is not responding' };
+    }
+  }
+
   /** Readiness of all three, read once per routing so every hop agrees. Fly is woken only when reached. */
   function deps(agent = 'claude', { onSend } = {}) {
     let homes = null;
     return {
       confirmMs: CONFIRM_MS,
       ready: async (m) => {
+        if (m === 'rented') return rentedReady();
         if (m === 'fly') return (await wakeFly()) ? { ok: true } : { ok: false, why: 'the Fly machine did not start' };
         homes = homes || sb('worker_presence?worker=in.(desk,pi-desk)&select=worker,last_seen,info').catch((e) => { console.error('[desk] presence read failed, treating every home machine as down:', e); return []; });
         const row = ((await homes) || []).find((r) => r.worker === DESK_WORKER[m]);
@@ -218,6 +235,7 @@ function createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, rowSigner, DESK_STALE_S = 
   /** Is the machine beating right now (Fly: did it answer a wake)? A beat alone, as data-layer machineAwake. */
   async function machineAwake(machine) {
     if (machine === 'fly') return wakeFly();
+    if (machine === 'rented') return (await rentedReady()).ok;
     try {
       const rows = await sb(`worker_presence?worker=eq.${DESK_WORKER[machine]}&select=last_seen`);
       const t = rows && rows[0] && rows[0].last_seen;
@@ -273,4 +291,4 @@ function createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, rowSigner, DESK_STALE_S = 
   return { CONFIRM_MS, awaitVerdict, cancel, deps, machineAwake, mirrored, onCommand, patchRows, resumeMirrored, wakeFly };
 }
 
-module.exports = { DESK_WORKER, NAME, createDesk, failoverOrder, machineOf, parseHandoff, presenceReady, routeCommand, settle };
+module.exports = { DESK_WORKER, NAME, STAYS, createDesk, failoverOrder, machineOf, parseHandoff, presenceReady, routeCommand, settle };

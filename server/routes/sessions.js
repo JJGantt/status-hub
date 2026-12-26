@@ -3,7 +3,7 @@ const { NOTHING_SAID } = require('../lib/transcribe');
 const { unconfirmedThread } = require('../lib/outcomes');
 const crypto = require('crypto');
 const express = require('express');
-const { NAME: MACHINE_NAME, createDesk, failoverOrder, machineOf, routeCommand, settle } = require('../lib/failover');
+const { NAME: MACHINE_NAME, STAYS, createDesk, failoverOrder, machineOf, routeCommand, settle } = require('../lib/failover');
 const { fail } = require('../lib/httpfail');
 const { signDeskCommand } = require('../lib/rowsign');
 
@@ -18,7 +18,7 @@ module.exports = function (ctx) {
   // writes work for them: `repos` is scanned + written there, `desk_commands` is drained there (pi-desk on
   // the Pi and on Fly, the orchestrator on the Mac). Where a command goes when its machine cannot take it
   // is lib/failover.js — the same rules as data-layer's desk.ts.
-  const MACHINE_COLOR = { mac: '#7d848f', pi: '#4fae72', fly: '#9a7fe0' };
+  const MACHINE_COLOR = { mac: '#7d848f', pi: '#4fae72', fly: '#9a7fe0', rented: '#c98b3c' };
   const desk = createDesk({ SUPABASE_URL, SUPABASE_KEY, sb, rowSigner, DESK_STALE_S });
   const { machineAwake } = desk;
 
@@ -55,6 +55,7 @@ module.exports = function (ctx) {
    */
   async function moveElsewhere(row, extra = {}, routeDeps) {
     if (row.agent === 'codex') return { kind: 'unmovable', why: 'it is a Codex session, which is not mirrored' };
+    if (machineOf(row.worker) === 'rented') return { kind: 'unmovable', why: STAYS };
     if (!row.claude_session_id) return { kind: 'unmovable', why: 'it has no transcript recorded' };
     if (!(await desk.mirrored(row.claude_session_id))) return { kind: 'unmovable', why: 'nothing of its conversation has been mirrored' };
     const source = machineOf(row.worker);
@@ -574,6 +575,7 @@ module.exports = function (ctx) {
   async function transferSession(row) {
     const source = machineOf(row.worker);
     const to = source === 'pi' ? 'mac' : 'pi';
+    if (source === 'rented') return { status: 400, body: { error: STAYS } };
     if (!row.claude_session_id) return { status: 400, body: { error: 'no transcript recorded for that session' } };
     if (row.agent === 'codex') return { status: 400, body: { error: 'Codex sessions stay on the machine that started them' } };
     const order = failoverOrder(to).filter((m) => m !== source);

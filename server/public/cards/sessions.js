@@ -106,7 +106,7 @@ function paint(p, d) {
   }
   if (p.head) {
     p.head.innerHTML = `<span class="hw-sess-name">${pinMark(d, on)}${esc(name(on))}</span>` +
-      `<span class="hw-sess-where">${esc(on.repo)} · ${on.worker === 'desk' ? 'Mac' : on.worker === 'fly-desk' ? 'Fly' : 'Pi'}</span>`;
+      `<span class="hw-sess-where">${esc(on.repo)} · ${on.worker === 'desk' ? 'Mac' : on.worker === 'fly-desk' ? 'Fly' : on.worker === 'rented-desk' ? 'Rented Mac' : 'Pi'}</span>`;
   }
   if (p.reply) paintTurn(p.reply, on);
 }

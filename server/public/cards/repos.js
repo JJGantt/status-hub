@@ -547,7 +547,7 @@ function paintHead() {
   if (!el || !d) return;
   const t = el.querySelector('.sv-title'), w = el.querySelector('.sv-where');
   if (t) t.textContent = nameOf(d);
-  if (w) w.textContent = cur.orch ? '' : d.worker === 'desk' ? 'Mac' : d.worker === 'fly-desk' ? 'Fly' : 'Pi';
+  if (w) w.textContent = cur.orch ? '' : d.worker === 'desk' ? 'Mac' : d.worker === 'fly-desk' ? 'Fly' : d.worker === 'rented-desk' ? 'Rented Mac' : 'Pi';
   // An incident run is framed as an alert while it is open, as its row is in every list.
   const sv = el.querySelector('.sv');
   if (sv) { sv.classList.toggle('incident', !!d.incident); sv.classList.toggle('codex', !!d.codex); }

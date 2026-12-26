@@ -64,7 +64,7 @@ still dispatch to it and report back.
 | column | meaning |
 |---|---|
 | `id` | the tmux name (`hub-<repo>-<ts>`) on the Pi, `mac-<cmd8>` on the Mac |
-| `worker` | `pi-desk`, `desk` or `fly-desk` — which machine owns it (Pi, Mac, Fly) |
+| `worker` | `pi-desk`, `desk`, `fly-desk` or `rented-desk` — which machine owns it (Pi, Mac, Fly, the rented Mac) |
 | `agent` | `claude` (Claude Code) or `codex` (OpenAI's Codex CLI) — what runs in it; § Codex sessions |
 | `model` | the Claude model it was started on (`start_session`'s `model`), or null for the default, Opus; every relaunch reads it |
 | `origin` | `dispatched` (we started it) or `adopted` (opened by hand) |
@@ -309,6 +309,11 @@ the wrong one. On a room-mic turn `follow_up` still demands an explicit handoff 
 "tell it to"), because the mic hears the whole room; on a deliberate turn (watch, phone, typed, the ESP's
 wake word) a reply that plainly answers a session's message posted in the thread is a handoff too — the
 worker names those messages by session in the replayed thread, and the model sends the reply there.
+
+**The rented Mac** (`rented-desk`, shown as `Rented Mac`; voice-pipeline `rented-desk/README.md`) is outside the order below.
+A session starts there only through the data MCP's `start_session` naming it, for non-local-frame, while
+`app_settings.rented_desk` is `on`; nothing falls over to it and its sessions never move. With it off or silent, words for a
+session there start a new session on an ordinary machine.
 
 **Nothing waits on one machine while another could run it.** Work goes to the machine asked for,
 and when that one cannot take it NOW to the next: from the Pi the Mac, from the Mac the Pi, and Fly

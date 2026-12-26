@@ -49,12 +49,21 @@ function hubStage(via, hubMs, clipS, source) {
 }
 
 // The stages of one command, as { stage: ms }. `source` is the row's own column (watch-cmd, web-quick…).
-function stagesOf(timing, source) {
+// `finishes` is when the same worker's earlier runs ended, in epoch ms. A worker runs one command at a
+// time, so a command spoken while one is running waits for it to end: its `pickup` is timed from that
+// end, and the whole wait is its own stage, `pickup:queued`. Counted as pickup, three quick follow-ups
+// in a window read as the worker being slow when it took each within a second of being free.
+function stagesOf(timing, source, finishes = []) {
   const t = timing || {};
   const out = {};
   if (Number.isFinite(t.hub_ms)) { const [k, v] = hubStage(t.audio_via, t.hub_ms, t.clip_s, source); out[k] = v; }
   const pickup = ms(t.hub_enqueued, t.worker_start);
-  if (pickup != null) out.pickup = pickup;
+  if (pickup != null) {
+    const enqueued = Date.parse(t.hub_enqueued), start = Date.parse(t.worker_start);
+    const free = Math.max(enqueued, ...finishes.filter((f) => f <= start));
+    out.pickup = start - free;
+    if (free > enqueued) out['pickup:queued'] = pickup;
+  }
   // From the worker's start, not the hub's receipt: everything before it is already the hub and pickup
   // stages, and counting it again reports one slow upload or long clip under two stages, in a window
   // that a single delayed upload can double.
@@ -88,6 +97,18 @@ function makeTracker({ report = (msg) => console.error(msg), now = () => Date.no
   const series = new Map();   // stage → [{ at, ms }] oldest first
   const flagged = new Set();  // stages reported and not yet recovered
   const seenIds = new Set();  // a request's update arrives more than once
+  const finishes = new Map(); // worker → when its latest runs ended, epoch ms
+
+  // Every update of a row passes here, counted already or not: a run's end is stamped after its first output.
+  function noteFinish(timing) {
+    const at = Date.parse(timing && timing.finished);
+    if (!timing || !timing.worker || !Number.isFinite(at)) return;
+    const f = finishes.get(timing.worker) || [];
+    if (!f.includes(at)) f.push(at);
+    if (f.length > KEEP) f.shift();
+    finishes.set(timing.worker, f);
+  }
+  const stages = (row) => stagesOf(row.timing, row.source, finishes.get(row.timing && row.timing.worker));
 
   function add(stage, at, value) {
     const s = series.get(stage) || [];
@@ -112,9 +133,10 @@ function makeTracker({ report = (msg) => console.error(msg), now = () => Date.no
     // rather than raised again: a restart forgets both the flag and the dictation samples (which write
     // no row) that may have shown it recovering, and would otherwise re-report the same samples.
     seed(rows) {
+      for (const r of rows) if (r) noteFinish(r.timing);
       for (const r of rows) {
         if (!r || !r.id || seenIds.has(r.id)) continue;
-        const st = stagesOf(r.timing, r.source);
+        const st = stages(r);
         if (!st.first_output && !Object.keys(st).some((k) => k.startsWith('hub:'))) continue;
         seenIds.add(r.id);
         const at = Date.parse(r.created_at) || now();
@@ -132,10 +154,11 @@ function makeTracker({ report = (msg) => console.error(msg), now = () => Date.no
     // A voice_requests row as realtime delivers it. Counted once, when the worker has stamped its first
     // output (the run is far enough along that every stage is known).
     request(row) {
+      if (row) noteFinish(row.timing);
       if (!row || !row.id || seenIds.has(row.id) || !row.timing || !row.timing.first_output) return;
       seenIds.add(row.id);
       if (seenIds.size > KEEP * 4) seenIds.clear();
-      const st = stagesOf(row.timing, row.source);
+      const st = stages(row);
       for (const [k, v] of Object.entries(st)) add(k, now(), v);
       for (const k of Object.keys(st)) check(k);
     },

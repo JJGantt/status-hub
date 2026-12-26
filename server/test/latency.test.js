@@ -125,3 +125,55 @@ test('tracker: a run of longer dictations that each go faster per minute is no r
   assert.strictEqual(reports.length, 1);
   assert.match(reports[0], /hub:upload:per-audio-min/);
 });
+
+// The commands of 2026-12-26: [enqueued, worker_start, finished]; the second and the last two were spoken
+// while the one before was still running, and each was taken within about a second of that run's end.
+const QUEUED = [
+  ['16:15:05.617', '16:15:06.748', '16:15:31.200'],
+  ['16:15:13.655', '16:15:32.443', '16:15:41.745'],
+  ['16:42:30.628', '16:42:31.801', '16:43:03.100'],
+  ['16:42:44.759', '16:43:04.685', '16:43:20.006'],
+  ['16:43:16.419', '16:43:20.528', '16:43:39.100'],
+];
+const at = (hms) => `2026-12-26T${hms}Z`;
+const command = (id, [enq, start, fin], worker = 'fly') => {
+  const timing = { hub_ms: 500, hub_enqueued: at(enq), worker_start: at(start), first_output: new Date(Date.parse(at(start)) + 1500).toISOString(), worker };
+  return { answering: { id, timing }, done: { id, timing: { ...timing, finished: at(fin) } } };
+};
+const pickupHistory = () => Array.from({ length: 20 }, (_, i) => {
+  const e = Date.parse(at('12:00:00')) - 3 * DAY + i * 600000, iso = (ms) => new Date(ms).toISOString();
+  return { id: 'old' + i, created_at: iso(e), timing: { hub_ms: 500, worker: 'fly', hub_enqueued: iso(e), worker_start: iso(e + 1000), first_output: iso(e + 2500), finished: iso(e + 9000) } };
+});
+
+test('tracker: commands spoken while the one before is running are no slow pickup', () => {
+  const said = [];
+  const t = makeTracker({ report: (m) => said.push(m), now: () => Date.parse(at('16:44:00')) });
+  t.seed(pickupHistory());
+  QUEUED.forEach((c, i) => { const r = command('q' + i, c); t.request(r.answering); t.request(r.done); });
+  assert.deepStrictEqual(said, []);
+  for (const s of t._series.get('pickup').slice(-RECENT_N)) assert.ok(s.ms < 1700, `pickup ${s.ms}`);
+  // The wait itself is still measured, apart.
+  assert.deepStrictEqual(t._series.get('pickup:queued').map((s) => s.ms), [18788, 19926, 4109]);
+});
+
+test('tracker: the same waits with nothing running ahead, or only on another worker, are reported', () => {
+  for (const other of [false, true]) {
+    const said = [];
+    const t = makeTracker({ report: (m) => said.push(m), now: () => Date.parse(at('16:44:00')) });
+    t.seed(pickupHistory());
+    QUEUED.forEach((c, i) => {
+      const r = command('q' + i, c);
+      if (other) t.request({ id: 'p' + i, timing: { worker: 'pi', finished: at(c[2]) } });
+      t.request(r.answering);
+    });
+    assert.ok(said.some((m) => /slower: pickup median 4109ms/.test(m)), said.join('\n'));
+  }
+});
+
+test('tracker: a worker slow to take the next command once free is reported', () => {
+  const said = [];
+  const t = makeTracker({ report: (m) => said.push(m), now: () => Date.parse(at('16:44:00')) });
+  t.seed([...pickupHistory(), { id: 'ahead', created_at: at('16:00:00'), timing: { hub_ms: 500, worker: 'fly', finished: at('16:00:10') } }]);
+  for (let i = 0; i < RECENT_N; i++) t.request(command('s' + i, ['16:00:05', '16:00:20', '16:00:30']).answering);
+  assert.strictEqual(said.filter((m) => /slower: pickup median 10000ms/.test(m)).length, 1);
+});

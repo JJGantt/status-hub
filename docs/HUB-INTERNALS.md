@@ -2319,7 +2319,10 @@ one window read a run of long dictations as a regression; a clip of 30s to a min
 among short ones read as a regression; a clip from the watch, `source` `watch…`, is judged under
 `hub:<audio_via>:watch` and its bands, because its body arrives over the watch's own network and takes
 most of a second where the phone's and the web's take tens of milliseconds, so a run of five watch
-dictations against a baseline of mostly web uploads read as the hub doubling), `pickup` (`hub_enqueued` to `worker_start`) and `first_output` (`worker_start` to
+dictations against a baseline of mostly web uploads read as the hub doubling), `pickup` (`hub_enqueued` to `worker_start`; a
+worker runs one command at a time, so for one spoken while its worker was still on another it is timed from
+that run's `finished`, and the whole wait is a stage of its own, `pickup:queued`, judged only against other
+queued commands) and `first_output` (`worker_start` to
 the model's first output: the wait before that is the hub and pickup stages already, and counting it
 again lets one upload held up by the watch's network handoff double this stage's 5-command median). A command counts when realtime delivers its row
 with `first_output` stamped; the last fortnight is read once when realtime starts. A stage is reported,

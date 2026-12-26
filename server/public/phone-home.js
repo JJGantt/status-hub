@@ -118,6 +118,7 @@ restore();
 // day, the surf plots' offset, both heat maps' selected day, the muscle sheet, an open section sheet,
 // a session opened over the repos list); this handler is what THIS page owns — the three rails, every
 // list's scroll, the pane it lands on, and the thread at its newest message.
+let homeFrame = 0;   // the reset's second landing on home; a pane asked for since cancels it
 window.addEventListener('hubreset', () => {
   dragged = false; weeksBack = 0;
   restore();
@@ -128,7 +129,13 @@ window.addEventListener('hubreset', () => {
   }
   // The pane it opens on. Instant, not smooth: this is the page as loaded, not a navigation.
   const pn = document.getElementById('wallpanes');
-  if (pn) pn.scrollLeft = pn.clientWidth;
+  if (!pn) return;
+  const home = () => { pn.scrollLeft = pn.clientWidth; };
+  home();
+  // And on the next frame: a smooth scroll still running (`__showPane`) adds its last step after this one,
+  // which leaves the page resting part way off home.
+  cancelAnimationFrame(homeFrame);
+  homeFrame = requestAnimationFrame(home);
 });
 
 // ---- what is running -----------------------------------------------------
@@ -395,6 +402,7 @@ if (panes) {
     const el = panes.querySelector(`.pane-${String(name).replace(/[^a-z]/g, '')}`);
     if (!el) return false;
     panes.dataset.chosen = '1';
+    cancelAnimationFrame(homeFrame);
     // Kept now rather than by the scroll listener's debounce, which a reload in the next 200ms (a
     // notification tap bringing a stale page forward) would beat.
     try { sessionStorage.setItem(PANE_KEY, String(Math.round(el.offsetLeft / panes.clientWidth))); } catch (_) {}

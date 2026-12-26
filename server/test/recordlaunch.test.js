@@ -5,7 +5,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const h = require('./harness');
-const { CHROME, opts, js, until, tap, open, close } = require('./phonepage');
+const { CHROME, opts, sleep, js, until, tap, open, close } = require('./phonepage');
 
 const APP = `window.__sent = []; window.webkit = { messageHandlers: { nativeRec: { postMessage: (m) => window.__sent.push(m) } } };
   window.__app = (d) => document.dispatchEvent(new CustomEvent('hub:nativerec', { detail: { id: window.__sent.filter((m) => m.op === 'start').pop().id, ...d } }));`;
@@ -61,4 +61,24 @@ test('the microphone button sends it, and nothing starts while it is going up', 
 test('a page on its way out does not take a recording', opts, async () => {
   assert.equal(await js(`(() => { dispatchEvent(new Event('pagehide')); const r = window.__startVoiceCommand(); dispatchEvent(new Event('pageshow')); return r; })()`), false);
   assert.equal(await js(starts), 2);
+});
+
+const pane = `document.getElementById('wallpanes')`;
+const offHome = `Math.abs(${pane}.scrollLeft - ${pane}.clientWidth)`;
+
+test('a reset lands on home from any point of a slide to another pane, and stays there', opts, async () => {
+  for (const ms of [20, 50, 100, 150, 200]) {
+    await js(`(async () => { window.__showPane('repos'); await new Promise((r) => setTimeout(r, ${ms}));
+      dispatchEvent(new CustomEvent('hubreset')); })()`);
+    await sleep(600);
+    const off = await js(offHome);
+    assert.ok(off < 1, `${off} px off home after a reset ${ms} ms into the slide`);
+  }
+});
+
+test('a pane asked for right after a reset is the one shown', opts, async () => {
+  await js(`dispatchEvent(new CustomEvent('hubreset')); window.__showPane('repos')`);
+  await until(`Math.abs(${pane}.scrollLeft - ${pane}.querySelector('.pane-repos').offsetLeft) < 2`, 'the sessions pane');
+  await sleep(300);
+  assert.ok(await js(`Math.abs(${pane}.scrollLeft - ${pane}.querySelector('.pane-repos').offsetLeft) < 2`), 'and it stays');
 });

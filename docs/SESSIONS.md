@@ -324,7 +324,9 @@ Fly session machine (`fly-desk`, shown as `Fly`) is always there: stopped until 
 `/wake` starts it (Fly's proxy holds the request until the host is listening, so a 200 means it is
 up), with no browser and no Remote Control, which is why it is last (voice-pipeline
 `fly-desk/README.md`). On Fly nothing is refused for capacity: it launches anyway, and a shortage
-there is a console.error. A command a consumer finds already older than `COMMAND_TTL_S`, or claimed and
+there is a console.error. The data MCP's `start_session` can also name Fly (`machine: 'fly'`): the session
+starts there first, then the Pi, then the Mac, and with four sessions already running on Fly a named one
+starts on the Pi instead (data-layer `FLY_NAMED_MAX`). A command a consumer finds already older than `COMMAND_TTL_S`, or claimed and
 never finished, is sent to Fly rather than dead-lettered (`flyCommandFor`). An expired login on the
 machine asked for also starts one session in the `health` repo to renew it
 (`health/runbooks/claude-login.md`). Only when Fly too fails is the work kept whole in

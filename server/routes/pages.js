@@ -53,6 +53,7 @@ module.exports = function (ctx) {
   // wallmode.js can put it on the TV when wall_mode says 'calendar'.
   const ALARM_HTML = fs.readFileSync(path.join(__dirname, '..', 'public', 'alarm.html'), 'utf8');
   const CAL_HTML = fs.readFileSync(path.join(__dirname, '..', 'public', 'calendar.html'), 'utf8');
+  const IMAGE_EDIT_HTML = fs.readFileSync(path.join(__dirname, '..', 'public', 'image-edit.html'), 'utf8');
   const SURF_HTML = fs.readFileSync(path.join(__dirname, '..', 'public', 'surf.html'), 'utf8');
   const TV_CAL_HTML = fs.readFileSync(path.join(__dirname, '..', 'public', 'tv-calendar.html'), 'utf8');
 
@@ -100,6 +101,11 @@ module.exports = function (ctx) {
   gated.get('/alarm', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.type('html').send(ALARM_HTML);
+  });
+  // Edit one part of a photo with the image model (docs/IMAGE-EDIT.md).
+  gated.get('/image-edit', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(IMAGE_EDIT_HTML);
   });
   // Two pages on purpose: wallmode.js switches only kiosk paths, so a spoken "put the calendar on
   // the TV" moves /tv-calendar and never yanks a phone sitting on /calendar.

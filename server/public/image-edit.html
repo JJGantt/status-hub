@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0d10">
+<title>Image edit</title>
+<!-- Pick a photo, drag a box on it, say the change: only the box goes to the image model, and what comes back is put
+     in its place. docs/IMAGE-EDIT.md. -->
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:#0b0d10; color:#e9edf2; overflow:hidden; overscroll-behavior:none;
+    font:500 16px/1.3 -apple-system, system-ui, sans-serif; }
+  body { position:fixed; inset:0 0 auto 0; display:flex; flex-direction:column; user-select:none; -webkit-user-select:none; }
+  header { display:flex; align-items:center; gap:4px; padding:max(6px,env(safe-area-inset-top)) 6px 6px; }
+  header .gap { flex:1; }
+  button, label.b { font:inherit; font-weight:600; color:#e9edf2; background:none; border:0; border-radius:10px; min-height:44px; padding:0 12px;
+    display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer; touch-action:manipulation; }
+  button:active, label.b:active { background:#1b2027; }
+  button:disabled { color:#4a535f; cursor:default; }
+  #stage { position:relative; flex:1; min-height:0; overflow:hidden; touch-action:none; cursor:crosshair; background:#050607; }
+  #photo { position:absolute; left:0; top:0; transform-origin:0 0; }
+  #photo img, #edits, #edits canvas { position:absolute; left:0; top:0; pointer-events:none; -webkit-user-drag:none; }
+  #photo img, #far { position:absolute; left:0; top:0; width:100%; height:100%; }
+  #photo:not(.near) img, #photo.near #far { display:none; }
+  #stage.before #edits, #stage.before #sel { visibility:hidden; }
+  #sel { position:absolute; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.6); pointer-events:none; }
+  #dim b { position:absolute; background:rgba(0,0,0,.42); pointer-events:none; }
+  #sel i { position:absolute; width:14px; height:14px; margin:-8px; background:#fff; border-radius:50%; box-shadow:0 0 3px #000; }
+  #stage.busy #dim, #stage.done #dim, #stage.before #dim { display:none; }
+  #stage.busy #sel { animation:pulse 1.2s ease-in-out infinite; }
+  #stage.busy #sel i, #stage.done #sel i { display:none; }
+  #stage.done #sel { border-color:transparent; box-shadow:none; }
+  @keyframes pulse { 50% { border-color:#8b5cf6; background:rgba(139,92,246,.18); } }
+  #pick { position:absolute; inset:0; margin:auto; width:200px; height:64px; background:#8b5cf6; color:#fff; border-radius:16px; font-size:18px; }
+  footer { padding:8px 10px max(10px,env(safe-area-inset-bottom)); display:flex; gap:8px; align-items:flex-end; }
+  textarea { flex:1; font:inherit; color:inherit; background:#1b2027; border:1px solid #2b323c; border-radius:14px; padding:11px 14px; min-height:46px;
+    max-height:140px; resize:none; outline:none; user-select:text; -webkit-user-select:text; }
+  #go { background:#8b5cf6; color:#fff; border-radius:14px; min-width:84px; min-height:46px; font-variant-numeric:tabular-nums; }
+  #go:disabled { background:#1b2027; color:#4a535f; }
+  #err { padding:8px 14px 0; color:#f0836b; font-size:15px; }
+  .spin { width:16px; height:16px; border-radius:50%; border:2px solid currentColor; border-top-color:transparent; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(1turn); } }
+  [hidden] { display:none !important; }
+</style>
+<header>
+  <button id="back" type="button" aria-label="Back">‹</button>
+  <label class="b" id="photob">Photo<input id="file" type="file" accept="image/*" hidden></label>
+  <span class="gap"></span>
+  <button id="undo" type="button" disabled>Undo</button>
+  <button id="before" type="button" disabled>Before</button>
+  <button id="save" type="button" disabled>Save</button>
+</header>
+<div id="stage">
+  <div id="photo" hidden><img alt=""><canvas id="far"></canvas><canvas id="full" hidden></canvas><div id="edits"></div></div>
+  <div id="dim" hidden><b></b><b></b><b></b><b></b></div>
+  <div id="sel" hidden><i style="left:0;top:0"></i><i style="left:100%;top:0"></i><i style="left:0;top:100%"></i><i style="left:100%;top:100%"></i></div>
+  <label class="b" id="pick" for="file">Photo</label>
+</div>
+<div id="err" role="alert" hidden></div>
+<footer>
+  <textarea id="words" rows="1" placeholder="Edit" aria-label="Edit"></textarea>
+  <button id="go" type="button" disabled>Apply</button>
+</footer>
+<script type="module" src="dist/image-edit.js"></script>

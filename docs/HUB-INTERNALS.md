@@ -211,6 +211,7 @@ were never the problem.
 | `tv-calendar.js` | The calendar wall's middle (only `tv-calendar.html` loads it): the month grid(s) out of the `/api/calendar?wall=1` payload that `dayline.js` fetched for the column beside them. Display-only. |
 | `tv-home.js` | The home wall's own middle (only `tv-home.html` loads it): mounts the day column and the look-ahead column beside it, and paints the three most recently active sessions and, below them, the focused one: while a turn runs, that turn live (what was said to it, then every tool call and note as it happens, held at the bottom; `cards/sessions.js` `paintTurn`, from the conversation's events and its `ev` frames), and otherwise its last answer from the top (a pinned one carries the pin). Pushed `sessions` frames, with a 5-minute fetch behind them as the net. Display-only. |
 | `mic.js` | The `/mic` standalone launcher page's script (its own recorder, reuses `voiceagent`). |
+| `imageedit.js`, `patch.js`, `patchworker.js` | The `/image-edit` page: send one part of a photo to the image model and put the answer back in its place (`docs/IMAGE-EDIT.md`). |
 
 The activity element (`.ai-act`) renders the
 `activity` frames the worker pushes to `/api/voice-activity`. One element, two mount points: it floats
@@ -652,7 +653,7 @@ A module that needs something made later in `server.js` gets it moved up rather 
 
 **Pages:** `/` + `/phone` (the phone's home page — the home wall's content, in portrait and at the
 phone's own scale) · `/tv` (the home wall, the TV default) · `/tv-health` (health wall — what
-the health wall) · `/tv-session-focus` (sessions wall) · `/tv-calendar` (calendar wall) · `/calendar` (phone/desktop calendar) · `/page` (desktop dashboard) · `/mic` (voice
+the health wall) · `/tv-session-focus` (sessions wall) · `/tv-calendar` (calendar wall) · `/calendar` (phone/desktop calendar) · `/image-edit` (edit one part of a photo, `docs/IMAGE-EDIT.md`) · `/page` (desktop dashboard) · `/mic` (voice
 launcher) · `/reports` + `/report/:id` (§6c) · `/img/:name` (§6c, images in a reply) · `/shared/:token` (§6c, public) · `/login` · `/healthz` · `/privacy` · `/terms`.
 
 **Read:** `/api/status` (full payload) · `/api/stream` (SSE status) · `/api/voice-stream` (SSE voice

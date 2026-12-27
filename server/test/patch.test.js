@@ -1,0 +1,91 @@
+'use strict';
+// public/patch.js: what is sent of a selection, and how the answer goes back in its place.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const load = () => import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(__dirname, '../public/patch.js'), 'utf8')));
+
+// A made-up scene with structure everywhere: a value at any point, so it can be drawn shifted and scaled.
+const scene = (x, y) => 120 + 50 * Math.sin(x / 17) * Math.cos(y / 23) + ((Math.floor(x / 40) + Math.floor(y / 31)) % 2 ? 40 : -20);
+function draw(w, h, at = (x, y) => [x, y], add = [0, 0, 0]) {
+  const px = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    const v = scene(...at(x, y));
+    px[i] = v + add[0]; px[i + 1] = v * 0.8 + add[1]; px[i + 2] = v * 0.6 + add[2]; px[i + 3] = 255;
+  }
+  return px;
+}
+function block(px, w, x0, y0, x1, y1, c) {
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) px.set(c, (y * w + x) * 4);
+  return px;
+}
+
+test('a selection is sent at a size the model can work with, in its own shape', async () => {
+  const { sendPlan, LONG } = await load();
+  for (const [w, h] of [[60, 40], [750, 580], [3000, 2000], [500, 1400]]) {
+    const p = sendPlan(w, h);
+    assert.equal(Math.max(p.W, p.H), LONG);
+    assert.deepEqual([p.x, p.y, p.w, p.h], [0, 0, p.W, p.H], 'nothing added');
+    assert.ok(Math.abs(p.W / p.H - w / h) < 0.005 * w / h);
+  }
+});
+
+test('a shape past the model\'s limit is centred in one it keeps, both ways', async () => {
+  const { sendPlan, MAX_RATIO } = await load();
+  const p = sendPlan(1000, 100), q = sendPlan(100, 1000);
+  assert.ok(Math.abs(p.W / p.H - MAX_RATIO) < 0.01);
+  assert.ok(Math.abs(p.w / p.h - 10) < 0.05);
+  assert.ok(Math.abs(p.y - (p.H - p.h) / 2) <= 1);
+  assert.deepEqual([q.W, q.H, q.x, q.w, q.h], [p.H, p.W, p.y, p.h, p.w]);
+});
+
+test('the selection is found in an answer of any size, and in one with bands added', async () => {
+  const { sendPlan, resultBox } = await load();
+  const p = sendPlan(750, 580);
+  assert.deepEqual(resultBox(p, 1426, 1103), { x: 0, y: 0, w: 1426, h: 1103 });
+  const wide = { W: 1536, H: 473, x: 0, y: 0, w: 1536, h: 473 };   // the real answer to this was 2172x724
+  const b = resultBox(wide, 2172, 724);
+  assert.equal(b.w, 2172);
+  assert.ok(Math.abs(b.y - 27.5) < 1 && Math.abs(b.h - 669) < 1);
+  const s = resultBox(sendPlan(1000, 100), 2172, 749);
+  assert.ok(Math.abs(s.w / s.h - 10) < 0.05 && s.y > 200);
+});
+
+test('an answer already in place is not moved, however much of it changed', async () => {
+  const { align } = await load();
+  const o = draw(400, 300), e = block(draw(400, 300), 400, 80, 60, 300, 240, [250, 120, 10, 255]);
+  assert.deepEqual(align(o, e, 400, 300), { s: 1, dx: 0, dy: 0 });
+  assert.deepEqual(align(o, new Uint8ClampedArray(400 * 300 * 4).fill(255), 400, 300), { s: 1, dx: 0, dy: 0 }, 'nothing left to line up');
+});
+
+test('an answer that drifted is put back within a pixel', async () => {
+  const { align } = await load();
+  // The edit shows the scene 2.5% larger about the centre, moved 9 right and 6 up.
+  const at = (x, y) => [(x - 300 - 9) / 1.025 + 300, (y - 200 + 6) / 1.025 + 200];
+  const a = align(draw(600, 400), block(draw(600, 400, at), 600, 250, 150, 380, 260, [255, 255, 255, 255]), 600, 400);
+  assert.ok(Math.abs(a.s * 1.025 - 1) < 0.004, JSON.stringify(a));
+  assert.ok(Math.abs(a.dx + 9 / 1.025) < 1.2 && Math.abs(a.dy - 6 / 1.025) < 1.2, JSON.stringify(a));
+});
+
+test('a slight colour cast is taken off; a change of colour he asked for is not', async () => {
+  const { colourShift } = await load();
+  const o = draw(300, 200);
+  assert.deepEqual(colourShift(o, draw(300, 200, undefined, [6, -4, 3]), 300, 200).map((v) => Math.round(v)), [-6, 4, -3]);
+  assert.deepEqual(colourShift(o, draw(300, 200, undefined, [60, 0, -50]), 300, 200), [0, 0, 0]);
+});
+
+test('the edit meets the original at the edge with no step, and is whole inside', async () => {
+  const { patch, featherOf } = await load();
+  const w = 200, h = 150, o = draw(w, h), e = new Uint8ClampedArray(w * h * 4).fill(255);
+  const px = (p, x, y) => [...p.slice((y * w + x) * 4, (y * w + x) * 4 + 3)];
+  const { out } = patch(o, e, w, h);
+  for (let x = 0; x < w; x++) for (const y of [0, h - 1]) assert.deepEqual(px(out, x, y), px(o, x, y));
+  for (let y = 0; y < h; y++) for (const x of [0, w - 1]) assert.deepEqual(px(out, x, y), px(o, x, y));
+  const f = featherOf(w, h);
+  assert.deepEqual(px(out, f, f), [255, 255, 255]);
+  // On the photo's own edge there is nothing to blend into.
+  const side = patch(o, e, w, h, { left: true, top: true }).out;
+  assert.deepEqual(px(side, 0, 0), [255, 255, 255]);
+  assert.deepEqual(px(side, w - 1, 50), px(o, w - 1, 50));
+});

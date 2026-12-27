@@ -43,7 +43,9 @@ function prompts({ repo, sha, workflow, runId, url }) {
 function createCi(deps) {
   // lookup(repo, runId): the run as GitHub has it now ({ status, conclusion, ...workflow_run fields,
   // default_branch }), or null. It recovers a completion whose webhook never arrived.
-  const { db, startFix, startSessions = false, report, lookup, now = Date.now } = deps;
+  // notStarted(repo, runId): true when GitHub refused to start the run's jobs (the account's included Actions
+  // minutes are used up), so nothing was tested and there is nothing in the repo to fix.
+  const { db, startFix, startSessions = false, report, lookup, notStarted, now = Date.now } = deps;
   const iso = (ms) => new Date(ms).toISOString();
   const enc = encodeURIComponent;
 
@@ -78,7 +80,20 @@ function createCi(deps) {
     return ok || null;
   }
 
+  // A check that fails is logged and the run is routed as an ordinary failure, so no failure is lost to it.
+  async function refused(run) {
+    if (!notStarted) return false;
+    try { return await notStarted(run.repo, run.runId); } catch (e) {
+      console.error(`[ci] asking GitHub whether run ${run.runId} on ${run.repo} ever started failed:`, e.message || e);
+      return false;
+    }
+  }
+
   async function routeFailure(run) {
+    if (await refused(run)) {
+      console.log(`[ci] run ${run.runId} on ${run.repo} was refused by GitHub before it started; nothing was tested`);
+      return 'refused:GitHub did not start it';
+    }
     const ok = await lastPass(run);
     return startFixFor(run, prompts(run), ok && ok.completed_at, `${run.workflow} ${run.url}`);
   }
@@ -174,4 +189,16 @@ function createCi(deps) {
   return { onWorkflowRun, checkMissing, reconcile, routeFailure };
 }
 
-module.exports = { createCi, verifySignature, prompts, MISSING_AFTER_MS };
+// GitHub's annotation on a job it refused. A job that failed to get a runner ("The job was not acquired by
+// Runner") is a different thing: that one is worth running again.
+const REFUSED = /^The job was not started because\b/;
+
+// gh(path) -> GitHub's JSON. True only when every job of the run was refused.
+async function runNotStarted(gh, repo, runId) {
+  const { jobs = [] } = await gh(`repos/${repo}/actions/runs/${runId}/jobs`);
+  if (!jobs.length || jobs.some((j) => (j.steps || []).length)) return false;
+  const notes = await Promise.all(jobs.map((j) => gh(`repos/${repo}/check-runs/${j.id}/annotations`)));
+  return notes.every((list) => list.some((a) => REFUSED.test(a.message || '')));
+}
+
+module.exports = { createCi, verifySignature, prompts, runNotStarted, MISSING_AFTER_MS };

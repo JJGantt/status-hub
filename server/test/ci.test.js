@@ -5,7 +5,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
-const { createCi, verifySignature, MISSING_AFTER_MS } = require('../lib/ci');
+const { createCi, verifySignature, runNotStarted, MISSING_AFTER_MS } = require('../lib/ci');
 
 const SHA = 'a'.repeat(40);
 const T0 = Date.parse('2026-11-03T20:00:00Z');
@@ -47,7 +47,7 @@ function query(rows, path) {
   return limit == null ? out : out.slice(0, limit);
 }
 
-function fixture({ sessions = [], fix = { ok: true, id: 'new-1' }, github, runs: seedRuns = [], startSessions = true } = {}) {
+function fixture({ notStarted, sessions = [], fix = { ok: true, id: 'new-1' }, github, runs: seedRuns = [], startSessions = true } = {}) {
   const runs = new Map(seedRuns.map((r) => [r.run_id, r]));
   const calls = { fixes: [], reports: [] };
   let clock = T0;
@@ -73,6 +73,7 @@ function fixture({ sessions = [], fix = { ok: true, id: 'new-1' }, github, runs:
     report: (msg) => calls.reports.push(msg),
     now: () => clock,
     lookup: github ? async (repo, id) => { calls.lookups = (calls.lookups || 0) + 1; return github(repo, id); } : undefined,
+    notStarted,
     startSessions,
   });
   return { ci, runs, calls, advance: (ms) => { clock += ms; }, now: () => clock };
@@ -106,6 +107,29 @@ describe('a failed run on a push to the default branch', () => {
     assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'held:sessions off');
     assert.equal(f.calls.fixes.length + f.calls.reports.length, 0);
     assert.match(String(logs.mock.calls[0].arguments[0]), /recorded only/);
+  });
+
+  test('a run GitHub refused to start is recorded as refused and starts nothing', async (t) => {
+    t.mock.method(console, 'log', () => {});
+    const f = fixture({ notStarted: async () => true });
+    assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'refused:GitHub did not start it');
+    assert.equal(f.calls.fixes.length + f.calls.reports.length, 0);
+  });
+
+  test('when GitHub cannot say whether it started, it is logged and routed as an ordinary failure', async (t) => {
+    const errors = t.mock.method(console, 'error', () => {});
+    const f = fixture({ notStarted: async () => { throw new Error('GitHub 502'); } });
+    assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'new:new-1');
+    assert.equal(errors.mock.callCount(), 1);
+  });
+
+  test('refused means every job has no steps and GitHub says it was not started', async () => {
+    const no = 'The job was not started because the account is out of included minutes';
+    const ask = (jobs, notes) => runNotStarted(async (p) => (p.endsWith('/jobs') ? { jobs } : notes[p.match(/check-runs\/(\d+)/)[1]].map((message) => ({ message }))), 'JJGantt/x', 7);
+    assert.equal(await ask([{ id: 1, steps: [] }], { 1: [no] }), true);
+    assert.equal(await ask([{ id: 1, steps: [{ name: 'npm test' }] }], { 1: ['Process completed with exit code 1.'] }), false);
+    assert.equal(await ask([{ id: 1, steps: [] }, { id: 2, steps: [] }], { 1: [no], 2: ['The job was not acquired by Runner of type hosted'] }), false);
+    assert.equal(await ask([], {}), false);
   });
 
   test('timed_out and startup_failure count as failures', async () => {

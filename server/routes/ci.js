@@ -3,7 +3,7 @@
 // whole mechanism.
 const express = require('express');
 const ops = require('../lib/report');
-const { createCi, verifySignature } = require('../lib/ci');
+const { createCi, verifySignature, runNotStarted } = require('../lib/ci');
 const { fail, logged } = require('../lib/httpfail');
 
 module.exports = function (ctx) {
@@ -54,6 +54,7 @@ module.exports = function (ctx) {
     startFix,
     report: (msg, extra) => ops.report(msg, { service: 'status-hub:ci', ...(extra || {}) }),
     lookup: GH_TOKEN ? lookup : undefined,
+    notStarted: GH_TOKEN ? (repo, runId) => runNotStarted(gh, repo, runId) : undefined,
   });
 
   if (!GH_TOKEN) console.error('[ci] GH_TOKEN is not set; a CI result lost during a restart is found only after two hours');

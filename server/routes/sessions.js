@@ -4,6 +4,7 @@ const { unconfirmedThread } = require('../lib/outcomes');
 const crypto = require('crypto');
 const express = require('express');
 const { NAME: MACHINE_NAME, STAYS, createDesk, failoverOrder, machineOf, routeCommand, settle } = require('../lib/failover');
+const { atMost } = require('../lib/atmost');
 const { fail } = require('../lib/httpfail');
 const { signDeskCommand } = require('../lib/rowsign');
 
@@ -347,25 +348,22 @@ module.exports = function (ctx) {
   //
   // COALESCED on purpose: opening a session writes `desk_sessions` several times within a few
   // milliseconds, and a frame per change would build and ship the same payload each time. Skipped entirely when nobody is watching, so a dark TV costs nothing.
-  // Builds overlap (each awaits its reads), and one that started earlier can finish later: its list is
-  // older, so it is dropped once a later build has been written.
   let sessionsPushTimer = null;
-  let sessionsSeq = 0, sessionsSent = 0;
+  // ONE BUILD AT A TIME: each reads every session row there is (900 of them, half a megabyte), and a write
+  // every few seconds from each machine would otherwise start a second build before a slow first one ended,
+  // piling up on the hub's one core. What changes during a build is in the one that follows it.
+  const buildAndPush = atMost(1, async () => {
+    if (!sessionClients.size) return;
+    let payload;
+    try { payload = await buildSessions(); }
+    catch (e) { console.error('[sessions] push build failed:', e.message); return; }
+    // `sent` lets a client measure how late the frame reached it (the watch reports a late one).
+    const frame = 'event: sessions\ndata: ' + JSON.stringify({ ...payload, sent: Date.now() }) + '\n\n';
+    for (const res of sessionClients) { try { res.write(frame); } catch {} }
+  });
   function pushSessions() {
     if (!sessionClients.size || sessionsPushTimer) return;
-    sessionsPushTimer = setTimeout(async () => {
-      sessionsPushTimer = null;
-      if (!sessionClients.size) return;
-      const seq = ++sessionsSeq;
-      let payload;
-      try { payload = await buildSessions(); }
-      catch (e) { console.error('[sessions] push build failed:', e.message); return; }
-      if (seq < sessionsSent) return;
-      sessionsSent = seq;
-      // `sent` lets a client measure how late the frame reached it (the watch reports a late one).
-      const frame = 'event: sessions\ndata: ' + JSON.stringify({ ...payload, sent: Date.now() }) + '\n\n';
-      for (const res of sessionClients) { try { res.write(frame); } catch {} }
-    }, 150);
+    sessionsPushTimer = setTimeout(() => { sessionsPushTimer = null; buildAndPush(); }, 150);
   }
 
   // Where words for a session's CONVERSATION should go right now. A resume makes a new row and leaves the

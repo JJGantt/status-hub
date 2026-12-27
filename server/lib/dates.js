@@ -28,8 +28,18 @@ function setTZ(name) {
 const DAY_START_HOUR = 4;
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// One formatter per zone and shape, kept: making one costs a hundred times what using it does, and the surf,
+// weather and message lists format a moment per row.
+const formatters = new Map();
+function formatter(locale, options) {
+  const key = locale + JSON.stringify(options);
+  let f = formatters.get(key);
+  if (!f) formatters.set(key, f = new Intl.DateTimeFormat(locale, options));
+  return f;
+}
+
 function localDate(d = new Date()) {
-  return d.toLocaleDateString('en-CA', { timeZone: TZ }); // YYYY-MM-DD (TZ is read live, not captured)
+  return formatter('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); // YYYY-MM-DD (TZ is read live, not captured)
 }
 // Today, by the 4am boundary. Read off the wall clock, never by taking four hours from the instant: on the
 // two days a year the clocks change, 4am is three or five hours after midnight.
@@ -65,26 +75,20 @@ function dayBucketOf(ts) {
 // "now" as a naive-local wall-clock timestamp in the display TZ → "YYYY-MM-DDTHH:MM:SS"
 // (the format nutrition_entries.occurred_at and sets.occurred_at are stored in).
 function nowNaiveLocal() {
-  const f = new Intl.DateTimeFormat('en-CA', {
-    timeZone: getTZ(), hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
-  const p = {}; for (const part of f.formatToParts(new Date())) p[part.type] = part.value;
-  const hh = p.hour === '24' ? '00' : p.hour; // Intl can emit 24 for midnight
-  return `${p.year}-${p.month}-${p.day}T${hh}:${p.minute}:${p.second}`;
+  return etStringAt(new Date());
 }
 
 // A moment as local wall-clock in the display timezone, 'YYYY-MM-DDTHH:MM:SS'. Reminder due times
 // are stored as local-naive ISO strings, so rendering into the same shape lets them be compared (and
 // written) as plain strings with no UTC offset math anywhere.
 function etStringAt(d) {
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: getTZ(), hour12: false, year: 'numeric', month: '2-digit',
+  const p = formatter('en-CA', { timeZone: getTZ(), hour12: false, year: 'numeric', month: '2-digit',
     day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(d);
   const g = (t) => p.find((x) => x.type === t).value;
-  const hh = g('hour') === '24' ? '00' : g('hour');
+  const hh = g('hour') === '24' ? '00' : g('hour'); // Intl can emit 24 for midnight
   return `${g('year')}-${g('month')}-${g('day')}T${hh}:${g('minute')}:${g('second')}`;
 }
 const etNowString = () => etStringAt(new Date());
 
-module.exports = { today4am, getTZ, setTZ, DAY_START_HOUR, MON, localDate, nutritionWindow, lastNTrainingDays, dayBucketOf, nowNaiveLocal,
+module.exports = { formatter, today4am, getTZ, setTZ, DAY_START_HOUR, MON, localDate, nutritionWindow, lastNTrainingDays, dayBucketOf, nowNaiveLocal,
                    etStringAt, etNowString };

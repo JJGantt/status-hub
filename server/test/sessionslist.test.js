@@ -64,4 +64,25 @@ describe('the session list (/api/sessions)', () => {
     assert.equal(text.length, 27);
     assert.ok(!text.includes('park39'));
   });
+
+  test('changes during a slow build share the one after it, and that one carries them all', async () => {
+    const abort = new AbortController();
+    const r = await fetch(hub.base + '/api/session-stream', { headers: { 'X-Hub-Token': h.DEVICE_TOKEN }, signal: abort.signal });
+    let got = '';
+    (async () => { const d = new TextDecoder(); for await (const c of r.body) got += d.decode(c); })().catch(() => {});
+    const frames = () => got.split('\n\n').filter((f) => f.includes('event: sessions')).map((f) => JSON.parse(/^data: (.*)$/m.exec(f)[1]));
+    const wait = async (ok, what) => { for (let i = 0; i < 200; i++) { if (ok()) return; await new Promise((x) => setTimeout(x, 50)); } assert.fail(what); };
+    const all = () => supa.reads.filter((x) => x.startsWith('desk_sessions?') && /order=id/.test(x)).length;
+    supa.reads.length = 0;
+    supa.slowReads.desk_sessions = 1000;
+    for (let i = 0; i < 8; i++) {
+      supa.tables.desk_sessions[0].custom_title = `name ${i}`;
+      await hub.req('/api/sessions/seen', { method: 'POST', headers: { 'X-Hub-Token': h.DEVICE_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'live1' }) });
+      await new Promise((x) => setTimeout(x, 200));
+    }
+    await wait(() => frames().length && frames().at(-1).resident[0].custom_title === 'name 7', 'the last change on the stream');
+    delete supa.slowReads.desk_sessions;
+    abort.abort();
+    assert.ok(all() <= 4, `${all()} builds for changes 1.6 s apart in all`);
+  });
 });

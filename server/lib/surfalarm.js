@@ -12,6 +12,8 @@
 //               saved state, makes the world match, and returns its new state. A new form of alarm
 //               is a new entry here and nothing else.
 
+const { formatter } = require('./dates');
+
 const SLUG = 'mayport-poles';
 // Fair or better. Mayport Poles has never been rated above Fair, so in practice this is "Fair".
 const SCALE = ['FLAT', 'VERY_POOR', 'POOR', 'POOR_TO_FAIR', 'FAIR', 'FAIR_TO_GOOD', 'GOOD', 'EPIC'];
@@ -19,7 +21,7 @@ const MIN_RATING = SCALE.indexOf('FAIR');
 
 // A snapshot row's hour on the spot's clock, as { date: 'YYYY-MM-DD', hour: 0-23 }.
 function localHour(ts, tz) {
-  const f = new Intl.DateTimeFormat('en-CA', {
+  const f = formatter('en-CA', {
     timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
   });
   const p = {}; for (const part of f.formatToParts(new Date(ts * 1000))) p[part.type] = part.value;

@@ -54,6 +54,7 @@
   addEventListener('unhandledrejection', (e) => report((e.reason && e.reason.message) || String(e.reason), e.reason && e.reason.stack));
   const $ = (id) => document.getElementById(id);
   const pad = (n) => String(n).padStart(2, '0');
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hhmm = (d) => `${((d.getHours() + 11) % 12) + 1}:${pad(d.getMinutes())}`;
 
   // ---- sound ---------------------------------------------------------------
@@ -91,7 +92,7 @@
   function startRing(label) {
     if (ringT) return;
     document.body.classList.add('ring');
-    $('next').innerHTML = `<b>${label || ''}</b>`;
+    $('next').innerHTML = `<b>${esc(label)}</b>`;
     burst();
     ringT = setInterval(burst, 1400);
     if (navigator.vibrate) navigator.vibrate([600, 300, 600, 300, 600]);
@@ -131,7 +132,7 @@
     clearTimeout(fireT); fireT = null;
     const n = nextItem();
     if (!n) { $('next').textContent = '—'; $('count').textContent = ''; return; }
-    $('next').innerHTML = `<b>${hhmm(new Date(n.at))}</b> &nbsp;${n.title || ''}`;
+    $('next').innerHTML = `<b>${hhmm(new Date(n.at))}</b> &nbsp;${esc(n.title)}`;
     // setTimeout is capped and drifts over hours, so re-arm in steps and only take the final
     // short hop as the real one. A phone that slept through part of the gap still lands right.
     const ms = n.at - Date.now();

@@ -568,13 +568,16 @@ enum Hub {
 
     /// Marks a dated item done — the Done button on its notification. It SCORES: the item stays on the
     /// day as something that happened, where clearing it would delete it and score nothing.
-    static func complete(_ id: String) async {
-        _ = try? await call("/api/todos/complete", method: "POST", body: ["id": id])
+    /// Answers whether the hub took it; a failure is reported by `call`.
+    @discardableResult
+    static func complete(_ id: String) async -> Bool {
+        (try? await call("/api/todos/complete", method: "POST", body: ["id": id])) != nil
     }
 
     /// Moves an alarm `Alarm.snoozeMinutes` on — its notification's Snooze, or the takeover's.
-    static func snooze(_ id: String) async {
-        _ = try? await call("/api/todos/snooze", method: "POST", body: ["id": id, "minutes": Alarm.snoozeMinutes])
+    @discardableResult
+    static func snooze(_ id: String) async -> Bool {
+        (try? await call("/api/todos/snooze", method: "POST", body: ["id": id, "minutes": Alarm.snoozeMinutes])) != nil
     }
 
     /// The dated-item feed, for the alarms in it (`Alarm`).
@@ -708,6 +711,9 @@ enum Hub {
                 if !Task.isCancelled { log("stream-error", ["path": path, "error": String(describing: error).prefix(120).description]) }
             }
             guard !Task.isCancelled else { return }
+            // From here on any open is a reconnect, a first attempt that failed included: whatever the
+            // caller read before listening may have failed for the same reason, or gone by since.
+            first = false
             await dropped()
             try? await Task.sleep(nanoseconds: UInt64(backoff * 1_000_000_000))
             backoff = min(backoff * 2, 60)

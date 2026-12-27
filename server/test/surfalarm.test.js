@@ -41,3 +41,39 @@ test('a snoozed alarm is left alone, though its due is in the future again', asy
   await h.alarms.tick('test');
   assert.deepEqual(h.itemWrites(), []);
 });
+
+// The same alarm, with a forecast in hand: `rows` are that snapshot's hours.
+function withForecast({ rows, fail }) {
+  const writes = [], errors = [];
+  const sb = async (q) => {
+    if (q.startsWith('surf_alarms')) {
+      if (fail) throw new Error('surf_alarms read 503');
+      return [{ day: '2026-11-05', engaged: true, outputs: ['item'], rules: [{ hours: [7, 8], wake: '06:00' }],
+                state: { item: { id: 'it1', at: '2026-11-05T06:00' } }, decided: null }];
+    }
+    if (q.startsWith('surf_snapshots')) return [{ captured_at: '2026-11-04T22:00:00Z', rows }];
+    if (q.startsWith('list_items')) return [{ id: 'it1', due: '2026-11-05T06:00', deleted: false, completed_at: null }];
+    return [];
+  };
+  const sbWrite = async (path, method, body) => { writes.push({ path, method, body }); };
+  const alarms = createSurfAlarms({ sb, sbWrite, uuid: () => 'new', nowLocal: () => '2026-11-05T01:00:00',
+                                    today: () => '2026-11-05', tz: () => 'America/New_York', log: () => {},
+                                    error: (m) => errors.push(m) });
+  return { alarms, writes, errors };
+}
+
+test('a forecast with no hours for the alarm\'s day leaves the alarm as it was, and says so', async () => {
+  const h = withForecast({ rows: [{ ts: Date.parse('2026-11-06T17:00:00Z') / 1000, rating: 'FAIR' }] });
+  await h.alarms.tick('test');
+  assert.deepEqual(h.writes, []);
+  assert.equal(h.errors.length, 1);
+  assert.match(h.errors[0], /2026-11-05.*no hours for that day/);
+});
+
+test('a decision that cannot be made is reported as an error', async () => {
+  const h = withForecast({ rows: [], fail: true });
+  await h.alarms.tick('test');
+  assert.deepEqual(h.writes, []);
+  assert.equal(h.errors.length, 1);
+  assert.match(h.errors[0], /could not decide \(test\): surf_alarms read 503/);
+});

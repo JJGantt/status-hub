@@ -146,23 +146,29 @@ function overlay(title, at) {
     + `<button class="af-stop" type="button">STOP</button></div>`;
   // SNOOZE moves the item's moment SNOOZE_MIN from now, and the feed does the rest: an alarm whose
   // moment is in the future is not ringing, here or on the TV, and it rings again when it arrives.
-  el.querySelector('.af-snooze').addEventListener('click', () => {
-    const id = ringing && ringing.id;
-    if (ringing) stopped.add(keyOf(ringing));
-    stopRing('snooze');
-    if (id) fetch('/api/todos/snooze', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                         body: JSON.stringify({ id, minutes: SNOOZE_MIN }) })
-      .then(load).catch((e) => console.error('[alarmclock] snooze failed', e));
-  });
-  el.querySelector('.af-stop').addEventListener('click', () => {
-    // Complete the item, not just quiet this page: the feed is the state, and every other surface
-    // ringing this alarm stops when it leaves. Exempt, so completing costs nothing on the score.
-    const id = ringing && ringing.id;
-    if (ringing) stopped.add(keyOf(ringing));
-    stopRing('stop');
-    if (id) fetch('/api/todos/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                           body: JSON.stringify({ id }) }).catch(() => {});
-  });
+  // The press silences this page at once. If the hub then refuses it, or never hears it, the item is
+  // still in the feed with its moment unmoved, so by the feed's own rule it is still ringing: the ring
+  // comes back here, which is also what says the press did not take.
+  const answer = (what, path, body) => {
+    const item = ringing;
+    if (!item) return;
+    const key = keyOf(item);
+    stopped.add(key);
+    stopRing(what);
+    fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body(item)) })
+      .then((r) => { if (!r.ok) throw new Error(`${path} answered ${r.status}`); })
+      .then(load, (e) => {
+        console.error(`[alarmclock] ${what} failed, ringing again:`, e && e.message || e);
+        stopped.delete(key);
+        schedule();
+      });
+  };
+  // SNOOZE moves the item's moment SNOOZE_MIN from now, and the feed does the rest: an alarm whose
+  // moment is in the future is not ringing, here or on the TV, and it rings again when it arrives.
+  el.querySelector('.af-snooze').addEventListener('click', () => answer('snooze', '/api/todos/snooze', (x) => ({ id: x.id, minutes: SNOOZE_MIN })));
+  // STOP completes the item, not just quiets this page: the feed is the state, and every other surface
+  // ringing this alarm stops when it leaves. Exempt, so completing costs nothing on the score.
+  el.querySelector('.af-stop').addEventListener('click', () => answer('stop', '/api/todos/complete', (x) => ({ id: x.id })));
   document.body.appendChild(el);
   return el;
 }

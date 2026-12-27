@@ -34,6 +34,9 @@ final class Alarm: ObservableObject {
 
     func activate() {
         guard stream == nil else { return }
+        // An alarm still ringing when the app left the screen is still ringing now: `deactivate` stopped
+        // the buzz, and the feed read below changes nothing about an alarm it already holds.
+        if ringing != nil { startBuzz() }
         stream = Task {
             await load()
             await Hub.listen("/api/list-stream", reconnected: { await self.load() }) { event, data in
@@ -91,7 +94,14 @@ final class Alarm: ObservableObject {
         set(nil)
         settle()
         Task {
-            if how == "snooze" { await Hub.snooze(it.id) } else { await Hub.complete(it.id) }
+            let took = how == "snooze" ? await Hub.snooze(it.id) : await Hub.complete(it.id)
+            // Not taken by the hub: the item is unchanged, so every other ringer is still ringing it and
+            // this one rings again (`Hub.call` has reported the failed request).
+            if !took {
+                answered.remove(key(it))
+                Hub.log("alarm-\(how)-failed", ["id": it.id])
+                settle()
+            }
             await load()
         }
     }

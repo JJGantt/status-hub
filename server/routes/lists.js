@@ -76,7 +76,9 @@ module.exports = function (ctx) {
       const emojiOf = {};
       for (const l of listRows || []) emojiOf[l.name] = l.emoji;
       const nowET = etNowString();
-      const items = (rows || []).slice(0, LIST_WIDGET_MAX).map((r) => ({
+      // The cap is for what a widget draws. An alarm is never cut by it: this feed is what every ringer
+      // (the page, the watch, the TV) reads, and an alarm missing from it does not ring.
+      const items = (rows || []).filter((r, i) => i < LIST_WIDGET_MAX || r.alarm).map((r) => ({
         id: r.id,
         title: itemTitle(r),
         list: r.list_name,

@@ -96,7 +96,10 @@ rule whenever they look: `dueNow()` in `alarmclock.js`, `due_now()` in `tv-ring.
 - opening the app in the middle of the TV's ring joins it, STOP and all, however long it has been
   ringing;
 - STOP anywhere completes the item, the item leaves the feed, and every ringer goes quiet; SNOOZE
-  moves its moment on, which every ringer reads the same way.
+  moves its moment on, which every ringer reads the same way;
+- a STOP or SNOOZE the hub did not take (the request failed or was refused) changed nothing in the feed,
+  so the surface it was pressed on rings again (the page's `answer` in `alarmclock.js`, the watch's
+  `Alarm.answer`), and the failure is reported.
 
 STOP reaches the TV in under a second because the hub announces its own completion at once
 (`announceListWrite` in `routes/lists.js`) instead of waiting for the realtime echo, which takes seconds —

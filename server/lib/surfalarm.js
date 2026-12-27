@@ -83,7 +83,7 @@ function makeOutputs({ sb, sbWrite, uuid }) {
         if (!at) return {};
         // An alarm is not a task: it goes on the alarms list, and it is EXEMPT, because waking up is
         // not something to earn points for. Exempt items close themselves once their moment passes;
-        // closeExempt in lib/jobs.js waits out the ring for an alarm before doing so.
+        // closeExempt in lib/jobs.js never closes an alarm: it rings until stopped.
         const fresh = uuid();
         await sbWrite('list_items', 'POST', {
           id: fresh, list_id: 'l_alarms', text: 'Surf, Mayport Poles', title: 'Surf',
@@ -110,7 +110,8 @@ function canon(v) {
   return JSON.stringify(v === undefined ? null : v);
 }
 
-function createSurfAlarms({ sb, sbWrite, uuid, nowLocal, today, tz, log, record = () => {}, veto = async () => null }) {
+// `log` is a plain line; `error` is a failure, which has to reach the ops responder (console.error).
+function createSurfAlarms({ sb, sbWrite, uuid, nowLocal, today, tz, log, error = (m) => console.error(m), record = () => {}, veto = async () => null }) {
   const OUTPUTS = makeOutputs({ sb, sbWrite, uuid });
   let snap = null;                 // { captured_at, rows } — rows are ~64KB, so fetched only when new
   let busy = false; let again = false;
@@ -138,6 +139,12 @@ function createSurfAlarms({ sb, sbWrite, uuid, nowLocal, today, tz, log, record 
     const vetoFrom = v ? Number(now.slice(11, 13)) : null;
     for (const a of alarms) {
       if (!a.engaged && !Object.keys(a.state || {}).length) continue;
+      // A snapshot with nothing for this alarm's day says nothing about it: every hour would count as not
+      // Fair and an alarm already set would be deleted on no evidence. The alarm stands as it is.
+      if (a.engaged && s && Object.keys(a.state || {}).length && !(s.rows || []).some((r) => localHour(r.ts, tz()).date === a.day)) {
+        error(`[surf-alarm] ${a.day}: the forecast captured ${s.captured_at} has no hours for that day; the alarm is left as it was`);
+        continue;
+      }
       const plain = a.engaged && s ? decide(a.rules, s.rows, a.day, tz()) : { rule: null, wake: null };
       const d = v && a.day === today() && a.engaged && s ? decide(a.rules, s.rows, a.day, tz(), vetoFrom) : plain;
       // Recorded only when it CHANGED the answer, so a windy morning with no alarm at stake writes nothing.
@@ -149,7 +156,7 @@ function createSurfAlarms({ sb, sbWrite, uuid, nowLocal, today, tz, log, record 
       if (!late) {
         for (const name of a.outputs || []) {
           const out = OUTPUTS[name];
-          if (!out) { log(`[surf-alarm] ${a.day}: no output named "${name}"`); continue; }
+          if (!out) { error(`[surf-alarm] ${a.day}: no output named "${name}"`); continue; }
           state[name] = await out.apply({ alarm: a, at, now, state: state[name] || {} });
           if (!Object.keys(state[name]).length) delete state[name];
         }
@@ -177,7 +184,7 @@ function createSurfAlarms({ sb, sbWrite, uuid, nowLocal, today, tz, log, record 
     try {
       do { again = false; await run(why); } while (again);
     } catch (e) {
-      log(`[surf-alarm] error: ${e.message}`);
+      error(`[surf-alarm] could not decide (${why}): ${e.message}`);
     } finally {
       busy = false;
     }

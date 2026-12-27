@@ -143,61 +143,36 @@ changing anything. File and line are as of that day.
 **Voice (routes/voice.js)**
 - A stream recovered after its recorder went silent keeps growing `e.held` (:968, :1004), so the later
   upload is compared against more audio than the recovery used.
-- A broken stream is marked sent before the clip's audio is in hand (:397-401; `test/voicelive.test.js:80`
-  expects it).
 - Recovery state lives ten minutes in memory, so a deploy mid-recording loses it.
-- No timeout on the Supabase reads and writes (lib/supa.js), the ffmpeg runs or lib/speech.js:125.
 - The second transcriber is awaited for up to its 30 s timeout before a command is enqueued (:522-528).
   Bounding it shortens the path; lengthening anything there needs his approval first.
-- routes/conversation.js `seedLog`: when `seedSaved` throws after pushing rows, the `desk_turns` fallback
-  seeds on top of them and persists the mix.
-- The words said before an interruption (`x-voice-prefix`) are dropped without a line when the clip is
-  untranscribed (:578).
+- routes/conversation.js `seedLog`: when the saved events cannot be read, the thread is rebuilt from
+  `desk_turns` and saved again numbered from 1, over the numbers the saved rows already have.
 - lib/speech.js:68 caps its cache by entries, not bytes. `heldSeconds` re-concatenates every chunk.
 - `/api/voice-reset` order of writes (:1486); `/api/voice-inflight` is decremented before `keepClip` ends.
-- `sweepAttachments` does not check its deletes; several fallbacks still log with `console.log`
-  (:319, :449, :483, :1275, :1366).
+- Several fallbacks still log with `console.log`.
 
 **Lists and push**
-- APNs tokens Apple answers 410 / `BadDeviceToken` for are never removed (lib/notify.js:88, badge.js:18,
-  weightReminder.js:114).
-- A failed ledger insert after a delivered push sends it again on the next tick; the retry runs every
-  minute with no backoff.
-- lib/weightReminder.js:119 claims the day when no device was reached.
 - A surf alarm whose item PATCH fails makes a second item on the next decision.
-- A snooze across the fall-back hour, the 4am day across a DST change (lib/dates.js), and widgets.js:86
-  (`workoutDay` at midnight, not 4am).
-- `syncBadge` runs can overlap and land out of order.
+- A snooze across the fall-back hour. `opensContext` (routes/voicemessages.js) takes four hours from the
+  instant, so on a clock-change day a conversation context turns over an hour off; the worker's
+  `recent_context` has to change with it.
 - `/api/list-widget` (routes/lists.js:128-141) has no reader.
 - Decision for Jared: a timer or alarm put on a scored list earns points when the hub ends it.
 
 **Phone page**
-- cards/repos.js `sendWords` (:616) and `sendOrch` (:751): a send that fails after the view was left
-  loses the text; a picture still uploading when Send is pressed is dropped (:620, :652, :765).
-- settings.js: the panel waits on the network before it shows (:13); a failed save is swallowed and the
-  control keeps the new value (:4-11).
 - cards/sessions.js:85 rebuilds the list's `innerHTML` on every frame, which can swallow a tap in progress.
 - Showing a session waits on the network before anything is drawn (repos.js:204, :832).
-- voiceagent.js `makeRecorder` (:584) adds four document listeners per session shown and removes none.
 - Two EventSources on `/api/session-stream` (cards/sessions.js:230, cards/repos.js:512).
 - A page error raised offline is lost: the beacon has no outbox (shared.js:18, :29, :353).
-- handoff.js:212 leaves its long poll for good on a non-200; :194 clears the typed text before it is sent.
-- voiceagent.js `sendText` (:1636-1654) clears the whole attach tray, overwrites the box on restore and
-  sends no `client_msg_id`; Reset context reports success when the request failed (:1657).
-- A failed picture upload in the session composer is not reported (repos.js:968).
 - `trace()` in voiceagent.js:338 and `/api/tapdebug` (settings.js:102) are debugging left in.
 
 **Cards and walls**
-- cards/todo.js `post()` (:135-149): taps while busy are dropped, Add clears the box before the write, the
-  catch is empty, nothing is optimistic; a `pointerdown` listener is added on every `load()` (:177).
 - `/alarm` (public/alarm.html) is a separate clock that synthesises its tone and whose STOP completes
   nothing; it should run `alarmclock.js`.
-- cards/nutritionlog.js:240-259 commit and delete fail silently; cards/month.js:72-86 prev/next can land
-  out of order; wallmode.js:17 holds a second `/api/stream`.
+- wallmode.js:17 holds a second `/api/stream`.
 - The day detail is refetched on every status frame; cards/nutrition.js:35 computes pace in the client;
   cards/dayline.js:467 uses the device's date, not the server's.
-- cards/music.js heart is not optimistic; cards/guide.js and cards/feeder.js swallow failures.
-- cards/logins.js:12 writes `r.machine` unescaped; `esc` in shared.js:649 leaves `'` and `>`.
 
 **Watch app**
 - Hub.swift `LogOutbox` (:979-1001): a 4xx answer blocks the queue for good, and `dropFirst(count)` after
@@ -235,9 +210,8 @@ changing anything. File and line are as of that day.
   ARCHITECTURE:327 (the dedupe key). NOTICE:3 (bodymap path). WATCH.md:1398, :1348.
 - Files nothing references: `home.png`, `session.png`, `server/public/alarm.wav`, `server/public/pop.wav`.
 
-**Behaviours with no test**: the 100 ms control tests exist for the session view only
-(`test/orchview.test.js`, which fails on a loaded machine); the lists, the nutrition entry actions, the
-settings panel, the music and guide panes and the alarm overlay's buttons have none.
+**Behaviours with no test**: the nutrition entry actions, the chat sheet's Reset and attach tray, the
+music, guide and feeder buttons and the alarm overlay's buttons. `test/controls.test.js` is where they go.
 
 ## Not started
 
@@ -405,10 +379,6 @@ they stay on every wall, but smaller.
 Only the reminder bell (`apps/Sounds/reminder.caf`) was auditioned and chosen. Weight reminders and
 voice acks still use the system default. `NOTIFY_STYLE` in `server/routes/notify.js` is where a kind's sound
 is declared; the file must be bundled in the app or iOS silently falls back.
-
-### Prune dead APNs tokens
-Nothing removes a row from `device_tokens` when APNs answers `410 Unregistered`, so a token from a
-build that is no longer installed keeps being sent to. Delete a token when APNs answers 410.
 
 ---
 

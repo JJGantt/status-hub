@@ -591,7 +591,8 @@ it is computed and shipped (on `buildStatus()` and on `/api/rings`, once per res
 frame) so a surface can pick it up without re-deriving it.
 | `score.js` | Weekly overall score = 0.5·training + 0.5·nutrition. |
 | `variants.js` | Exercise equipment variants + YouTube how-to links. |
-| `dates.js` | The 4am-origin "day" + display-timezone helpers (`TZ_DISPLAY`, default America/New_York). |
+| `dates.js` | The 4am-origin "day" + display-timezone helpers (`TZ_DISPLAY`, default America/New_York). The day is read off the wall clock (`today4am`), never by taking four hours from the instant, which is an hour off on the two days the clocks change. |
+| `devices.js` | The devices a push goes to: sends one message to each, and deletes a token Apple answers 410 for, or `BadDeviceToken` when another device was reached by the same send (alone, that answer may be the hub's own fault). |
 | `apns.js` | Dependency-free APNs sender (HTTP/2 + ES256 `.p8` JWT), per-token sandbox/production. |
 | `weightReminder.js` | The daily weigh-in push scheduler (§8). |
 | `creatine.js` | The 8 PM creatine check: pushes only when no entry today names creatine (§8). |

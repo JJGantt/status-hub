@@ -317,7 +317,8 @@ handed the day's thread from state every worker holds, so it gains nothing from 
   (Debug→`sandbox`, Release→`production`).
 - **Server** (`status-hub/server`): `POST /api/register-push` upserts `device_tokens`;
   `lib/apns.js` is a dependency-free APNs sender (HTTP/2 + ES256 `.p8` JWT) that targets the
-  sandbox or production gateway **per token's environment**; `lib/weightReminder.js` is an
+  sandbox or production gateway **per token's environment**; `lib/devices.js` sends to
+  every device and drops a token Apple says is dead; `lib/weightReminder.js` is an
   in-process scheduler.
 - **Weight reminder** (first use case): once/day at the configured time (Settings → Weight
   reminder: On/Off, Manual/Dynamic, default Manual 08:00). **Skips** if weight *or* food is

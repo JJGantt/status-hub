@@ -180,7 +180,8 @@ module.exports = function ({ auth, gated, pushSessions, sb, sbWrite }) {
   });
 
   upgrade.register('/api/live/view', (req, socket, head) => {
-    if (!auth.authed(req)) return upgrade.refuse(socket);
+    const no = auth.upgradeRefusal(req);
+    if (no) return upgrade.refuse(socket, no);
     const id = new URL(req.url, 'http://x').searchParams.get('tab') || '';
     if (!uuidOk(id)) return upgrade.refuse(socket, 400, 'Bad Request');
     wss.handleUpgrade(req, socket, head, (ws) => {

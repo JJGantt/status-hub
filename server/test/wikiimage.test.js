@@ -58,3 +58,28 @@ test('a refusal or a network failure answers 502, marked as already counted', as
     }
   } finally { console.warn = warn; }
 });
+
+test('a file over the size limit is refused: by its declared length, and when it only shows while reading', async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    let read = false;
+    const declared = await mount(async () => ({ ok: true, headers: new Headers({ 'content-length': '30000001' }),
+      arrayBuffer: async () => { read = true; return new ArrayBuffer(1); } }))({ url: FILE });
+    assert.strictEqual(declared.code, 502);
+    assert.strictEqual(read, false);
+    let pulled = 0;
+    const body = new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(8_000_000)); } });
+    const streamed = await mount(async () => ({ ok: true, headers: new Headers(), body }))({ url: FILE });
+    assert.strictEqual(streamed.code, 502);
+    assert.ok(pulled < 8, `read ${pulled} chunks`);
+  } finally { console.warn = warn; }
+});
+
+test('a redirect off Wikimedia\'s file hosts is refused', async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    const res = await mount(async () => ({ ok: true, url: 'https://example.com/a.jpg', headers: new Headers(),
+      arrayBuffer: async () => new ArrayBuffer(1) }))({ url: FILE });
+    assert.strictEqual(res.code, 502);
+  } finally { console.warn = warn; }
+});

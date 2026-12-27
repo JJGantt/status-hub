@@ -349,9 +349,13 @@ describe('which routes are public', () => {
   const routes = [];
   for (const f of files) {
     const src = fs.readFileSync(path.join(root, f), 'utf8');
-    for (const m of src.matchAll(/\b(pub|gated)\.(get|post|put|patch|delete)\(\s*(\[[^\]]*\]|'[^']*'|`[^`]*`)/g)) {
-      const paths = m[3].startsWith('[') ? [...m[3].matchAll(/'([^']*)'/g)].map((x) => x[1]) : [m[3].slice(1, -1)];
-      for (const p of paths) routes.push({ router: m[1], method: m[2].toUpperCase(), path: p, file: f });
+    // Every registration on either router, whatever its verb and however its path is written: one this
+    // cannot read as a path (a regex, a variable, `use`) is listed under its source text, so a public one
+    // can only pass by being added to PUBLIC by hand.
+    for (const m of src.matchAll(/\b(pub|gated)\.(get|post|put|patch|delete|all|use|head|options)\(\s*(\[[^\]]*\]|'[^']*'|`[^`]*`|[^,)\n]*)/g)) {
+      const literal = /^[\['`]/.test(m[3]);
+      const paths = !literal ? [m[3].trim()] : m[3].startsWith('[') ? [...m[3].matchAll(/'([^']*)'/g)].map((x) => x[1]) : [m[3].slice(1, -1)];
+      for (const p of paths) routes.push({ router: m[1], method: m[2].toUpperCase(), path: p, file: f, literal });
     }
   }
   // Every path anyone may call signed out, and why: the hub's own health and sign-in; the legal pages
@@ -378,16 +382,91 @@ describe('which routes are public', () => {
     assert.deepEqual([...pub].sort(), [...PUBLIC].sort());
   });
   test('every gated route refuses a signed-out request', async () => {
-    for (const r of routes.filter((x) => x.router === 'gated')) {
+    // A path written as a regex has no address to ask at; it is on `gated` all the same.
+    for (const r of routes.filter((x) => x.router === 'gated' && x.literal)) {
       const p = r.path.replace(/:(\w+)/g, 'x');
-      const res = await hub.req(p, { method: r.method, headers: { 'Content-Type': 'application/json' },
-        body: r.method === 'GET' ? undefined : '{}' });
+      const method = r.method === 'ALL' || r.method === 'USE' ? 'POST' : r.method;
+      const res = await hub.req(p, { method, headers: { 'Content-Type': 'application/json' },
+        body: method === 'GET' ? undefined : '{}' });
       assert.ok(res.status === 401 || (res.status === 302 && res.headers.get('location') === '/login'),
         `${r.method} ${r.path} (${r.file}) answered ${res.status} signed out`);
     }
   });
+  test('a route registered with all(), use() or a regex path is read too', () => {
+    assert.ok(routes.some((r) => r.method === 'ALL' && r.path === '/api/workset/:route'));
+    assert.ok(routes.some((r) => !r.literal && r.router === 'gated'));
+    assert.equal(routes.filter((r) => !r.literal && r.router === 'pub').length, 0);
+  });
   test('the static client files are gated too, all but the surf page\'s three', async () => {
     assert.equal((await hub.req('/core.js')).status, 302);
     assert.equal((await hub.req('/surf.css')).status, 200);
+  });
+});
+
+// A browser sends the cookie with a request another site's page makes, so the cookie alone does not show
+// the hub's own page is asking. The native apps and shells send neither header.
+describe('a write from another site', () => {
+  const cookie = { Cookie: `hub=${h.PASSWORD_TOKEN}`, 'Content-Type': 'application/json' };
+  const post = async (headers, body = '{}') => (await hub.req('/api/sessions/seen', { method: 'POST', headers: { ...cookie, 'Fly-Client-IP': freshIp(), ...headers }, body })).status;
+  test('is refused when the cookie carries it: a foreign Origin, an opaque one, or Sec-Fetch-Site cross-site', async () => {
+    assert.equal(await post({ Origin: 'https://evil.example' }), 403);
+    assert.equal(await post({ Origin: 'null' }), 403);
+    assert.equal(await post({ 'Sec-Fetch-Site': 'cross-site' }), 403);
+  });
+  test('the hub\'s own page, a native client with no Origin, and a header token are let through', async () => {
+    const host = new URL(hub.base).host;
+    assert.notEqual(await post({ Origin: `http://${host}`, 'Sec-Fetch-Site': 'same-origin' }), 403);
+    assert.notEqual(await post({}), 403);
+    assert.notEqual(await hub.req('/api/sessions/seen', { method: 'POST', body: '{}',
+      headers: { 'X-Hub-Token': h.PASSWORD_TOKEN, 'Content-Type': 'application/json', Origin: 'https://evil.example', 'Fly-Client-IP': freshIp() } }).then((r) => r.status), 403);
+  });
+  test('a read is not refused', async () => {
+    assert.equal(await status('/api/todos', { headers: { ...cookie, Origin: 'https://evil.example', 'Fly-Client-IP': freshIp() } }), 200);
+  });
+  test('an HTML form posted to a JSON route fills no body', async () => {
+    const count = () => (supa.tables.voice_requests || []).length;
+    const before = count();
+    const r = await hub.req('/api/voice-text', { method: 'POST', body: new URLSearchParams({ text: 'unlock the door' }),
+      headers: { Cookie: `hub=${h.PASSWORD_TOKEN}`, 'Fly-Client-IP': freshIp() } });
+    assert.equal(r.status, 400);
+    assert.equal(count(), before);
+  });
+});
+
+describe('a WebSocket upgrade', () => {
+  const net = require('net');
+  // The status line the hub answers a raw upgrade request with.
+  const upgrade = (path, headers) => new Promise((resolve, reject) => {
+    const u = new URL(hub.base);
+    const s = net.connect(Number(u.port), u.hostname, () => {
+      s.write([`GET ${path} HTTP/1.1`, `Host: ${u.host}`, 'Connection: Upgrade', 'Upgrade: websocket', 'Sec-WebSocket-Version: 13',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`), '', ''].join('\r\n'));
+    });
+    let got = '';
+    s.on('data', (d) => { got += d; if (got.includes('\r\n')) { s.destroy(); resolve(Number(got.split(' ')[1])); } });
+    s.on('error', reject);
+    s.on('close', () => resolve(Number(got.split(' ')[1]) || 0));
+  });
+  const VIEW = '/api/live/view?tab=00000000-0000-4000-8000-000000000000';
+  test('is refused signed out, on the live view and on the live microphone', async () => {
+    assert.equal(await upgrade(VIEW, { 'Fly-Client-IP': freshIp() }), 401);
+    assert.equal(await upgrade('/api/live-mic/up', { 'Fly-Client-IP': freshIp() }), 401);
+  });
+  test('wrong password-shaped tokens draw on the same guess budget as the gate', async () => {
+    const ip = freshIp();
+    for (let i = 0; i < 5; i++) assert.equal(await upgrade(VIEW, { 'Fly-Client-IP': ip, 'X-Hub-Token': `guess-${i}` }), 401);
+    assert.equal(await upgrade(VIEW, { 'Fly-Client-IP': ip, 'X-Hub-Token': h.PASSWORD_TOKEN }), 429);
+    assert.equal(await status('/api/todos', { headers: { 'X-Hub-Token': h.PASSWORD_TOKEN, 'Fly-Client-IP': ip } }), 429);
+  });
+  test('carried by the cookie from another site\'s page is refused', async () => {
+    assert.equal(await upgrade(VIEW, { 'Fly-Client-IP': freshIp(), Cookie: `hub=${h.PASSWORD_TOKEN}`, Origin: 'https://evil.example' }), 403);
+  });
+});
+
+describe('stripToken', () => {
+  const { stripToken } = require('../lib/auth');
+  test('removes the token and keeps the rest', () => assert.equal(stripToken('/tv?token=a&x=1'), '/tv?x=1'));
+  test('never answers a path another site could be read from', () => {
+    assert.equal(stripToken('/.//evil.example/x?token=1'), '/evil.example/x');
   });
 });

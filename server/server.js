@@ -83,7 +83,9 @@ app.use((req, res, next) => {
   });
   next();
 });
-app.use(express.urlencoded({ extended: false }));
+// Every handler may read `req.body` whether or not its route parses one. No body is parsed here: each
+// route names its own parser, and only /login takes an HTML form.
+app.use((req, res, next) => { req.body = req.body || {}; next(); });
 // EVERY ROUTE IS ON ONE OF TWO ROUTERS, and that choice is its auth: `pub` answers anyone, `gated`
 // only a signed-in request (`hubGate`, lib/auth.js). They are mounted here, once, so where in a file a
 // route is defined has no bearing on who may call it. A route belongs on `pub` only when it has to be
@@ -256,7 +258,7 @@ const server = app.listen(PORT, '0.0.0.0', () => {
   // having connected clients so it's free when nobody's watching.
   setInterval(() => { if (sseClients.size) broadcast(); }, 30000);
 });
-livemic.attach(auth.authed);
+livemic.attach(auth.upgradeRefusal);
 upgrade.attach(server);
 // A watch recording streams to /api/voice-live for as long as it runs, and a locked one can run for
 // many minutes. Node's default is to drop any request whose body takes more than five minutes.

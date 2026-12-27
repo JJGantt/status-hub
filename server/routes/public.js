@@ -77,6 +77,7 @@ module.exports = function (ctx) {
       return false;
     }
   }
+  const cgRefusedKeys = new Set();
   pub.post('/api/cg/transcribe', async (req, res) => {
     const arrived = Date.now();
     if (!cgOwner(req)) {
@@ -85,7 +86,12 @@ module.exports = function (ctx) {
       // The refused key's hash, so a key of the owner's can be added to CG_OWNER_KEY_SHA256 without
       // anyone reading the key itself.
       const key = String(req.headers['x-owner-key'] || '');
-      if (key) cgLog(req, arrived, { error: 'not the owner', output: `key sha256 ${sha256hex(key)}` });
+      // Once per key: anyone can send this request, and a row per request would grow the table without end.
+      const hash = key && sha256hex(key);
+      if (key && !cgRefusedKeys.has(hash) && cgRefusedKeys.size < 200) {
+        cgRefusedKeys.add(hash);
+        cgLog(req, arrived, { error: 'not the owner', output: `key sha256 ${hash}` });
+      }
       req.resume();
       return res.status(401).json({ error: 'unauthorized' });
     }
@@ -237,15 +243,17 @@ module.exports = function (ctx) {
   // LOGIN LOCKOUT: a wrong password is a guess against the same per-address budget as a wrong
   // password-derived token at the gate (`guessLimit`, lib/auth.js), so neither way in can be used to
   // guess past the other's limit. Signed-in devices are unaffected: they never post to /login.
-  pub.post('/login', (req, res) => {
+  // The one route that takes an HTML form. No other route parses one, so a form posted from another page
+  // never fills a JSON route's body.
+  pub.post('/login', express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
     if (!auth.mayGuess(req)) return res.status(429).type('html').send(loginHtml('Too many attempts'));
-    if (safeEqual(req.body.password || '', HUB_PASSWORD)) {
+    if (safeEqual(String((req.body || {}).password || ''), HUB_PASSWORD)) {
       return auth.login(req, res).then(() => res.redirect('/'), (e) => {
         console.error('[login] could not store the session:', e.message);
         logged(res).status(503).type('text').send('unavailable');
       });
     }
-    auth.failGuess(req, String(req.body.password || ''));
+    auth.failGuess(req, String((req.body || {}).password || ''));
     console.warn(`[login] wrong password from ${auth.clientIp(req)}`);
     res.status(401).type('html').send(loginHtml('Wrong password'));
   });

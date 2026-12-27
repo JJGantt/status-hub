@@ -81,10 +81,11 @@ function takeSource(ws) {
 
 // The phone's upload. A WebSocket upgrade never reaches Express's middleware, so the auth gate is
 // checked here.
-function attach(authed) {
+function attach(upgradeRefusal) {
   const wss = new WebSocketServer({ noServer: true });
   upgrade.register(PATH_UP, (req, socket, head) => {
-    if (!authed(req)) return upgrade.refuse(socket);
+    const no = upgradeRefusal(req);
+    if (no) return upgrade.refuse(socket, no);
     wss.handleUpgrade(req, socket, head, takeSource);
   });
 }

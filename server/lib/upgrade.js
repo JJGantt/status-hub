@@ -21,7 +21,8 @@ function attach(server) {
   });
 }
 
-const refuse = (socket, code = 401, text = 'Unauthorized') => {
+const REASONS = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 429: 'Too Many Requests', 503: 'Service Unavailable' };
+const refuse = (socket, code = 401, text = REASONS[code] || 'Refused') => {
   socket.write(`HTTP/1.1 ${code} ${text}\r\n\r\n`);
   socket.destroy();
 };

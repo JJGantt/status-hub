@@ -80,8 +80,22 @@ const isBrowser = (req) => /\b(Safari|Firefox|Chrome|CriOS|FxiOS|Edg)\//.test(St
 function stripToken(originalUrl) {
   const u = new URL(originalUrl, 'http://x');
   u.searchParams.delete('token');
-  return u.pathname + (u.searchParams.toString() ? '?' + u.searchParams.toString() : '');
+  // One leading slash only: `//host/x` in a Location header is another site.
+  return u.pathname.replace(/^\/{2,}/, '/') + (u.searchParams.toString() ? '?' + u.searchParams.toString() : '');
 }
+
+// A request a browser sent from another site's page (or from a sandboxed one, whose Origin is `null`).
+// The cookie rides such a request by itself, so a cookie alone does not show the hub's own page sent it.
+// A request with neither header (the native apps, a shell) is not a browser's cross-site request.
+function crossSite(req) {
+  if (String(req.headers['sec-fetch-site'] || '') === 'cross-site') return true;
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  let host = null;
+  try { host = new URL(origin).host; } catch { /* `null`, or not a URL: not the hub's page */ }
+  return host !== String(req.headers.host || '');
+}
+const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // The address a guess is counted against: an IPv4 address as is, an IPv6 address by its /64, since one
 // host is routinely handed a whole /64 and could otherwise take a fresh address for every guess.
@@ -214,6 +228,14 @@ function createAuth({ password, deviceToken, styleSearchToken, signingKey, supab
     return false;
   }
   const authed = (req) => { const w = identify(req); return !!w && w.kind !== 'pending'; };
+  // A WebSocket upgrade never reaches the gate, so its handler asks here: null when it may proceed, else
+  // the status to refuse it with. A wrong password-shaped token is counted exactly as the gate counts it.
+  function upgradeRefusal(req) {
+    const w = identify(req);
+    if (w && w.kind === 'pending') return 503;
+    if (w) return w.from === 'cookie' && crossSite(req) ? 403 : null;
+    return refused(req) ? 429 : 401;
+  }
   const isDeviceToken = (value) => !!deviceToken && !!value && safeEqual(value, deviceToken);
   // The device token in a header. Never read from the URL: a token there ends up in proxy and history logs.
   const deviceRequest = (req) => isDeviceToken(headerToken(req));
@@ -269,7 +291,7 @@ function createAuth({ password, deviceToken, styleSearchToken, signingKey, supab
     return ids;
   }
 
-  return { PASSWORD_TOKEN, start, onChange, identify, refused, mayGuess, failGuess, authed, isDeviceToken,
+  return { PASSWORD_TOKEN, start, onChange, identify, refused, mayGuess, failGuess, authed, upgradeRefusal, isDeviceToken,
            deviceRequest, styleSearchRequest, setDeviceCookie, login, upgrade, list, revoke, clientIp };
 }
 
@@ -296,6 +318,11 @@ function createGate(auth) {
       return res.redirect(302, stripToken(req.originalUrl));
     }
     if (who) {
+      // A write carried by the cookie alone, sent from another site's page: not the hub's page asking.
+      if (who.from === 'cookie' && !READS.has(req.method) && crossSite(req)) {
+        console.warn(`[auth] cross-site ${req.method} ${req.path} refused (origin ${String(req.headers.origin || '-').slice(0, 100)})`);
+        return logged(res).status(403).json({ error: 'cross-site request' });
+      }
       if (nav && who.from === 'header' && who.kind === 'device') auth.setDeviceCookie(res);
       else if (nav && who.from === 'cookie' && who.kind === 'password' && isBrowser(req)) await auth.upgrade(req, res);
       return next();
@@ -331,5 +358,5 @@ async function publishFallbackConfig({ auth, supabaseUrl: SUPABASE_URL, supabase
   } catch (e) { console.error('[fallback-config] could not publish:', e.message); }
 }
 
-module.exports = { createAuth, createGate, publishFallbackConfig, addressKey, isNavigation, isBrowser, stripToken,
+module.exports = { createAuth, createGate, publishFallbackConfig, addressKey, isNavigation, isBrowser, stripToken, crossSite,
                    safeEqual, getCookie, headerToken };

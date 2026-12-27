@@ -360,7 +360,8 @@ describe('which routes are public', () => {
   }
   // Every path anyone may call signed out, and why: the hub's own health and sign-in; the legal pages
   // and Search Console file Google fetches anonymously; the Menu app's routes, which check the owner
-  // themselves; the surf app's page and feeds (public data, shown with no sign-in); GitHub's CI webhook,
+  // themselves; the surf app's page and feeds (public data, shown with no sign-in) and
+  // its failure reports, of which only listed names and numbers are kept (lib/surflog.js); GitHub's CI webhook,
   // which carries no hub credential and is authenticated by its HMAC signature (routes/ci.js); SwitchBot's
   // front-door webhook and Withings' scale notification, which sign nothing and are authenticated by their secret
   // path segment (routes/switchbot.js, routes/withings.js); Withings' OAuth redirect, which is checked by its
@@ -369,7 +370,7 @@ describe('which routes are public', () => {
     'GET /healthz', 'GET /login', 'POST /login', 'GET /${doc}', 'GET /${process.env.GSC_VERIFICATION}',
     'POST /api/cg/transcribe', 'GET /api/cg/orders', 'POST /api/cg/orders', 'POST /api/cg/orders/standardize',
     'POST /api/cg/orders/done',
-    'GET /surf', 'GET /api/surf/live', 'GET /api/surf/stream', 'GET /api/surf/history',
+    'GET /surf', 'GET /api/surf/live', 'GET /api/surf/stream', 'GET /api/surf/history', 'POST /api/surf/log',
     'GET /app.css', 'GET /surf.css', 'GET /dist/surf.js',
     'POST /api/ci/github', 'POST /api/switchbot/:token', 'GET /api/lobby/opened/:nonce/:path', 'GET /api/lobby/started/:nonce/:path', 'POST /api/gmail/push/:token',
     'GET /api/withings/notify/:token', 'POST /api/withings/notify/:token', 'GET /api/withings/callback',

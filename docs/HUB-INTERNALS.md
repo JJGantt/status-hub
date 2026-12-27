@@ -708,6 +708,7 @@ what a client fetches when a frame's seq shows a gap) · `/api/reports`
 character per hour; `defaultT0` marks the window the card lands on before it is scrolled back) ·
 `/api/wind` (the frame's `wind`, plus the last few hours of six-minute readings) ·
 `/api/surf/live` (the surf app's payload: the surf card's data, `wind`, `buoys`, and the forecast's next twelve hours ready to paint) · `/api/surf/stream` (the same, PUSHED on each wind reading, buoy reading or forecast) ·
+`/api/surf/log` (POST, the surf app's failures, § 6f) ·
 `/api/attachment`.
 
 **Widget feeds** (compact, one per widget — §9b): `/api/rings` (a timeline of per-minute pace frames,
@@ -854,7 +855,7 @@ Every route is registered on one of two routers, and that is its auth: **`gated`
 `createGate` in lib/auth.js, static assets included) or **`pub`**. Both are mounted once, in server.js, so where a route
 is defined does not matter. Public: `/healthz`, `/login`, `/privacy`, `/terms`, the Search Console
 verification file named by `GSC_VERIFICATION`, `/api/cg/*` (gated by their own owner check, above),
-the surf app's page with its bundle and stylesheets and `/api/surf/live`, `/stream`, `/history`,
+the surf app's page with its bundle and stylesheets and `/api/surf/live`, `/stream`, `/history`, `/log`,
 GitHub's CI webhook, the webhooks authenticated by a secret path segment (SwitchBot, Gmail push, Withings,
 the lobby shortcut's two callbacks), Withings' OAuth redirect and a report shared by link (`/shared/:token`).
 `test/auth.test.js` reads every registration from the source (`get`, `post`, `all`, `use` and the rest, a
@@ -1920,6 +1921,13 @@ a memory kill leaves no diagnostic). The watch's go through `Hub.fail`, and the 
 through `Report` (google-tv `app/.../Report.java`, `src: tv`, held in an outbox until the hub has them;
 google-tv docs/VOICE.md § Failures). `lib/clientfail.js` decides which phone, watch and TV lines are
 failures — marked `level: error` or named `…-failed` / `…-broken`, never by a list of events.
+
+**The surf app has its own route, `POST /api/surf/log`, because it has no credential** and everything
+else here needs one. It is public, so `lib/surflog.js` passes on nothing a caller wrote: a line is a place and
+an event from its lists plus a few numbers, the sentence is built on the hub, an event not on the list is
+reported as `unlisted`, and at most 30 an hour reach the responder. A new failure in that app needs a line in
+`EVENTS`.
+
 A device logging in a loop raises nothing that way, since its lines are plain, so `lib/clientflood.js`
 counts every line per device, event and minute of the device's clock: past 300 of one kind (the busiest
 normal minute in two weeks was 47) it is reported as that device's error and the rest of the minute's

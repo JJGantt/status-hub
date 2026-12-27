@@ -3,6 +3,9 @@ const { createLiveBuoy } = require('../lib/livebuoy');
 const { createLiveWind, windType } = require('../lib/livewind');
 const { createSurfAlarms } = require('../lib/surfalarm');
 const crypto = require('crypto');
+const express = require('express');
+const ops = require('../lib/report');
+const { createSurfLog } = require('../lib/surflog');
 const { getTZ, localDate, nowNaiveLocal } = require('../lib/dates');
 const { getWeather } = require('../lib/weather');
 const { fail } = require('../lib/httpfail');
@@ -357,6 +360,8 @@ module.exports = function (ctx) {
         h: +local.slice(11, 13),
         t: (() => { const h = +local.slice(11, 13); return `${h % 12 || 12}${h < 12 ? 'a' : 'p'}`; })(),
         rating: ratingLabel(r.rk), color: SURF_BAND_COLORS[surfBand(r.rk)] || '#8b96a5',
+        // Worst to best as a number, for picking a day's best hour; null for a rating not on the scale.
+        rating_rank: SURF_RATING_SCALE.includes(r.rk) ? SURF_RATING_SCALE.indexOf(r.rk) : null,
         ft: r.sMin == null ? null : `${r.sMin}-${r.sMax}${r.sPlus ? '+' : ''}`,
         // The exact height as well as the band: Surfline's own range is coarse (1-2, 2-3), so a whole
         // morning reads as one bucket while the raw numbers climb through it. The midpoint of the raw
@@ -600,6 +605,9 @@ module.exports = function (ctx) {
     req.on('close', () => { clearInterval(ka); surfClients.delete(res); });
     try { res.write('event: surf\ndata: ' + JSON.stringify(await surfLive()) + '\n\n'); } catch (e) { console.error('[surf] first live frame failed:', e); }
   });
+  // The surf app's own failures (lib/surflog.js): public, because that app has no credential.
+  const surfLog = createSurfLog({ report: ops.report, occurrence: ops.occurrence });
+  pub.post('/api/surf/log', express.json({ limit: '16kb' }), (req, res) => { surfLog(req.body); res.sendStatus(204); });
   // The surf app's page (surf-app repo): the live readings and the surf heat map, full screen.
   pub.get('/surf', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');

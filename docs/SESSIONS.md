@@ -366,7 +366,7 @@ conversation and something mirrored, marks it `transferred` (written only while 
 `resident`, so two evacuations never both take one), and resumes it on the machine that claimed the
 command from the mirror. A session that was mid-turn is resumed with a note saying its machine stopped
 mid-session and to check what state the work is in before carrying on (`MOVED_DEAD_MARKER` in
-`route.js`); an idle one gets no prompt. Messages the stopped machine had accepted that never reached the
+`route.js`); an idle one gets no prompt, and on a full Pi is parked again, resumable, to fit the next. Messages the stopped machine had accepted that never reached the
 mirror are sent with the resume, once, whether the row read `working` or not (`undelivered.js`,
 voice-pipeline CLAUDE.md § A machine that stops answering). Codex sessions and ones with nothing mirrored cannot move, and
 are named in a console.error and left. The answer is `evacuated N session(s) from <machine>: …; could

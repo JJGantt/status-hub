@@ -41,8 +41,37 @@ module.exports = function (ctx) {
 
   /// Recomputes `voice_muted` from the holders. Called after a holder writes here, and off the realtime
   /// subscription for a holder written straight into the table (the Mac's listener does that).
-  async function recomputeMute() {
+  /// One at a time: it reads the holders and then writes, and two running at once could write in either order.
+  let muteChain = Promise.resolve();
+  let muteExpiry = null;
+  function recomputeMute() {
+    const run = muteChain.then(recomputeMuteNow);
+    muteChain = run.catch(() => {});   // the caller gets the failure; the chain only keeps the order
+    return run;
+  }
+  async function recomputeMuteNow() {
     const all = await settingsAll();
+    // A holder that never gives its mute back stops counting MUTE_STALE_MS after it took it, and nothing
+    // is written at that moment: so the hub wakes then, itself, to release the mics.
+    clearTimeout(muteExpiry); muteExpiry = null;
+    const stamps = Object.entries(all).filter(([k, v]) => k.startsWith(MUTE_HOLD) && v)
+      .map(([, v]) => Date.parse(v)).filter((t) => Number.isFinite(t) && Date.now() - t < MUTE_STALE_MS);
+    if (stamps.length) {
+      muteExpiry = setTimeout(() => {
+        dirtySettings();
+        recomputeMute().catch((e) => console.error('[mute] release of a stale hold failed:', e.message || e));
+      }, Math.max(0, Math.min(...stamps) + MUTE_STALE_MS - Date.now()) + 1000);
+      muteExpiry.unref();
+    }
+    // A hold past MUTE_STALE_MS was never given back: its holder died mid-capture. Reported, and emptied
+    // so it is reported once.
+    const stale = Object.entries(all).filter(([k, v]) => k.startsWith(MUTE_HOLD) && v)
+      .filter(([, v]) => { const t = Date.parse(v); return Number.isFinite(t) && Date.now() - t >= MUTE_STALE_MS; });
+    if (stale.length) {
+      console.error('[mute] a hold was never given back:', stale.map(([k, v]) => `${k.slice(MUTE_HOLD.length)} since ${v}`).join(', '));
+      for (const [k] of stale) await putSetting(k, '');
+      dirtySettings();
+    }
     const held = mutedBy(all).length > 0 ? '1' : '0';
     if ((all.voice_muted || '0') === held) return;
     await putSetting('voice_muted', held);

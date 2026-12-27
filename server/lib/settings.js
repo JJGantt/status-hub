@@ -10,15 +10,29 @@ function createSettings({ sb, onDirty }) {
   // every reader; the 15-min backstop covers a silently dropped realtime event.
   const settingsCache = { map: null, at: 0 };
   const SETTINGS_BACKSTOP_MS = 15 * 60 * 1000;
-  const dirtySettings = () => { settingsCache.map = null; onDirty(); };
+  // `gen` moves on every invalidation: a read that began before one is not cached, since it may hold the
+  // values from before the write. Callers arriving during a read share it.
+  let gen = 0, pending = null;
+  const dirtySettings = () => { settingsCache.map = null; gen++; pending = null; onDirty(); };
 
   async function settingsAll() {
     if (settingsCache.map && Date.now() - settingsCache.at < SETTINGS_BACKSTOP_MS) return settingsCache.map;
-    const rows = await sb('app_settings?select=key,value');
-    settingsCache.map = Object.fromEntries((rows || []).map((r) => [r.key, r.value]));
-    settingsCache.at = Date.now();
-    if (setTZ(settingsCache.map.display_tz)) console.log(`[tz] display timezone -> ${getTZ()}`);
-    return settingsCache.map;
+    if (pending) return pending;
+    const mine = gen;
+    const read = (async () => {
+      const rows = await sb('app_settings?select=key,value');
+      const map = Object.fromEntries((rows || []).map((r) => [r.key, r.value]));
+      if (mine === gen) {
+        settingsCache.map = map;
+        settingsCache.at = Date.now();
+        if (setTZ(map.display_tz)) console.log(`[tz] display timezone -> ${getTZ()}`);
+      }
+      return map;
+    })();
+    pending = read;
+    const clear = () => { if (pending === read) pending = null; };
+    read.then(clear, clear);
+    return read;
   }
 
   // Current surplus/deficit setting (signed kcal over maintenance; default +150 lean-bulk). Drives the

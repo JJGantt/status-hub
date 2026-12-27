@@ -67,7 +67,7 @@ async function whisper(file, type, name, key, prompt, model) {
       return (await r.text()).trim();
     } catch (e) {
       last = e;
-      console.log(`[transcribe] ${p.label} failed: ${e.message || e}`);
+      console.warn(`[transcribe] ${p.label} failed: ${e.message || e}`);
     }
   }
   // `refused`: every provider answered 400, i.e. the FILE is unreadable (a watch clip that is only an MP4
@@ -172,7 +172,7 @@ async function wordTimes(file, contentType, key) {
         return (body.words || []).map((w) => ({ word: String(w.word || '').trim(), start: +w.start + offset, end: +w.end + offset }));
       } catch (e) {
         last = e;
-        console.log(`[transcribe] word times: ${p.label} failed: ${e.message || e}`);
+        console.warn(`[transcribe] word times: ${p.label} failed: ${e.message || e}`);
       }
     }
     throw new Error(`word timing failed (${last ? last.message : 'no provider'})`);

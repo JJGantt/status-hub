@@ -46,6 +46,18 @@ module.exports = function (ctx) {
     seenMsgIds.set(msgId, requestId);
     if (seenMsgIds.size > 1000) seenMsgIds.delete(seenMsgIds.keys().next().value);
   }
+  // A resend that arrives while the first copy is still being handled (a clip takes seconds to transcribe,
+  // and a dropped connection resends at once) waits for that copy to end, then finds its id in seenMsgIds.
+  // Only a send with the same client_msg_id ever waits here.
+  const handlingMsgIds = new Map();   // client_msg_id -> a promise settled when its handler ends
+  async function claimMsgId(msgId) {
+    if (!msgId) return () => {};
+    while (handlingMsgIds.has(msgId)) await handlingMsgIds.get(msgId);
+    if (seenMsgIds.has(msgId)) return null;
+    let done;
+    handlingMsgIds.set(msgId, new Promise((r) => { done = r; }));
+    return () => { handlingMsgIds.delete(msgId); done(); };
+  }
 
   // Where the user was when speaking, if the device sent it: numbers from the watch's or the browser's
   // location fix, and a place name only when the device produced one itself. Nothing here looks a
@@ -392,6 +404,7 @@ module.exports = function (ctx) {
     const timing = { hub_received: new Date(t0).toISOString() };
     const since = (t) => Date.now() - t;
     let id = null;
+    let release = null;   // ends this send's hold on its client_msg_id (claimMsgId)
     // A watch command names the stream it was recorded through. Noted first, before anything can answer
     // early: it is what tells a broken stream's grace that the watch delivered the recording itself.
     const liveRef = String(req.query.live || '');
@@ -405,7 +418,8 @@ module.exports = function (ctx) {
       // transcript lands in the text box so the user sends text + photos together when they're ready.
       const dry = String(req.query.dry || '') === '1';
       const msgId = String(req.query.client_msg_id || '').slice(0, 64);
-      if (!dry && msgId && seenMsgIds.has(msgId)) { req.resume(); return res.json({ enqueued: true, duplicate: true, id: seenMsgIds.get(msgId) }); }
+      release = await claimMsgId(dry ? '' : msgId);
+      if (!release) { req.resume(); return res.json({ enqueued: true, duplicate: true, id: seenMsgIds.get(msgId) }); }
       // The navbar mic sends ?quick=1, which tags the request's source `web-quick`.
       const quick = String(req.query.quick || '') === '1';
       // A listener names itself, so a new device is a label rather than a code change here. Unknown or
@@ -515,13 +529,13 @@ module.exports = function (ctx) {
       const altModel = whisperModel ? 'whisper-large-v3-turbo' : 'whisper-large-v3';
       let transcript = '', segments = 0, untranscribed = false, alt = null, unreadable = false;
       try {
-        short = locked ? await shortenPauses(tmp, quiet).catch((e) => { console.log(`[voice-command] pause shortening failed: ${e.message}`); return null; }) : null;
+        short = locked ? await shortenPauses(tmp, quiet).catch((e) => { console.warn(`[voice-command] pause shortening failed: ${e.message}`); return null; }) : null;
         if (short) console.log(`[voice-command] locked clip: ${short.gaps} pause(s) shortened, ${short.cut.toFixed(1)}s cut`);
         const [file, type] = short ? [short.file, 'audio/wav'] : [tmp, ct];
         const tStt = Date.now();
         const second = dry ? null : transcribe(file, type, GROQ_API_KEY, { model: altModel })
           .then((r) => { timing.stt_alt_ms = since(tStt); return r; })
-          .catch((e) => { console.log(`[voice-command] second transcriber failed: ${e.message || e}`); return null; });
+          .catch((e) => { console.warn(`[voice-command] second transcriber failed: ${e.message || e}`); return null; });
         ({ transcript, segments } = await transcribe(file, type, GROQ_API_KEY, { model: whisperModel }));
         timing.stt_ms = since(tStt);
         let other = second && (await second);
@@ -533,7 +547,7 @@ module.exports = function (ctx) {
         // the save hides a transcriber failing.
         if (!transcript && !GATED_SOURCES.has(source)) {
           other = other || await transcribe(file, type, GROQ_API_KEY, { model: altModel })
-            .catch((e) => { console.log(`[voice-command] second transcriber failed: ${e.message || e}`); return null; });
+            .catch((e) => { console.warn(`[voice-command] second transcriber failed: ${e.message || e}`); return null; });
           if (other && other.transcript) {
             console.warn(`[voice-command] first transcriber heard no words in a ${source}${dry ? ' (dictation)' : ''} clip; ${altModel} heard ${JSON.stringify(other.transcript.slice(0, 80))}`);
             ({ transcript } = other);
@@ -669,6 +683,7 @@ module.exports = function (ctx) {
       // takes the placeholder down. An untranscribed row keeps it: the row is still `transcribing` until
       // the Mac's Whisper writes its words, and its update reaches every screen as a `request` frame.
       if (id) heardEnd(id, null);
+      if (release) release();
       fs.promises.unlink(tmp).catch(() => {});
       if (short) fs.promises.unlink(short.file).catch(() => {});
     }
@@ -1399,13 +1414,15 @@ module.exports = function (ctx) {
   // `shared: true` is the iOS share extension (apps/Share): the request is stamped source 'share', which
   // tells the worker the pictures are something the user wants looked at, not a meal to log.
   gated.post('/api/voice-text', express.json(), async (req, res) => {
+    let release = null;
     try {
       const text = String((req.body && req.body.text) || '').trim();
       const attachments = Array.isArray(req.body && req.body.attachments)
         ? req.body.attachments.map(String).filter(attName).slice(0, 12) : [];
       if (!text && !attachments.length) return res.status(400).json({ error: 'empty' });
       const msgId = String((req.body && req.body.client_msg_id) || '').slice(0, 64);
-      if (msgId && seenMsgIds.has(msgId)) return res.json({ enqueued: true, duplicate: true, id: seenMsgIds.get(msgId) });
+      release = await claimMsgId(msgId);
+      if (!release) return res.json({ enqueued: true, duplicate: true, id: seenMsgIds.get(msgId) });
       const client_now = CLIENT_NOW_RE.test(String((req.body && req.body.client_now) || '')) ? String(req.body.client_now) : null;
       const location = parseLocation(req.body && req.body.location);
       const id = crypto.randomUUID();   // chosen here so the caller can wait on it (/api/voice-reply/:id)
@@ -1417,6 +1434,7 @@ module.exports = function (ctx) {
       markSeen(msgId, id);
       res.json({ enqueued: true, id });
     } catch (e) { fail(res, e); }
+    finally { if (release) release(); }
   });
 
   // Wait for one command to finish: held open until voice_requests row :id is done or error, then

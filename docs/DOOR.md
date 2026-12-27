@@ -291,6 +291,11 @@ add new arrivals, above all one that went wrong.
 - **Both automations do run.** On Dec 20 his phone showed both "Auto Door Messages" and "Auto Door Email"
   notifications ("Received a message containing…"), iOS's banner for a personal automation starting. No race
   has a `started` report, so that step is not in either automation (the open todo "Finish auto door unlock").
+- **A trip to the lot and back, in through the side** (Dec 27, 2:32 PM; `home_trace`, `lobby_approaches` 29 to 31).
+  He rode down at 2:32:05, stood 42 m from main from 2:32:49 to 2:33:19, walked back past main without climbing
+  its steps, and reached the south door at about 2:34:15. Main raced at 2:33:35 and south at 2:33:55, 20 s before
+  he got there; the way out raced nothing. Both races sent the email, and neither was reported by the phone.
+  This walk is not in `recorded-walks.txt` yet.
 - **Firing on the steps alone** would mean standing at the door for the whole unlock delay (likely 15-25 s),
   since the steps end at the door. So it is the second race, behind the other two, not a replacement.
 

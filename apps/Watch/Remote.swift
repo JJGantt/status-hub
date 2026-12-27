@@ -125,7 +125,15 @@ final class TvRemote: ObservableObject {
     /// `play` or `pause`, exactly as pressed: two buttons, never a toggle, so a press does what it says
     /// whatever the watch last heard about the TV.
     func media(_ action: String) {
-        Task { if let a = await send(["op": "media", "action": action]) { take(a) } }
+        // Lit at the press; the TV's own answer, or its absence, decides what stays.
+        let was = playing
+        playing = action == "play"
+        problem = nil
+        Task {
+            let a = await send(["op": "media", "action": action])
+            if a?.ok != true { playing = was }
+            if let a { take(a) } else { problem = "no answer" }
+        }
     }
 
     private func take(_ a: Answer) {

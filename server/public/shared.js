@@ -396,26 +396,52 @@ function reportReload(why) {
 const SILENT_MS = 75000;          // 3 missed pings — the socket is not delivering
 const streams = new Set();        // every stream on the page, for the staleness bar below
 
+//
+// ONE SOCKET PER URL ON A PAGE: a second caller for a stream already open joins it. One that joins after the
+// open is told of it at once, so every caller sees the first `onOpen` as the first.
+const byUrl = new Map();
 export function liveStream(url, listeners, { onOpen } = {}) {
+  let s = byUrl.get(url);
+  if (!s) { s = openStream(url); byUrl.set(url, s); }
+  return s.join({ listeners, onOpen });
+}
+function openStream(url) {
   // TWO clocks, deliberately. `seenAt` is the last frame from anywhere and never resets on its own —
   // it is what the staleness bar and the kiosk watchdog read, so "nothing has arrived in five minutes"
   // stays true across a rebuild. `windowAt` restarts with each socket, giving a fresh one a full window
   // to prove itself. Sharing one clock would have let every rebuild wipe the evidence, so a page that
   // never recovers would have looked freshly connected forever.
   let es = null, seenAt = Date.now(), windowAt = Date.now(), rebuilt = false, reloading = false;
-  const self = { age: () => Date.now() - seenAt, close(){ streams.delete(self); try{ es.close(); }catch(_){} } };
+  const callers = new Set(), names = new Set();
+  const self = { age: () => Date.now() - seenAt, join };
+  function hear(name) {
+    es.addEventListener(name, (e) => {
+      seen();
+      for (const c of [...callers]) if (c.listeners[name]) { try { c.listeners[name](e); } catch (err) { console.error(`stream ${url} ${name}:`, err); } }
+    });
+  }
+  function join(c) {
+    callers.add(c);
+    for (const name of Object.keys(c.listeners)) if (!names.has(name)) { names.add(name); hear(name); }
+    if (c.onOpen && es.readyState === 1) queueMicrotask(c.onOpen);
+    return { age: self.age, close() {
+      callers.delete(c);
+      if (callers.size) return;
+      clearInterval(clock); streams.delete(self); byUrl.delete(url);
+      try { es.close(); } catch (_) {}
+    } };
+  }
   const seen = () => { seenAt = windowAt = Date.now(); rebuilt = false; };
   function open(){
     es = new EventSource(url);
     es.addEventListener('ping', seen);
-    es.addEventListener('open', () => { seen(); if (onOpen) onOpen(); });
-    for (const [name, fn] of Object.entries(listeners))
-      es.addEventListener(name, (e) => { seen(); fn(e); });
+    es.addEventListener('open', () => { seen(); for (const c of [...callers]) if (c.onOpen) c.onOpen(); });
+    for (const name of names) hear(name);
     windowAt = Date.now();
   }
   open();
   streams.add(self);
-  setInterval(() => {
+  const clock = setInterval(() => {
     if (Date.now() - windowAt < SILENT_MS) return;
     if (!rebuilt) { rebuilt = true; try{ es.close(); }catch(_){} open(); return; }
     // The rebuild is deaf too, so the page itself is the problem and only a reload clears it. Three

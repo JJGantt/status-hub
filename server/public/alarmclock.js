@@ -255,6 +255,7 @@ function schedule() {
   clearTimeout(fireT); fireT = null;
   if (!ringing) { const d = dueNow(); if (d) return startRing(d); }
   const n = nextItem();
+  document.dispatchEvent(new CustomEvent('hub:nextalarm', { detail: n }));
   if (!n) return;
   // setTimeout is capped and drifts over hours, so re-arm in steps and let only the final short hop
   // be the real one. A phone that dozed through part of the gap still lands on the right minute.
@@ -264,14 +265,16 @@ function schedule() {
 async function load() {
   try {
     const [d, cfg] = await Promise.all([
-      (await fetch(FEED, { cache: 'no-store' })).json(),
+      fetch(FEED, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error(`${FEED} answered ${r.status}`); return r.json(); }),
       fetch('/api/settings').then((r) => r.json()).catch(() => ({})),
     ]);
+    // An error's body is not an empty feed: read as one, it would disarm tonight's alarm and end a ring.
+    if (!Array.isArray(d.items)) throw new Error(`${FEED} answered without items`);
     // Preloaded now, not at the moment: picking a tone at 11pm and first fetching it at 7am is how a
     // ring becomes a pause. Skipped while ringing, so a settings change cannot swap the file out
     // from under a sound that is currently playing.
     if (!ringing) sound(cfg && cfg.alarm_sound);
-    items = (d.items || []).filter((x) => x.alarm && x.when);
+    items = d.items.filter((x) => x.alarm && x.when);
     // DEALT WITH ELSEWHERE IS STILL DEALT WITH. Clearing the item on the watch or another phone drops
     // it from this feed, and a page still beeping about something already handled is noise nobody can
     // trace back to a cause. The feed is the state; STOP is only one way of changing it.
@@ -362,3 +365,11 @@ unlock();          // succeeds immediately inside the app; stays suspended in a 
 keepAwake();
 load();
 setTimeout(beacon, 2000);
+
+/** Two seconds of the chosen tone, for the standalone page's TEST. */
+export async function testTone() {
+  if (ringing) return;
+  const a = sound();
+  try { a.currentTime = 0; await a.play(); } catch (_) { unlock(true); burst(); return; }
+  setTimeout(() => { if (!ringing) { a.pause(); a.currentTime = 0; } }, 2000);
+}

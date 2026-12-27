@@ -36,8 +36,8 @@ const touch = (type, x, y) => cdp('Input.dispatchTouchEvent', { type, touchPoint
 const middle = (sel) => js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
 async function tap(sel) { const p = await middle(sel); await touch('touchStart', p.x, p.y); await touch('touchEnd'); }
 
-/** Builds the client and opens the page on `hub`; `inject` is a script run before the page's own. */
-async function open(hub, inject) {
+/** Builds the client and opens the page on `hub`; `inject` is a script run before the page's own; `at` another page, up once `ready` holds. */
+async function open(hub, inject, at = '/', ready = '!!window.__showPane') {
   execFileSync(process.execPath, [path.join(__dirname, '../build.js')], { stdio: 'ignore' });
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orchview-'));
   chrome = spawn(CHROME, ['--headless', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--remote-debugging-port=0',
@@ -59,8 +59,8 @@ async function open(hub, inject) {
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
   await cdp('Network.setCookie', { name: 'hub', value: h.DEVICE_TOKEN, url: hub.base });
   if (inject) { await cdp('Page.enable'); await cdp('Page.addScriptToEvaluateOnNewDocument', { source: inject }); }
-  await cdp('Page.navigate', { url: hub.base + '/' });
-  const up = () => js('!!window.__showPane').catch(() => false);
+  await cdp('Page.navigate', { url: hub.base + at });
+  const up = () => js(ready).catch(() => false);
   for (let i = 0; i < 600; i++) { if (await up()) return; await sleep(50); }
   throw new Error('the page never started in 30 s: ' + await js(`JSON.stringify({ url: location.href, state: document.readyState,
     scripts: performance.getEntriesByType('resource').filter((r) => r.initiatorType === 'script').map((r) => [r.name, r.responseStatus]) })`));

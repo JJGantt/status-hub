@@ -595,9 +595,10 @@ module.exports = function (ctx) {
               Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
     surfClients.add(res);
-    try { res.write('event: surf\ndata: ' + JSON.stringify(await surfLive()) + '\n\n'); } catch (e) { console.error('[surf] first live frame failed:', e); }
+    // Before the first frame is awaited, so a client that leaves meanwhile is still removed.
     const ka = setInterval(() => { try { res.write(PING); } catch {} }, 25000);
     req.on('close', () => { clearInterval(ka); surfClients.delete(res); });
+    try { res.write('event: surf\ndata: ' + JSON.stringify(await surfLive()) + '\n\n'); } catch (e) { console.error('[surf] first live frame failed:', e); }
   });
   // The surf app's page (surf-app repo): the live readings and the surf heat map, full screen.
   pub.get('/surf', (req, res) => {

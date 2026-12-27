@@ -147,6 +147,9 @@ function createJobs(ctx) {
     // minute, and only when something is actually dated.
     let emojiOf = {};
     try { for (const l of await sb('lists?select=name,emoji')) emojiOf[l.name] = l.emoji; } catch (e) { console.error('[due] list emoji read failed:', e); }
+    // Items whose notification reached no device this tick. closeExempt leaves them open, so the retry
+    // still finds them: closed, they would leave the read and never notify.
+    const unsent = new Set();
     for (const r of rows) {
       if (dueMoment(r.due) > nowET) {                                   // not due yet
         dueNextAt = earlierOf(dueNextAt, dueMoment(r.due));             // …so wake for the soonest one
@@ -169,14 +172,14 @@ function createJobs(ctx) {
       if (handler === DUE_HANDLERS.push && !apns.configured()) continue;   // nothing to deliver through
       const sent = await handler({ ...r, emoji: emojiOf[r.list_name] }, dk);
       // Reached no device (pushAll reported it): left dirty, so the minute tick tries it again.
-      if (!sent || !sent.ok) { dueDirty = true; continue; }
+      if (!sent || !sent.ok) { dueDirty = true; unsent.add(r.id); continue; }
       console.log(`[due] fired ${r.id} [${r.list_name}] "${String(r.title || r.text).slice(0, 40)}"`);
       if (r.alarm) alarmLog('hub', 'due', { title: itemTitle(r), due: r.due, ringers: ringerReport() }, r.id);
       // Nothing to re-arm. Every occurrence of a recurring thing is its own row with its own due
       // (data-layer migration 00085), so each one fires once and then stays put — which is also what
       // lets it sit there visibly overdue and drain the score until it is dealt with.
     }
-    dueNextAt = earlierOf(dueNextAt, await closeExempt(nowET, rows));
+    dueNextAt = earlierOf(dueNextAt, await closeExempt(nowET, rows, unsent));
     armDue();
     // The badge follows what just fired or closed. It is pushed from the `list_items` subscription too,
     // so its own timer can be a backstop rather than the thing that keeps the icon honest.
@@ -190,7 +193,7 @@ function createJobs(ctx) {
   // Takes the rows `dueTick` has already read rather than reading them again: that query was this same
   // open-dated-item set filtered to `priority=lt.0`, and the caller's rows carry `priority` already.
   // Returns the next exempt deadline still in the future, so the caller knows when to wake.
-  async function closeExempt(nowET, rows) {
+  async function closeExempt(nowET, rows, unsent = new Set()) {
     const now = Date.parse(nowET + 'Z');   // both sides are naive ET, compared in one pseudo-UTC space
     let next = '';
     for (const r of rows || []) {
@@ -214,6 +217,7 @@ function createJobs(ctx) {
       // An ALARM is never closed here. The page rings it until STOP, and STOP is what completes it;
       // closing it on time would silence the alarm in the minute it starts.
       if (r.alarm) continue;
+      if (unsent.has(r.id)) continue;            // its notification is still owed
       const deadline = taskDeadline(r.scheduled_at || r.due);
       if (deadline == null) continue;
       if (deadline > now) {
@@ -321,7 +325,8 @@ function createJobs(ctx) {
     // fires, so this only catches a change that arrived while the socket was deaf. It was a 60s count of
     // every open dated item, and the count changes a handful of times a day.
     const BADGE_BACKSTOP_MS = 10 * 60 * 1000;
-    setInterval(() => syncBadge().catch((e) => console.error('[badge] error', e.message)), BADGE_BACKSTOP_MS);
+    // The due read rides it: a dated item written while the socket was deaf is read here at the latest.
+    setInterval(() => { syncBadge().catch((e) => console.error('[badge] error', e.message)); dirtyDue(); }, BADGE_BACKSTOP_MS);
     syncBadge().catch((e) => console.error('[badge]', e.message || e));
 
     setInterval(() => purgeCleared().catch((e) => console.error('[purge]', e.message || e)), 3600000);

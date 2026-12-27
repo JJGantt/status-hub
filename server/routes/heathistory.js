@@ -24,7 +24,9 @@ module.exports = function (ctx) {
   // from the column to its left, and on the frame that column has nothing to its left.
   const heatHistCache = { body: null, at: 0 };
   const HEATHIST_BACKSTOP_MS = 15 * 60 * 1000;
-  const dirtyHeatHistory = () => { heatHistCache.body = null; };
+  // Both histories are built from the same rows, so one change clears both.
+  const nutHistoryCache = new Map();
+  const dirtyHeatHistory = () => { heatHistCache.body = null; nutHistoryCache.clear(); };
 
   // Week columns from the one containing `first` through the one containing `today`, Sunday-aligned
   // exactly as the builders align them.
@@ -47,7 +49,6 @@ module.exports = function (ctx) {
   // dashboard and this is two small arrays; `weeks` keeps it to what a wrist can show.
   const NUT_HISTORY_MS = 10 * 60 * 1000;
   const daysBefore = (date, n) => new Date(Date.parse(date + 'T12:00:00Z') - n * 86400000).toISOString().slice(0, 10);
-  const nutHistoryCache = new Map();
   gated.get('/api/nut-history', timed(async (req, res) => {
     try {
       // `all=1` is the whole history, back to the first meal or set logged (the watch's history view,

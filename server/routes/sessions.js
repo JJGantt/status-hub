@@ -347,15 +347,21 @@ module.exports = function (ctx) {
   //
   // COALESCED on purpose: opening a session writes `desk_sessions` several times within a few
   // milliseconds, and a frame per change would build and ship the same payload each time. Skipped entirely when nobody is watching, so a dark TV costs nothing.
+  // Builds overlap (each awaits its reads), and one that started earlier can finish later: its list is
+  // older, so it is dropped once a later build has been written.
   let sessionsPushTimer = null;
+  let sessionsSeq = 0, sessionsSent = 0;
   function pushSessions() {
     if (!sessionClients.size || sessionsPushTimer) return;
     sessionsPushTimer = setTimeout(async () => {
       sessionsPushTimer = null;
       if (!sessionClients.size) return;
+      const seq = ++sessionsSeq;
       let payload;
       try { payload = await buildSessions(); }
       catch (e) { console.error('[sessions] push build failed:', e.message); return; }
+      if (seq < sessionsSent) return;
+      sessionsSent = seq;
       // `sent` lets a client measure how late the frame reached it (the watch reports a late one).
       const frame = 'event: sessions\ndata: ' + JSON.stringify({ ...payload, sent: Date.now() }) + '\n\n';
       for (const res of sessionClients) { try { res.write(frame); } catch {} }

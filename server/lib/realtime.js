@@ -222,11 +222,24 @@ function createRealtime(ctx) {
   setInterval(() => {
     const quiet = Date.now() - lastRealtimeEvent;
     if (quiet < REALTIME_SILENCE_LIMIT_MS) return;
-    console.log(`realtime silent for ${Math.round(quiet / 1000)}s — recycling the socket`);
+    // An occurrence: the socket went deaf and this net caught it.
+    console.warn(`realtime silent for ${Math.round(quiet / 1000)}s — recycling the socket`);
     try { if (hubChannel) supa.removeChannel(hubChannel); } catch (e) { console.log('removeChannel:', e.message); }
     lastRealtimeEvent = Date.now();   // give the new channel a full window before retrying
     try { startRealtime(); } catch (e) { console.error('resubscribe failed:', e.message); }
+    reread();
   }, 60000);
+
+  // Whatever changed while the socket was deaf was never announced, so everything a subscription would
+  // have refreshed is read again and pushed: the caches, the status frame, the session list, the lists.
+  function reread() {
+    dirtyRows(); dirtyDesk(); dirtySettings(); dirtyNutDay(); dirtyWorkoutDay(); dirtyHeatHistory();
+    broadcast();
+    pushSessions();
+    pushLists();
+    dirtyDue();
+    syncBadge().catch((e) => console.error('[badge] error', e.message));
+  }
 
   // The watchdog above judges the socket by whether ANY event arrives, and that is a proxy it cannot
   // keep honest: `seen()` is fed by every subscription, and device_status is written every couple of
@@ -292,26 +305,21 @@ function createRealtime(ctx) {
       // 20 seconds was declared missing 105 seconds later — and every firing tore down a healthy
       // socket. A recycle is a real CLOSED→SUBSCRIBED gap, so a watchdog for dropped events was
       // manufacturing the windows in which events drop.
-      console.log(`freshness probe: rows changed with no realtime event (${fp}) — refetching and recycling the socket`);
-      dirtyRows(); dirtyNutDay(); dirtyWorkoutDay(); dirtyHeatHistory();
+      // A net catching what the subscription should have delivered: reported, since it means realtime
+      // dropped a change.
+      console.error(`freshness probe: rows changed with no realtime event (${fp}) — refetching and recycling the socket`);
       try { if (hubChannel) supa.removeChannel(hubChannel); } catch (e) { console.log('removeChannel:', e.message); }
       lastRealtimeEvent = Date.now();
       try { startRealtime(); } catch (e) { console.error('resubscribe failed:', e.message); }
-      broadcast();
-      // Then everything the `list_items` subscription does, because the write this probe just caught
-      // may well have been one of its — the fingerprint counts list_items rows and carries the newest
-      // completion stamp precisely so it can see them.
+      // The caches and the status frame, and then everything the `list_items` subscription does, because
+      // the write this probe just caught may well have been one of its — the fingerprint counts
+      // list_items rows and carries the newest completion stamp precisely so it can see them.
       //
       // A rebuilt status frame does not repaint a chip. The calendar surfaces re-read on the `lists`
       // frame and on nothing else but a transition minute they computed in advance, which can be hours
-      // out. So whenever this probe is the path that reconciles a list write rather than the
-      // subscription, every chip stays drawn from before it: on 2026-09-17 a task completed at 18:42
-      // held its next transition at 21:00 and sat red on the wall, the phone and the browser while
-      // /api/calendar answered `done`. Recovering the server's caches without re-announcing to the
-      // clients fixes only the half nobody is looking at.
-      pushLists();
-      dirtyDue();
-      syncBadge().catch((e) => console.error('[badge] error', e.message));
+      // out. So recovering the server's caches without re-announcing to the clients fixes only the half
+      // nobody is looking at.
+      reread();
     }
   }, FRESH_PROBE_MS);
 

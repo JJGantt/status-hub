@@ -54,8 +54,13 @@ function createDashboard(ctx) {
     if (key === lastWrite) return;
     lastWrite = key;
     const logged_at = new Date().toISOString();
-    if (existing) await sbWrite(`nutrition_targets?id=eq.${existing.id}`, 'PATCH', { ...vals, logged_at });
-    else await sbWrite('nutrition_targets', 'POST', { ...vals, date: today, logged_at });
+    try {
+      if (existing) await sbWrite(`nutrition_targets?id=eq.${existing.id}`, 'PATCH', { ...vals, logged_at });
+      else await sbWrite('nutrition_targets', 'POST', { ...vals, date: today, logged_at });
+    } catch (e) {
+      lastWrite = null;   // not written: the next build tries again
+      throw e;
+    }
   }
 
 

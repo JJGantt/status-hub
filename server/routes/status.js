@@ -17,9 +17,12 @@ module.exports = function (ctx) {
               Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
     sseClients.add(res);
-    try { res.write('data: ' + JSON.stringify(await buildStatus()) + '\n\n'); } catch {}
+    // The close handler goes on before the first build is awaited: a client that leaves during the build
+    // has already closed by the time it returns, and would stay in the pool with its timer for good.
     const ka = setInterval(() => { try { res.write(PING); } catch {} }, 25000);
     req.on('close', () => { clearInterval(ka); sseClients.delete(res); });
+    try { res.write('data: ' + JSON.stringify(await buildStatus()) + '\n\n'); }
+    catch (e) { console.error('[stream] first status frame failed:', e.message || e); }
   });
 
   // The watch's usage page: the same two windows as the walls' hairline bars. A new reading is announced

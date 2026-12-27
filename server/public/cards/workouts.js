@@ -2,8 +2,9 @@
 // defaulting to today; plus a rest timer (time since last set, hidden once past 5 min).
 import { state, esc, localNowNaive, paintScrolled, heatPick, scrollableX } from '../shared.js';
 import { withHistory } from '../heathistory.js';
+import { followToday } from '../dayfollow.js';
 import { exerciseVolumeChips } from './muscle.js';
-let heatSelDate=null, heatReq=0;
+let heatSelDate=null, heatReq=0, heatToday=null;
 // date -> sets, for every cell the map has drawn: what the SETS tally reads for a day picked on the
 // map. Merged on each render rather than rebuilt, because the sheet draws a longer history than the
 // card behind it, and a day picked in the sheet stays picked after it closes with its cell gone.
@@ -41,8 +42,11 @@ export function render(s){
  paintScrolled(hw,
   '<div class=hmonths>'+monthRow+'</div>'+
   '<div class=hbody><div class=hdows>'+dowLabels+'</div><div class=heat>'+grid+'</div></div>');
- if(heatSelDate){ markHeatCell(heatSelDate); if(heatSelDate===s.today)loadHeatDay(heatSelDate); } // live-refresh today's sets
- else if(s.today)selectDay(s.today);      // default the day detail to today's sets
+ // Today by default, and still today after the 4am rollover (dayfollow.js); a picked day is kept.
+ const follow=followToday(heatSelDate,heatToday,s.today);
+ if(s.today)heatToday=s.today;
+ if(follow!==heatSelDate)selectDay(follow);
+ else if(heatSelDate){ markHeatCell(heatSelDate); if(heatSelDate===s.today)loadHeatDay(heatSelDate); } // live-refresh today's sets
  tickRest();
  tellWatch();
 }

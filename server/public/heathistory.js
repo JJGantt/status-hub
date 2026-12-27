@@ -15,8 +15,8 @@ export function loadHistory() {
   if (inflight) return inflight;
   inflight = fetch('/api/heat-history')
     .then((r) => r.json())
-    .then((j) => { hist = j && !j.error ? j : null; inflight = null; if (hist) loaded.forEach((f) => f()); return hist; })
-    .catch(() => { inflight = null; return null; });
+    .then((j) => { hist = j && !j.error ? j : null; inflight = null; if (hist && onLoaded) onLoaded(); return hist; })
+    .catch((e) => { inflight = null; console.error('[heat-history] could not load:', e && e.message || e); return hist; });
   return inflight;
 }
 

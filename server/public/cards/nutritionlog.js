@@ -3,9 +3,10 @@
 // expands to its ingredient breakdown + actions (log-again / change-quantity / delete).
 import { esc, dualPlot, state, localNowNaive, paintScrolled, heatPick, scrollableX } from '../shared.js';
 import { withHistory } from '../heathistory.js';
+import { followToday } from '../dayfollow.js';
 
 const CAL_COLOR='#3b82f6', W_COLOR='#a78bfa';
-let nutSelDate=null, nutReq=0;
+let nutSelDate=null, nutReq=0, nutToday=null;
 let lastDayEntries=null, lastDayDate=null; // last day-detail loaded (for add-popup lookups)
 const expandedIds=new Set(); // entry ids whose ingredient breakdown is open — persists across SSE re-renders until closed by hand
 // Back to now (the phone's reset button): every open breakdown closes. The set is what keeps one
@@ -72,8 +73,11 @@ export function render(s){
  if(heatEl)paintScrolled(heatEl,heatHtml);
  if(plotEl)plotEl.innerHTML=plotBlock;
  if(!heatEl&&!plotEl&&wrap)paintScrolled(wrap,heatHtml+plotBlock);
- if(nutSelDate){ markNutCell(nutSelDate); if(nutSelDate===s.today)loadNutDay(nutSelDate); } // live-refresh today's log
- else if(s.today)selectNutDay(s.today); // default the detail panel to today's log on first load
+ // Today by default, and still today after the 4am rollover (dayfollow.js); a picked day is kept.
+ const follow=followToday(nutSelDate,nutToday,s.today);
+ if(s.today)nutToday=s.today;
+ if(follow!==nutSelDate)selectNutDay(follow);
+ else if(nutSelDate){ markNutCell(nutSelDate); if(nutSelDate===s.today)loadNutDay(nutSelDate); } // live-refresh today's log
 }
 
 function markNutCell(date){

@@ -238,9 +238,13 @@ function answered(id) { return older.concat(thread).some((x) => x.rid === id && 
 function settle(row) {
   // The reply IS the end of the run, whatever frames did or did not arrive, so the activity line
   // comes down with it rather than waiting for a `done` that a dropped socket may have eaten.
-  if (row.role === 'assistant') clearAct();
+  // Only the hub's own reply ends a run. A session's reply relayed into the thread, or the answer to an
+  // earlier command, arrives while this one is still running.
+  const reply = row.role === 'assistant' && !row.session_id
+    && !(pending && pending.id && row.request_id && row.request_id !== pending.id);
+  if (reply) clearAct();
   if (!pending) return;
-  if (row.role === 'assistant' || isPending(row)) { clearTimeout(pendingT); pending = null; }
+  if (reply || isPending(row)) { clearTimeout(pendingT); pending = null; }
 }
 
 if (conv) conv.addEventListener('scroll', () => { if (conv.scrollTop < 80) loadOlder(); }, { passive: true });
@@ -319,6 +323,7 @@ function takeRow(r) {
 async function loadOlder() {
   if (!conv || olderBusy || olderDone) return;
   olderBusy = true;
+  let grew = false;
   try {
     // The first page back starts at the current context's own first row. Unread answers from an
     // earlier context are held ABOVE it (the server keeps them in), and they are about to arrive
@@ -341,11 +346,14 @@ async function loadOlder() {
     older = page.concat(older);
     if (rows.length < PAGE) olderDone = true;
     paintConv();   // the rows land above what is on screen, which stays where it is
+    grew = page.length > 0;
   } catch (e) {
     console.error('phone conversation: loading earlier messages failed', e);
   } finally { olderBusy = false; }
-  // A box that does not overflow has nothing to scroll, so it cannot be scrolled to the top to ask for more.
-  if (!olderDone && conv.scrollHeight <= conv.clientHeight) loadOlder();
+  // A box that does not overflow has nothing to scroll, so it cannot be scrolled to the top to ask for
+  // more. Only after a page that added rows: a failed read, or one that brought nothing new, asked again
+  // at once would ask without end.
+  if (grew && !olderDone && conv.scrollHeight <= conv.clientHeight) loadOlder();
 }
 
 // A fresh load holds only the current context, so the reset gives the scrolled-back part up too.

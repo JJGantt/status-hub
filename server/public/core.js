@@ -75,37 +75,49 @@ function render(s){
   else if(s.commit!==builtAt) goStale(s.commit);
  }
  nudgeWidgets(s);
- litter.render(s);
- feeder.render(s);    // cat feeder tile (no-ops on the TV wall, which omits #feeder)
- surf.render(s);
- weather.render(s);
- nutrition.render(s);
- workouts.render(s);
- nutritionlog.render(s);
- weightweeks.render(s);  // home-wall weekly weigh-in plot (no-ops where there is no #weightweeks)
- muscle.render(s);     // paints the body map from volume colors + re-applies volume sort/selection
- routing.render(s);    // TV-only routing panel (model/thinking/runner/voice + liveness chips)
- score.render(s);      // TV-only overall-score health bar (right column)
- usage.render(s);      // Claude usage hairlines (walls only)
- logins.render(s);     // red strip when a Claude login is close to expiring (no-ops without #loginbanner)
- watchbattery.render(s); // watch battery hairline (TV walls only)
- mics.render(s);       // page-only voice-liveness card (TV shows the same data in the routing strip)
- maintviz.render(s);   // phone-wall maintenance-window pane (fourth swipe pane)
- todo.render(s);       // phone-wall lists pane (fifth swipe pane; self-fetches)
- repos.render(s);      // phone-wall repo picker (sixth swipe pane; self-fetches)
- deskfoot.render(s);   // TV footer follow-up target
- guide.render();
- music.render();
- elevator.render();
- reports.render(s);    // phone-wall reports pane (seventh swipe pane; self-fetches)
+ // Each card on its own: one that throws leaves the cards after it painted, and says so once.
+ for(const [name,card] of CARDS){
+  try{card.render(s);}
+  catch(e){
+   const msg=String(e&&e.message||e);
+   if(cardFailed[name]!==msg){cardFailed[name]=msg;console.error('card '+name+' failed to render: '+msg,e&&e.stack||'');}
+  }
+ }
 }
+const cardFailed={};
+// In paint order. A card whose element a page does not have no-ops.
+const CARDS=[
+ ['litter',litter],
+ ['feeder',feeder],          // cat feeder tile
+ ['surf',surf],
+ ['weather',weather],
+ ['nutrition',nutrition],
+ ['workouts',workouts],
+ ['nutritionlog',nutritionlog],
+ ['weightweeks',weightweeks], // home-wall weekly weigh-in plot
+ ['muscle',muscle],           // paints the body map from volume colors + re-applies volume sort/selection
+ ['routing',routing],         // routing panel (model/thinking/runner/voice + liveness chips)
+ ['score',score],             // overall-score health bar
+ ['usage',usage],             // Claude usage hairlines (walls only)
+ ['logins',logins],           // red strip when a Claude login is close to expiring
+ ['watchbattery',watchbattery], // watch battery hairline (TV walls only)
+ ['mics',mics],               // voice-liveness card
+ ['maintviz',maintviz],       // maintenance-window curves
+ ['todo',todo],               // the lists (self-fetches)
+ ['repos',repos],             // the sessions pane (self-fetches)
+ ['deskfoot',deskfoot],       // TV footer follow-up target
+ ['guide',guide],
+ ['music',music],
+ ['elevator',elevator],
+ ['reports',reports],         // reports (self-fetches)
+];
 
 // liveStream, not a bare EventSource: this is the stream whose silent death froze the wall.
 // `hub:stream` lets anything else on the page ride THIS stream instead of opening its own — two
 // EventSources on one phone is a mistake already made here once. Dispatched after the render so a
 // listener sees the same state the cards do, and outside its try so a card blowing up cannot also
 // silence the alarm clock.
-liveStream('/api/stream',{message:e=>{try{render(JSON.parse(e.data));}catch(_){}document.dispatchEvent(new CustomEvent('hub:stream'));}});
+liveStream('/api/stream',{message:e=>{try{render(JSON.parse(e.data));}catch(err){console.error('status frame could not be drawn: '+(err&&err.message||err));}document.dispatchEvent(new CustomEvent('hub:stream'));}});
 
 // ---- layout ----
 // desktop = plain document-flow rows that scroll (defined in index.html / app.css; nothing to init).

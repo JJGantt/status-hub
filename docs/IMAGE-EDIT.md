@@ -20,7 +20,8 @@ here is ever shown on or uploaded to a frame. The one thing in common is the Cha
    `<id>-out.png`. 23 and 28 seconds in the first two tries. One edit runs at a time.
 4. The row's end reaches the hub by realtime, and the page through its event stream
    (`GET /api/image-edit/:id/events`). A stream the phone cut reconnects and is answered from the row.
-5. **The page** fetches the picture and a worker (`public/patchworker.js`, `patch.js`) works it into place. The worker also keeps
+5. **The page** fetches the picture and a worker (`public/patchworker.js`, `patch.js`) decodes it, scales it to the box and
+   works it into place, so the page only draws the result. The worker also keeps
    a copy of the photo and encodes the file to save, which on the page itself would freeze it for a third of a second.
 
 Pictures in the bucket are deleted once a day old, when the next edit is asked for.
@@ -76,3 +77,7 @@ data-layer README § The home-network jobs says how to give the Pi one.
 `test/imageeditpage.test.js` (the page by touch in headless Chrome with a 12-megapixel photo: only the box is sent,
 nothing outside it changes, every control answers in 100 ms, the saved file has every pixel). The model's own run is
 data-layer `test/imageEdit.test.mjs`.
+
+A failure seen only on GitHub's runner can be reproduced here: the page test in a `node:20-bookworm` container with
+`chromium` installed, `docker run --cpus 2 --shm-size 1g`, with `public/dist` built on the Mac and `build.js` emptied
+(its esbuild is the Mac's).

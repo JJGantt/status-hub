@@ -62,9 +62,13 @@ before(async () => {
 after(async () => { if (opts.skip) return; await close(); await side.close(); });
 
 const box = () => js(`(() => { const s = document.getElementById('sel').getBoundingClientRect(); return document.getElementById('sel').hidden ? null : { x: s.x, y: s.y, w: s.width, h: s.height }; })()`);
+// The finger rests before it lifts, as one placing a box does: Chrome on Linux takes a lift at full speed for a fling, and
+// the next tap for the one that stops it, which gets no click.
 async function drag(x0, y0, x1, y1) {
   await touch('touchStart', x0, y0);
   for (let i = 1; i <= 5; i++) await touch('touchMove', x0 + (x1 - x0) * i / 5, y0 + (y1 - y0) * i / 5);
+  await sleep(150);
+  await touch('touchMove', x1, y1);
   await touch('touchEnd');
 }
 const type = (t) => js(`(() => { const w = document.getElementById('words'); w.value = ${JSON.stringify(t)}; w.dispatchEvent(new Event('input')); })()`);

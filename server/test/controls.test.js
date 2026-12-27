@@ -133,3 +133,13 @@ test('a switch moves at once, the last of several quick presses wins, and a refu
   await until(`${on} === '0' && document.querySelector('.settings-err').textContent !== ''`, 'the switch going back');
   assert.equal(await js(`!!document.querySelector('.settings-panel #voicesys')`), true, 'the voice system stays in the panel');
 });
+
+test('an error raised with no network reaches the hub once it is back', opts, async () => {
+  await js(`Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => window.__online !== false }), window.__online = false,
+    window.__sent = [], navigator.sendBeacon = (u, b) => { b.text().then((t) => window.__sent.push(JSON.parse(t).msg)); return true; }`);
+  await js(`console.error('broke in a tunnel')`);
+  await sleep(100);
+  assert.deepEqual(await js('window.__sent'), []);
+  await js(`window.__online = true, window.dispatchEvent(new Event('online'))`);
+  await until(`window.__sent.includes('broke in a tunnel')`, 'the held line');
+});

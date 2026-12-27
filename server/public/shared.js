@@ -7,15 +7,36 @@ import { openImage } from './imgview.js';
 import { requestFailureVerdict } from './reqfail.js';
 import { watchMoment, describeMoment } from './errmoment.js';
 
+// One line for the hub's client log. A beacon the phone has no network for is gone without a word, so while the
+// phone is offline the line waits on the device and goes up when the network is back or the page next loads.
+const HELD = 'hub-log-outbox', HELD_MAX = 50;
+function logLine(line) {
+  const send = (o) => navigator.sendBeacon('/api/clientlog', new Blob([JSON.stringify(o)], { type: 'application/json' }));
+  if (navigator.onLine !== false && send(line)) return;
+  try {
+    const held = JSON.parse(localStorage.getItem(HELD) || '[]');
+    localStorage.setItem(HELD, JSON.stringify([...held, line].slice(-HELD_MAX)));
+  } catch (_) { /* no storage to hold it in */ }
+}
+function sendHeld() {
+  try {
+    const held = JSON.parse(localStorage.getItem(HELD) || '[]');
+    if (!held.length || navigator.onLine === false) return;
+    localStorage.removeItem(HELD);
+    for (const l of held) logLine(l);
+  } catch (_) { localStorage.removeItem(HELD); }
+}
+addEventListener('online', sendHeld);
+sendHeld();
+
 // Every page's uncaught error reaches the hub as a client-log line with `ev: 'error'`, and the hub hands
 // it to the ops responder (health/responder). Here, in the first module every page evaluates, so it is
 // listening before anything else can throw; a beacon, so a page on its way out still gets it sent.
 // `page` names a different page when the error is a framed one's (public/pageframe.js).
 export function reportPageError(message, stack, page = location.pathname, detail = '') {
   try {
-    const body = JSON.stringify({ src: 'web', ev: 'error', page, msg: String(message).slice(0, 500),
+    logLine({ src: 'web', ev: 'error', page, msg: String(message).slice(0, 500),
       stack: String(stack || '').slice(0, 2000), ...(detail ? { detail } : {}), t: new Date().toISOString() });
-    navigator.sendBeacon('/api/clientlog', new Blob([body], { type: 'application/json' }));
   } catch (_) { /* nothing left to report it with */ }
 }
 // A failure the page handles by itself, or one a frozen page causes: counted by the responder, raised only
@@ -24,9 +45,8 @@ export function reportPageError(message, stack, page = location.pathname, detail
 // message alone.
 export function reportPageOccurrence(message, detail) {
   try {
-    const body = JSON.stringify({ src: 'web', ev: 'occurrence', page: location.pathname, msg: String(message).slice(0, 500),
+    logLine({ src: 'web', ev: 'occurrence', page: location.pathname, msg: String(message).slice(0, 500),
       ...(detail ? { detail: String(detail).slice(0, 300) } : {}), t: new Date().toISOString() });
-    navigator.sendBeacon('/api/clientlog', new Blob([body], { type: 'application/json' }));
   } catch (_) { /* nothing left to report it with */ }
 }
 

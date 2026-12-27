@@ -7,7 +7,7 @@
 // highlight and the activity line are shared, and two copies of them are two surfaces that disagree.
 //
 // DISPLAY ONLY. Voice starts sessions, voice focuses them; this is where the answer comes back.
-import { esc, md, liveStream, PIN_SVG, toolParts } from '../shared.js';
+import { esc, md, liveStream, PIN_SVG, syncKeyed, toolParts } from '../shared.js';
 
 // A BACKSTOP, not the mechanism: every change arrives as a `sessions` frame the moment it happens.
 // This only covers what a dropped frame or a reconnect would lose. At 5s it was ~76k Supabase reads a
@@ -82,7 +82,8 @@ function render(d) {
 function paint(p, d) {
   const on = shown(d);
   if (p.list) {
-    p.list.innerHTML = listed(d, p.max).map((s) =>
+    // Each row in place by its session, so a frame that changes nothing on a row leaves it alone under a finger.
+    syncKeyed(p.list, listed(d, p.max).map((s) => ({ key: String(s.id), html:
       // `on` is the FOCUSED session — where a spoken follow-up goes, and what a surface with a reply
       // panel is showing below. `unread` is a finished answer nobody has opened. Two different
       // questions, so two different marks: one row can carry both.
@@ -95,7 +96,7 @@ function paint(p, d) {
           `<span class="hw-row-name">${pinMark(d, s)}${esc(name(s))}</span>` +
         '</div>' +
         rowActivity(s) +
-      '</div>').join('');
+      '</div>' })));
   }
   if (!p.head && !p.reply) return;
   // Nothing running and nothing parked is a real state, and an empty panel is its honest rendering.

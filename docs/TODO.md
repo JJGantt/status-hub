@@ -142,29 +142,21 @@ changing anything. File and line are as of that day.
 
 **Voice (routes/voice.js)**
 - Recovery state lives ten minutes in memory, so a deploy mid-recording loses it.
-- The second transcriber is awaited for up to its 30 s timeout before a command is enqueued (:522-528).
-  Bounding it shortens the path; lengthening anything there needs his approval first.
-- `heldSeconds` re-concatenates every chunk. `/api/voice-reset` order of writes; `/api/voice-inflight` is
-  decremented before `keepClip` ends.
-- Several fallbacks still log with `console.log`.
 
 **Lists and push**
-- A snooze across the fall-back hour.
+- A snooze that crosses the end of daylight saving (1-2am, once a year) lands on a wall-clock time already
+  past, so an alarm rings again at once: `due` carries no offset.
 - Decision for Jared: a timer or alarm put on a scored list earns points when the hub ends it.
 
 **Phone page**
 - `trace()` in voiceagent.js:338 and `/api/tapdebug` (settings.js:102) are debugging left in.
 
 **Cards and walls**
-- The day detail is refetched on every status frame; cards/nutrition.js:35 computes pace in the client;
-  cards/dayline.js:467 uses the device's date, not the server's.
+- The day detail is refetched on every status frame; cards/dayline.js (`tick`) compares
+  the device's date with the server's, so in another time zone it re-reads every minute.
 
 **Watch app**
-- Remote.swift:127: play/pause shows nothing until the hub answers.
-- Sources/WatchWorkout.swift:31-43 posts with `URLSession.shared`, outside the failure reporting.
-- No outbox survives the app being killed; `hubPatience` is defined twice; WorkoutHold builds dates in
-  the device's zone.
-- The fixes of 2026-12-27 (Alarm.swift, Hub.swift `listen` and `LogOutbox`, Chat.swift, StayAwake.swift)
+- The fixes of 2026-12-27 (Alarm.swift, Hub.swift `listen` and `LogOutbox`, Chat.swift, StayAwake.swift, Remote.swift)
   are in the source and reach the watch with the next build.
 
 **iPhone app**
@@ -173,11 +165,21 @@ changing anything. File and line are as of that day.
 - The page-origin check (`HubOrigin.swift`) reaches the phone with the next build.
 - The password is never written to the Keychain, so a changed `HUB_PASSWORD` asks again on every device.
 
+**Server, CPU in one go** (looked for after the hub spent about 40 s of CPU between 12:37:20 and 12:38:00 on
+2026-12-27, just after a release; not proven to be the cause)
+- The likely one is fixed: `pushSessions` (routes/sessions.js) started a build every 150 ms however many were
+  still running, each reading every `desk_sessions` row (895, 487 KB, over 0.1 s of CPU on the Mac). It is one
+  at a time now. `lib/dates.js` also made a new formatter per call (0.1 ms on the Mac), which the surf
+  and message lists did per row; they are kept now (the rain grid's own is still made per call).
+- `GET /api/sessions` still runs its own build per request, so many pages reconnecting at once build at once.
+  `/api/surf/history` does the same until its cache is filled.
+- `heldSeconds` (lib/chunkstream.js) joins and re-reads the whole recording at every chunk, so its cost grows
+  with the square of a recording's length.
+
 **Server, smaller**
 - `/api/surf/stream` is public with no cap on the number of connections.
 
-**Behaviours with no test**: the nutrition entry actions, the chat sheet's Reset and attach tray, the
-music, guide and feeder buttons. `test/controls.test.js` is where they go.
+**Behaviours with no test**: the chat sheet's attach tray. `test/controls.test.js` is where it goes.
 
 ## Not started
 

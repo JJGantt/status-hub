@@ -33,13 +33,17 @@ before(async () => {
   supa.tables.list_items = Array.from({ length: 60 }, (_, i) => ({ id: 'i' + i, list_id: 'l_todo', list_name: 'todo', text: 'thing ' + i,
     due: null, deleted: false, completed_at: null, priority: 0 }));
   supa.tables.app_settings = [{ key: 'push_enabled', value: '1' }];
+  supa.tables.device_status = [{ device: 'cat-feeder', status: 'standby', online: true, updated_at: new Date().toISOString(),
+    data: { food_level: 'full', last_fed_at: '2026-01-01T12:00:00Z', schedule: [] } }];
   hub = await h.startHub(supa);
   // Set before the page's own scripts, so its reporting wrapper sits on top as it does for him.
-  await open(hub, `(()=>{ const real = window.fetch.bind(window); window.__net = 'real'; window.__posts = [];
+  await open(hub, `(()=>{ const real = window.fetch.bind(window); window.__net = 'real'; window.__posts = []; window.__answers = {}; window.confirm = () => true;
     window.fetch = (u, o) => {
       const write = o && o.method && o.method !== 'GET' && !/clientlog|seen|read/.test(String(u));
       if (write) window.__posts.push([String(u), o.body]);
       if (window.__net === 'hang' || (write && window.__net === 'hangwrites')) return new Promise(() => {});
+      const canned = !write && Object.keys(window.__answers).find((k) => String(u).startsWith(k));
+      if (canned) return Promise.resolve(new Response(JSON.stringify(window.__answers[canned]), { status: 200 }));
       if (write && window.__net === 'refuse') return Promise.resolve(new Response('{}', { status: 500 }));
       return real(u, o); }; })()`);
   await until(`!!document.querySelector('#todopane li.sw')`, 'the lists');
@@ -142,4 +146,64 @@ test('an error raised with no network reaches the hub once it is back', opts, as
   assert.deepEqual(await js('window.__sent'), []);
   await js(`window.__online = true, window.dispatchEvent(new Event('online'))`);
   await until(`window.__sent.includes('broke in a tunnel')`, 'the held line');
+});
+
+const reset = async () => { await js(`(document.querySelector('.settings-x') || { click() {} }).click(), window.dispatchEvent(new Event('hubreset'))`); await sleep(600); };
+
+test('a song removed, favorited or jumped to shows at the tap, and a refusal puts it back', opts, async () => {
+  await reset();
+  const song = (id, state) => ({ id, name: 'song ' + id, artist: 'someone', state, favorite: false });
+  await js(`window.__answers['/api/music/queue'] = ${JSON.stringify({ play: 7, open: true, songs: [song('1', 'playing'), song('2', 'next'), song('3', 'next'), song('4', 'next')] })},
+    document.dispatchEvent(new CustomEvent('hub:music')), window.dispatchEvent(new CustomEvent('hub:music')), window.__showPane('music')`);
+  await until(`document.querySelectorAll('#musicpane .mq-row').length === 4`, 'the queue');
+  await sleep(700);
+  const r = (i) => `#musicpane .mq-row[data-i="${i}"]`;
+  await net('hangwrites');
+  quick(await took(r(1) + ' [data-op="remove"]', `!!document.querySelector('${r(1)}.mq-gone')`), 'remove');
+  quick(await took(r(2) + ' [data-op="favorite"]', `!!document.querySelector('${r(2)} .mq-fav.on')`), 'favorite');
+  quick(await took(r(3) + ' [data-op="jump"]', `!!document.querySelector('${r(3)}.mq-busy')`), 'jump');
+  await tap(r(3) + ' [data-op="jump"]');
+  assert.deepEqual(await js(`window.__posts.map((p) => { const b = JSON.parse(p[1]); return [b.op, b.song, b.index]; })`),
+    [['remove', '2', 1], ['favorite', '3', 2], ['jump', '4', 3]], 'a second press on a busy row sends nothing');
+  await js(`document.dispatchEvent(new CustomEvent('hub:music')), window.dispatchEvent(new CustomEvent('hub:music'))`);
+  await until(`!document.querySelector('#musicpane .mq-gone')`, 'the queue read again');
+  await net('refuse');
+  await tap(r(1) + ' [data-op="favorite"]');
+  await until(`window.__posts.length === 4 && !document.querySelector('${r(1)} .mq-fav.on')`, 'the heart going back');
+});
+
+test('a guide card and Feed now answer the tap, and say when they were refused', opts, async () => {
+  await js(`window.__answers['/api/tv/guide'] = ${JSON.stringify({ shelves: [{ title: 'Picks', items: [{ id: 'g1', title: 'A film' }] }] })},
+    document.dispatchEvent(new CustomEvent('hub:guide')), window.dispatchEvent(new CustomEvent('hub:guide')), window.__showPane('guide')`);
+  await until(`!!document.querySelector('.gd-card[data-id="g1"]')`, 'the shelf');
+  await sleep(700);
+  await net('hangwrites');
+  quick(await took('.gd-card[data-id="g1"]', `!!document.querySelector('.gd-card.gd-sent')`), 'the card');
+  await net('refuse');
+  await tap('.gd-card[data-id="g1"]');
+  await until(`!!document.querySelector('.gd-card.gd-failed')`, 'the refusal');
+  await reset();
+  assert.equal(await js(`window.__openSection('util')`), true);
+  await until(`!!document.querySelector('.sectsheet .feed-btn')`, 'the feeder');
+  await sleep(500);
+  await tap('.feed-btn');
+  await until(`document.querySelector('.feed-btn').textContent === 'Failed'`, 'the refusal');
+  await until(`document.querySelector('.feed-btn').textContent === 'Feed now'`, 'the button back');
+  await net('hangwrites'); await js('window.__posts = []');
+  quick(await took('.feed-btn', `document.querySelector('.feed-btn').disabled`), 'Feed now');
+  await tap('.feed-btn');
+  assert.equal(await js('window.__posts.length'), 1, 'one press feeds once');
+  await reset();
+});
+
+test('Reset context clears the thread at the tap, and a refused one brings it back', opts, async () => {
+  await js(`window.__answers['/api/voice-messages'] = [], document.querySelector('#ph-conv').click()`);
+  await until(`document.querySelector('#ph-chat').getBoundingClientRect().top < 400`, 'the chat sheet');
+  await sleep(400);
+  await net('hangwrites');
+  const status = `document.querySelector('.ai-shell').textContent`;
+  quick(await took('#ai-reset', `${status}.includes('Context reset')`), 'reset');
+  await net('refuse');
+  await tap('#ai-reset');
+  await until(`${status}.includes('Reset failed')`, 'the refusal');
 });

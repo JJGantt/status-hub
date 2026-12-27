@@ -7,11 +7,13 @@ const { createCpuWatch, parseStat } = require('../lib/cpuwatch');
 // A fake machine: `tick(min, busyFrac, stealFrac)` advances the clock and the counters one minute at a time.
 function machine() {
   let t = 0, user = 0, idle = 0, steal = 0;
-  const errors = [], logs = [];
+  const errors = [], logs = [], warns = [];
+  let profiles = 0;
   const watch = createCpuWatch({
+    profile: async () => { profiles++; return [{ fn: 'spin lib/x.js:3', pct: 91 }]; },
     read: () => `cpu  ${user} 0 0 ${idle} 0 0 0 ${steal} 0 0\ncpu0 0 0 0 0 0 0 0 0\n`,
     now: () => t,
-    log: { error: (...a) => errors.push(a.join(' ')), log: (...a) => logs.push(a.join(' ')) },
+    log: { error: (...a) => errors.push(a.join(' ')), log: (...a) => logs.push(a.join(' ')), warn: (...a) => warns.push(a.join(' ')) },
   });
   const tick = (minutes, busy, st = 0) => {
     let last;
@@ -21,7 +23,7 @@ function machine() {
     }
     return last;
   };
-  return { tick, errors, logs };
+  return { tick, errors, logs, warns, profiles: () => profiles };
 }
 
 describe('reading /proc/stat', () => {
@@ -92,5 +94,35 @@ describe('steal', () => {
     assert.equal(steal.length, 1);
     m.tick(10, 0.01);
     assert.ok(m.logs.some((l) => /steal is back/.test(l)));
+  });
+});
+
+describe('naming what holds the CPU', () => {
+  const settle = () => new Promise((r) => setImmediate(r));
+  test('a busy minute is profiled and reported with its functions, not again within ten minutes', async () => {
+    const m = machine();
+    m.tick(2, 0.03); m.tick(3, 0.8); await settle();
+    assert.equal(m.warns.length, 1);
+    assert.match(m.warns[0], /wanted 80\.00% of a core.*91% spin lib\/x\.js:3/);
+    m.tick(10, 0.8); await settle();
+    assert.equal(m.profiles(), 2);
+  });
+  test('a throttled hub counts what was withheld from it', async () => {
+    const m = machine();
+    m.tick(1, 0.03); m.tick(1, 0.06, 0.9); await settle();
+    assert.equal(m.profiles(), 1);
+  });
+  test('ordinary load is not profiled', async () => {
+    const m = machine();
+    m.tick(30, 0.05); await settle();
+    assert.equal(m.profiles(), 0);
+  });
+  test('a real profile names the function that is spinning', async () => {
+    const { profileSelf } = require('../lib/cpuprofile');
+    function spinHard() { const end = Date.now() + 150; let x = 0; while (Date.now() < end) x += Math.sqrt(x + 1); return x; }
+    const p = profileSelf(200);
+    await new Promise((r) => setTimeout(r, 30));
+    spinHard();
+    assert.ok((await p).some((f) => /spinHard/.test(f.fn)));
   });
 });

@@ -9,9 +9,13 @@
 //     credit runs out (credit drains only above the line). Ordinary load on shared-cpu-1x is 2-3% of a
 //     core (about 0.7% of it the 30 s dashboard rebuild), so half the line (3.13%) sat on normal use;
 //   - steal at all over the last STEAL_WINDOW, which is the throttle (or a neighbour) actually biting.
+// And a minute in which the machine wanted more than half a core (used or withheld) has the hub profile
+// itself (lib/cpuprofile.js) and name the functions that held the CPU, as an occurrence: the hub can spend
+// its whole credit in under a minute.
 // Read from /proc/stat at the heartbeat the hub already sends every minute (lib/jobs.js), since an average
 // is a reading over time and no event carries it.
 const fs = require('fs');
+const { profileSelf } = require('./cpuprofile');
 
 const BASELINE = 0.0625;
 const HIGH = 0.045;
@@ -23,6 +27,8 @@ const MIN_SPAN_MS = 3600e3;          // an average is judged once it spans an ho
 // starts this long after the watch does. Steal is still read from boot.
 const SETTLE_MS = 15 * 60e3;
 const STEAL_WINDOW_MS = 5 * 60e3;
+const BURN = 0.5;                    // of the machine's one core, used or withheld, over one beat
+const PROFILE_EVERY_MS = 10 * 60e3;
 const STEAL_HIGH = 0.005;            // half a percent of the machine's time withheld
 
 /** The first line of /proc/stat as cumulative ticks: { busy, steal, total }, or null when unreadable. */
@@ -60,11 +66,21 @@ function judge(samples, raised = {}, settledAt = -Infinity) {
 
 const pct = (x) => (100 * x).toFixed(2) + '%';
 
-function createCpuWatch({ read = () => fs.readFileSync('/proc/stat', 'utf8'), now = Date.now, log = console } = {}) {
+function createCpuWatch({ read = () => fs.readFileSync('/proc/stat', 'utf8'), now = Date.now, log = console, profile = profileSelf } = {}) {
   const samples = [];
   const raised = { high: false, steal: false };
   const settledAt = now() + SETTLE_MS;
-  let unreadable = false;
+  let unreadable = false, profiledAt = -Infinity;
+  /** Names what is holding the CPU when the beat just ended was a busy one. */
+  function explain(prev, s, t) {
+    const span = s.total - prev.total;
+    const want = span > 0 ? (s.busy + s.steal - prev.busy - prev.steal) / span : 0;
+    if (want <= BURN || t - profiledAt < PROFILE_EVERY_MS) return;
+    profiledAt = t;
+    Promise.resolve().then(() => profile()).then(
+      (top) => log.warn(`[cpuwatch] the hub wanted ${pct(want)} of a core over the last beat; holding it now:`, top.map((f) => `${f.pct}% ${f.fn}`).join(', ') || 'nothing'),
+      (e) => log.error('[cpuwatch] profiling a busy hub failed:', e.message));
+  }
   /** One reading; answers the figures to ride on the heartbeat, or null where there is no /proc (a Mac). */
   function sample() {
     let s;
@@ -82,6 +98,7 @@ function createCpuWatch({ read = () => fs.readFileSync('/proc/stat', 'utf8'), no
     }
     unreadable = false;
     const t = now();
+    if (samples.length) explain(samples[samples.length - 1], s, t);
     samples.push({ t, ...s });
     while (samples.length > 2 && samples[1].t <= t - WINDOW_MS) samples.shift();
     const j = judge(samples, raised, settledAt);

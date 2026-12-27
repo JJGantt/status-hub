@@ -1897,6 +1897,9 @@ it does to the hub), and its heartbeat go to the ops responder (health/responder
 every machine and service and starts the agent; it also detects a machine going silent, without
 depending on Supabase.
 
+**A minute that wants over half a core is profiled** (`lib/cpuprofile.js`, 5 s, at most every 10 min) and
+reported as an occurrence naming the functions that held the CPU: `[cpuwatch] the hub wanted N% of a core …`.
+
 **The hub watches its own CPU** (`lib/cpuwatch.js`), because it runs on a shared-cpu-1x VM: Fly holds a
 shared VM to 6.25% of a core once its burst credit is spent, and at that line every request waits. Each
 minute's heartbeat reads `/proc/stat` and carries `cpu_avg` (over the last six hours), `cpu_span_h` and

@@ -47,6 +47,26 @@ A and B below also add a wait to dictation, so per voice-pipeline's latency rule
 
 ---
 
+## Waiting on Jared: what the calorie goal does when the newest days cannot measure maintenance
+
+After a few days without food logged, or with too few weigh-ins, `estimateMaintenance` has no measurement and
+the goal drops back to the phase's seed (the maintenance recorded when the goal last changed direction, however
+long ago), even with newer measurements in between. It moves today's goal by more than 100 calories, so it is
+his to choose:
+
+- **Leave it**: the seed until there are two weeks of logging again.
+- **Hold the last measurement**: built and tested on the branch `hold-measured-maintenance`, not merged. The held
+  number is one three-week window, and a short window that ends in a dip in weight reads far too high.
+- **Hold one measured over a longer window** (proposed, not built): the same, with the held number taken over about
+  two months, where one dip counts for less.
+
+**The macros can add up to more than the calories** only when protein and fat at their bodyweight amounts already
+pass the goal (`macroTargets`, and its copy `splitMacros` in data-layer `src/health.ts`): carbs stop at 0. That takes
+a very deep deficit or a very low manual goal. Protein and fat following bodyweight is his rule, so it is unchanged;
+nutrition-track cuts fat to its floor, then protein.
+
+---
+
 ## Blocked on the account owner
 
 ### Xcode developer-account login is rejected

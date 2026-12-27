@@ -26,9 +26,14 @@ module.exports = function (ctx) {
     return r;
   }
 
-  // What the page is told: only how it ended. `code` is limit, refused, offline or failed.
-  const verdict = (result) => (result.ok ? { ok: true }
-    : { ok: false, code: result.code || 'failed', ...(result.resets_at ? { resets_at: result.resets_at } : {}) });
+  // What the page is told: how it ended (`code` is limit, refused, offline or failed) and what the image model gave as
+  // the reason (data-layer imageEdit.ts `Why`), never the machine's own error text.
+  const verdict = (result) => {
+    if (result.ok) return { ok: true };
+    const v = { ok: false, code: result.code || 'failed' };
+    for (const k of ['resets_at', 'stage', 'categories', 'said']) if (result[k]) v[k] = result[k];
+    return v;
+  };
 
   // Edits not finished yet, by id: the streams waiting on each and its timers.
   const open = new Map();

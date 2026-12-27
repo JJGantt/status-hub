@@ -2,7 +2,7 @@
 // box he drags is cut out of it and sent, and what comes back is put in the box's place (patch.js, in a worker).
 // Every pixel outside the box is the one the photo had, and Save writes a PNG, which keeps them.
 import { holdReload, reportPageError } from './shared.js';
-import { sendPlan, resultBox } from './patch.js';
+import { sendPlan } from './patch.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), photo = $('photo'), before = photo.querySelector('img'), edits = $('edits');
@@ -263,8 +263,9 @@ function put(img, x, y) {
 }
 
 const LABEL = { refused: 'Refused', offline: 'Mac offline', failed: 'Failed' };
+const STAGE = { input: 'Request', output: 'Result' };   // what the safety system blocked: what was sent, or the picture drawn
 function label(v) {
-  if (v.code !== 'limit') return LABEL[v.code] || LABEL.failed;
+  if (v.code !== 'limit') return [LABEL[v.code] || LABEL.failed, STAGE[v.stage], (v.categories || []).join(', ').replace(/[_/-]/g, ' '), v.said].filter(Boolean).join(' · ');
   if (!v.resets_at) return 'Image limit';
   const t = new Date(v.resets_at), today = t.toDateString() === new Date().toDateString();
   return `Image limit · ${t.toLocaleString([], { ...(today ? {} : { weekday: 'short' }), hour: 'numeric', minute: '2-digit' })}`;
@@ -314,22 +315,16 @@ async function apply() {
     if (gone()) return;
     if (!v.ok) { say(label(v)); return; }
     const got = await ask(`/api/image-edit/${id}/result`);
-    const url = URL.createObjectURL(await got.blob()), img = new Image();
-    img.src = url;
-    await img.decode();
-    const box = resultBox(plan, img.naturalWidth, img.naturalHeight);
-    const [, x] = surface(r.w, r.h, space);
-    x.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, r.w, r.h);
-    URL.revokeObjectURL(url);
-    const old = ctx.getImageData(r.x, r.y, r.w, r.h);
-    const edit = x.getImageData(0, 0, r.w, r.h).data.buffer, orig = old.data.slice().buffer;
-    const done = await work('patch', { orig, edit, w: r.w, h: r.h, open: { left: !r.x, top: !r.y, right: r.x + r.w === W, bottom: r.y + r.h === H } }, [orig, edit]);
+    const done = await work('patch', { blob: await got.blob(), plan, r, open: { left: !r.x, top: !r.y, right: r.x + r.w === W, bottom: r.y + r.h === H } });
     if (gone()) return;
-    const now = new ImageData(new Uint8ClampedArray(done.out), r.w, r.h, { colorSpace: space });
-    put(now, r.x, r.y);
+    const pixels = (b) => new ImageData(new Uint8ClampedArray(b), r.w, r.h, { colorSpace: space });
+    const now = pixels(done.out), old = pixels(done.old);
     const [el, lay] = surface(r.w, r.h, space);
     lay.putImageData(now, 0, 0);
     Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px` });
+    await painted();                    // the layer and the full-size photo are filled in two goes, so neither holds the page long
+    if (gone()) return;
+    put(now, r.x, r.y);
     edits.append(el);
     undo.push({ x: r.x, y: r.y, data: old, el });
     while (undo.length > 1 && undo.reduce((n, u) => n + u.data.data.length, 0) > UNDO_BYTES) undo.shift();

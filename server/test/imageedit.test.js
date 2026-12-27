@@ -37,14 +37,14 @@ test('an edit is stored, asked for, and ends on the page when its row does', asy
 test('the limit, a refusal and a failure each reach the page as what they are, without the inner error', async () => {
   await start();
   const out = [];
-  for (const r of [{ ok: false, code: 'limit', resets_at: 'T', error: 'secret' }, { ok: false, code: 'refused', error: 'secret' }, { ok: false, error: 'secret' }]) {
+  for (const r of [{ ok: false, code: 'limit', resets_at: 'T', error: 'secret' }, { ok: false, code: 'refused', stage: 'output', categories: ['other'], error: 'secret' }, { ok: false, said: 'No.', error: 'secret' }, { ok: false, error: 'secret' }]) {
     const { id } = await (await ask(good)).json();
     const end = ending(id);
     await sleep(30);
     side.answer(id, r);
     out.push(await end);
   }
-  assert.deepEqual(out, [{ ok: false, code: 'limit', resets_at: 'T' }, { ok: false, code: 'refused' }, { ok: false, code: 'failed' }]);
+  assert.deepEqual(out, [{ ok: false, code: 'limit', resets_at: 'T' }, { ok: false, code: 'refused', stage: 'output', categories: ['other'] }, { ok: false, code: 'failed', said: 'No.' }, { ok: false, code: 'failed' }]);
 });
 
 test('with the Mac away the edit is withdrawn, so it cannot run later, and that is no error', async () => {

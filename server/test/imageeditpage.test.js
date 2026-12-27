@@ -181,7 +181,9 @@ test('a long thin box is sent in a shape the model keeps', opts, async () => {
 });
 
 test('an edit that ends without a picture says why and changes nothing', opts, async () => {
-  for (const [how, text] of [[{ ok: false, code: 'limit', resets_at: new Date(Date.now() + 1000).toISOString() }, /^Image limit · /], [{ ok: false, code: 'refused' }, /^Refused$/], [{ ok: false }, /^Failed$/]]) {
+  for (const [how, text] of [[{ ok: false, code: 'limit', resets_at: new Date(Date.now() + 1000).toISOString() }, /^Image limit · /], [{ ok: false, code: 'refused' }, /^Refused$/],
+    [{ ok: false, code: 'refused', stage: 'input', categories: ['sexual', 'self-harm'] }, /^Refused · Request · sexual, self harm$/],
+    [{ ok: false, code: 'refused', stage: 'output', categories: ['other'] }, /^Refused · Result · other$/], [{ ok: false, said: 'I can not make that.' }, /^Failed · I can not make that\.$/], [{ ok: false }, /^Failed$/]]) {
     answerWith = how;
     await tap('#go');
     await until(`!document.getElementById('err').hidden && document.getElementById('go').textContent === 'Apply'`, String(text));

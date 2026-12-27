@@ -60,8 +60,12 @@ when it comes back.
 |---|---|
 | `Mac offline` | the Mac did not take the request in 15 s: asleep or away. The request is withdrawn, so it does not run later |
 | `Image limit · 10:17 AM` | the plan's allowance is used up until then |
-| `Refused` | the image model would not make that edit |
-| `Failed` | anything else, reported to the ops responder by whichever part failed |
+| `Refused · Request · sexual` | OpenAI's safety system blocked what was sent (the box and the words), and its category for why |
+| `Refused · Result · other` | it blocked the picture the model had drawn. The same edit asked again often goes through |
+| `Failed · …` | anything else, reported to the ops responder by whichever part failed. When Codex answered in words instead of making a picture, its words follow |
+
+The stage and the category are all a refusal carries: OpenAI's sentence with it is always the same one, so it is left out
+(data-layer `imageEdit.ts` `refusal`), and `other` is a common category.
 
 Only the Mac can make an edit: the Pi's Codex is signed in to a free ChatGPT account, which has no image tool.
 data-layer README § The home-network jobs says how to give the Pi one.

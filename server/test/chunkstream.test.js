@@ -100,3 +100,23 @@ test('a WAV stream is measured from its header, and sealed into a file whose len
   assert.equal(sealed.readUInt32LE(40), 48000);
   assert.equal(sealed.readUInt32LE(4), sealed.length - 8);
 });
+
+test('a clip adds words only past what its recovery used', () => {
+  const { addsWords } = require('../lib/chunkstream');
+  assert.equal(addsWords(20, 20), false);
+  assert.equal(addsWords(21.5, 20), false);
+  assert.equal(addsWords(90, 20), true);
+  assert.equal(addsWords(5, undefined), true);
+});
+
+test('the speech cache is bounded in bytes and keeps what was used last', () => {
+  const { byteCache } = require('../lib/speech');
+  const c = byteCache(100);
+  c.set('a', Buffer.alloc(40)); c.set('b', Buffer.alloc(40));
+  c.get('a');
+  c.set('c', Buffer.alloc(40));
+  assert.equal(c.get('b'), undefined);
+  assert.ok(c.get('a') && c.get('c'));
+  c.set('a', Buffer.alloc(10));
+  assert.equal(c.bytes, 50);
+});

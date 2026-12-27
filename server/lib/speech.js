@@ -64,9 +64,24 @@ function chunks(text) {
   return out;
 }
 
-// Rendered audio by chunk text, newest kept. A few hundred chunks is a few dozen replies.
-const cache = new Map();
-const CACHE_MAX = 400;
+// Rendered audio by chunk text, newest kept, bounded in bytes: a chunk is a WAV of half a megabyte or so, and
+// the hub's machine has 1 GB for everything.
+const CACHE_BYTES = 48 * 1024 * 1024;
+function byteCache(max) {
+  const held = new Map();
+  let bytes = 0;
+  return {
+    get(id) { const b = held.get(id); if (b) { held.delete(id); held.set(id, b); } return b; },
+    set(id, buf) {
+      const was = held.get(id);
+      if (was) { bytes -= was.length; held.delete(id); }
+      held.set(id, buf); bytes += buf.length;
+      for (const [k, b] of held) { if (bytes <= max) break; held.delete(k); bytes -= b.length; }
+    },
+    get bytes() { return bytes; },
+  };
+}
+const cache = byteCache(CACHE_BYTES);
 
 // SPEED is applied after rendering, not asked of Groq: Orpheus ignores the `speed` field and returns the same
 // clip. ffmpeg's atempo stretches time without raising the pitch. Through files, not pipes: a WAV
@@ -117,7 +132,7 @@ async function render(input, key, voice) {
   const VOICE = VOICES.includes(voice) ? voice : DEFAULT_VOICE;
   const id = crypto.createHash('sha1').update(MODEL + VOICE + input).digest('hex');
   const hit = cache.get(id);
-  if (hit) { cache.delete(id); cache.set(id, hit); return hit; }
+  if (hit) return hit;
   // A 429 says how long to wait, and the client is chunks ahead of the voice, so waiting out a short
   // one costs nothing audible. The account's limits are on every response (docs/HUB-INTERNALS.md).
   let r;
@@ -141,8 +156,7 @@ async function render(input, key, voice) {
   if (!r.ok) throw new Error(`groq tts ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const buf = Buffer.from(await r.arrayBuffer());
   cache.set(id, buf);
-  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   return buf;
 }
 
-module.exports = { spoken, chunks, synth, VOICES, DEFAULT_VOICE, DEFAULT_SPEED };
+module.exports = { byteCache, spoken, chunks, synth, VOICES, DEFAULT_VOICE, DEFAULT_SPEED };

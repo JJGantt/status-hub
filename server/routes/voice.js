@@ -1022,7 +1022,7 @@ module.exports = function (ctx) {
       const e = chunkStreams.get(sid);
       if (!e) continue;
       if (e.recovering) await e.recovering;
-      if (e.recovered && !(dur > e.held + 2)) used = e.recovered;
+      if (e.recovered && !chunked.addsWords(dur, e.recoveredS)) used = e.recovered;
       e.consumed = true;
       armChunkTimer(e);
     }
@@ -1032,6 +1032,7 @@ module.exports = function (ctx) {
   // A stream that went silent before its clip was uploaded: the audio that did arrive is the command.
   async function recoverStream(e) {
     const audio = Buffer.concat(e.parts);
+    e.recoveredS = e.held;   // what this recovery uses; a recorder that comes back keeps adding to `held`
     const tag = `${e.held.toFixed(1)}s of a ${e.secs.toFixed(1)}s ${e.dry ? 'dictation' : 'command'} from ${e.source}`
       + (e.capped ? `, only the first ${LIVE_MAX_BYTES >> 20} MiB kept` : '');
     if (!audio.length) {

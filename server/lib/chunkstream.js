@@ -116,6 +116,10 @@ function isDamaged(held, secs, capped = false) {
 const SILENT_LOST_MS = 60 * 1000;
 const PAUSED_LOST_MS = 30 * 60 * 1000;
 
+// Whether an uploaded clip holds words the recovery of its stream did not: it runs past the seconds the
+// recovery used, by more than the two ways of measuring length differ.
+const addsWords = (clipSecs, recoveredSecs) => clipSecs > (recoveredSecs || 0) + 2;
+
 // A chunk against the stream's next expected sequence number: `take` it, `repeat` an acknowledged one
 // (a retry whose answer was lost), or `gap` when chunks are missing in between.
 function sequence(next, seq) {
@@ -124,4 +128,4 @@ function sequence(next, seq) {
   return 'gap';
 }
 
-module.exports = { webmSeconds, wavSeconds, sealWav, heldSeconds, isDamaged, sequence, SILENT_LOST_MS, PAUSED_LOST_MS, DAMAGED_MIN_S };
+module.exports = { webmSeconds, wavSeconds, sealWav, heldSeconds, isDamaged, addsWords, sequence, SILENT_LOST_MS, PAUSED_LOST_MS, DAMAGED_MIN_S };

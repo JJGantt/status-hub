@@ -77,3 +77,24 @@ test('a decision that cannot be made is reported as an error', async () => {
   assert.equal(h.errors.length, 1);
   assert.match(h.errors[0], /could not decide \(test\): surf_alarms read 503/);
 });
+
+test('an item whose record was never saved is taken up again, not given a twin', async () => {
+  const items = [], record = { state: {}, fail: true };
+  const sb = async (q) => {
+    if (q.startsWith('surf_alarms')) return [{ day: '2026-11-05', engaged: true, outputs: ['item'], rules: [{ hours: [], wake: '07:00' }], state: record.state, decided: null }];
+    if (q.startsWith('surf_snapshots')) return [{ captured_at: '2026-11-04T22:00:00Z', rows: [{ ts: Date.parse('2026-11-05T12:00:00Z') / 1000, rating: 'FAIR' }] }];
+    return items;
+  };
+  const sbWrite = async (path, method, body) => {
+    if (path === 'list_items') items.push(body);
+    if (path.startsWith('surf_alarms')) { if (record.fail) throw new Error('surf_alarms write 503'); record.state = body.state; }
+  };
+  let n = 0;
+  const alarms = createSurfAlarms({ sb, sbWrite, uuid: () => `new${++n}`, nowLocal: () => '2026-11-05T01:00:00',
+                                    today: () => '2026-11-05', tz: () => 'America/New_York', log: () => {}, error: () => {} });
+  await alarms.tick('test');
+  record.fail = false;
+  await alarms.tick('test');
+  assert.deepEqual(items.map((i) => i.id), ['new1']);
+  assert.equal(record.state.item.id, 'new1');
+});

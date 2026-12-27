@@ -56,12 +56,13 @@ function decide(rules, rows, day, tz, notFairFrom = null) {
 // no alarm. `now` is naive-local too. An output must be idempotent: it is called on every decision,
 // and most decisions change nothing.
 
+const ITEM_TEXT = 'Surf, Mayport Poles';
 function makeOutputs({ sb, sbWrite, uuid }) {
   return {
     // An alarm-marked list item. The TV, the hub page and dueTick's notification all ring from one of
     // these, so this single output reaches all three.
     item: {
-      async apply({ at, now, state }) {
+      async apply({ alarm, at, now, state }) {
         const stamp = now.slice(0, 19);
         const id = state && state.id;
         if (id) {
@@ -80,13 +81,19 @@ function makeOutputs({ sb, sbWrite, uuid }) {
           if (cur.due !== at) await sbWrite(`list_items?id=eq.${id}`, 'PATCH', { due: at, scheduled_at: at, updated: stamp });
           return { ...state, at };
         }
+        // No item on record, but one may exist: the write that records it comes after the one that makes it,
+        // and can fail alone. That morning's item is taken up again rather than given a twin.
+        const day = alarm.day;
+        const [had] = await sb(`list_items?text=eq.${encodeURIComponent(ITEM_TEXT)}&deleted=eq.false&due=gte.${day}T00:00&due=lte.${day}T23:59:59` +
+          '&select=id,due&limit=1');
+        if (had) return this.apply({ alarm, at, now, state: { id: had.id, at: had.due } });
         if (!at) return {};
         // An alarm is not a task: it goes on the alarms list, and it is EXEMPT, because waking up is
         // not something to earn points for. Exempt items close themselves once their moment passes;
         // closeExempt in lib/jobs.js never closes an alarm: it rings until stopped.
         const fresh = uuid();
         await sbWrite('list_items', 'POST', {
-          id: fresh, list_id: 'l_alarms', text: 'Surf, Mayport Poles', title: 'Surf',
+          id: fresh, list_id: 'l_alarms', text: ITEM_TEXT, title: 'Surf',
           due: at, scheduled_at: at, priority: -1, alarm: true,
           deleted: false, created: stamp, updated: stamp,
         });

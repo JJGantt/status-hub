@@ -181,6 +181,16 @@ changing anything. File and line are as of that day.
 
 **Behaviours with no test**: the chat sheet's attach tray. `test/controls.test.js` is where it goes.
 
+**Watchset, the rep counter page**:
+- The view layer's presses (Start, Stop, Discard, + / −, ✕) are tested at the session loop and the queues
+  (`SessionCore`), not on the screen; there is no watch UI test here.
+- The app killed in the middle of a set loses that set: motion is held in memory until the set closes. Stop also
+  leaves out up to the last 200 ms of samples.
+- A session nobody stops holds the workout and the 100 Hz motion stream until the battery goes. Whether it should
+  end by itself is a product decision.
+- First real workout on a build with the report queue: a set done in airplane mode appears once, as the exercise
+  armed at the time, when the connection returns.
+
 ## Not started
 
 ### Phone and watch keep working while Supabase is down (Fly carries it)

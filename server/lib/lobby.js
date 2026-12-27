@@ -44,31 +44,19 @@ function summarize(race, events) {
   return { id: race.id, at: race.created_at, door: race.door || 'main', reason: race.reason || null, winner: arrived[0] || null, paths };
 }
 
-// The approach unlock's lead time when no race has reported yet: one measured race took 22.6 s.
-const DEFAULT_LEAD_S = 25;
+// Seconds from a race's start to the door standing open, plus a little of the time it stays open (about 8 s).
+// Dec 26 2026: the north door was open 17 s after the race started (docs/DOOR.md § Lead time). A constant,
+// not a median of the phone's reports: only a few races ever reported, so a median jumps when one of them
+// leaves the window, and a short lead stops the approach firing at all.
+const OPEN_S = 18;
+// The main door's pin is at the foot of the entrance steps, and the climb to the door comes after it. The
+// other pins are at their doors.
+const PIN_TO_DOOR_S = { main: 8 };
 
-/**
- * How many seconds before he reaches a door the approach unlock starts a race (docs/DOOR.md § Lobby
- * approach): the median time from a race's start to its first "opened" report, over the races given
- * (summaries, newest first). Races nobody reported are left out; none reported gives DEFAULT_LEAD_S.
- */
-function leadSeconds(summaries) {
-  const t = summaries.map((s) => Math.min(...Object.values(s.paths).map((p) => (p.arrived_s == null ? Infinity : p.arrived_s))))
-    .filter(Number.isFinite).sort((a, b) => a - b);
-  if (!t.length) return DEFAULT_LEAD_S;
-  const m = t.length >> 1;
-  return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2;
-}
-
-// The main door's pin is at the foot of the entrance steps; climbing them and reaching the door takes
-// about this long after the pin (home_trace, Dec 2026: 10-11 s on every arrival). The door holds open only a
-// few seconds, so the race aims at the door, not the pin (docs/DOOR.md § Lobby approach).
-const PIN_TO_DOOR_S = 10;
-
-/** The approach's lead time: a race's measured time to open, less the walk from the pin to the door. */
-function approachLead(summaries) {
-  return Math.max(0, leadSeconds(summaries) - PIN_TO_DOOR_S);
-}
+/** How many seconds before he reaches each door's PIN the approach unlock starts a race: { door: s }. */
+const approachLeads = () => Object.fromEntries(DOORS.map((d) => [d, OPEN_S - (PIN_TO_DOOR_S[d] || 0)]));
+// For an app build that reads one lead time for every door (before `leads`): between the two.
+const SHARED_LEAD_S = 14;
 
 // An approach this soon after he left the apartment is him walking OUT past the lobby doors to the car,
 // not up to them, so it starts no race (docs/DOOR.md § Lobby approach).
@@ -77,9 +65,11 @@ const LEFT_HOME_MS = 10 * 60e3;
 /**
  * Whether an approach at `at` comes right after he left home: the front door opened (`opens`, door_events
  * 'opened') or one of his devices went unheard over Bluetooth (`leaves`, presence_events 'leave') within
- * LEFT_HOME_MS before it. Times are ms. Answers { leaving, why }.
+ * LEFT_HOME_MS before it. Times are ms. Climbing the main entrance's steps (`trigger` steps at `door` main)
+ * is him coming back however recently he left: leaving goes down them. Answers { leaving, why }.
  */
-function leavingHome(at, { opens = [], leaves = [] }) {
+function leavingHome(at, { opens = [], leaves = [], door = null, trigger = null }) {
+  if (trigger === 'steps' && door === 'main') return { leaving: false, why: null };
   const recent = (xs) => xs.filter((t) => t <= at && at - t <= LEFT_HOME_MS);
   const o = recent(opens), l = recent(leaves);
   if (!o.length && !l.length) return { leaving: false, why: null };
@@ -88,15 +78,46 @@ function leavingHome(at, { opens = [], leaves = [] }) {
   return { leaving: true, why: `not raced: ${what} ${Math.round((at - latest) / 1000)} s before, so he was leaving` };
 }
 
+// When a ride happened. `at` is when its row was stored, about a minute later.
+const rideAt = (r) => r.started_at || r.at;
+
 // Whether he is out of the building at `at`: an approach can only be him coming back if the last
 // elevator ride the phone saw before it went DOWN. Any ride up (unlocked, no_exit, disabled,
 // unlock_failed) means he is upstairs again; `not_ride` is not a ride. No ride at all is not out.
 function wentDown(at, rides = []) {
-  const last = rides.filter((r) => r.outcome !== 'not_ride' && Date.parse(r.at) <= at)
-    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const last = rides.filter((r) => r.outcome !== 'not_ride' && Date.parse(rideAt(r)) <= at)
+    .sort((a, b) => Date.parse(rideAt(b)) - Date.parse(rideAt(a)))[0];
   if (last && last.outcome === 'down') return { out: true, why: null };
-  return { out: false, why: last ? `not raced: the last elevator ride (${last.at}) went up, so he is upstairs`
+  return { out: false, why: last ? `not raced: the last elevator ride (${rideAt(last)}) went up, so he is upstairs`
     : 'not raced: no elevator ride down on record, so he is upstairs' };
 }
 
-module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS, message, judgeArrival, summarize, leadSeconds, approachLead, PIN_TO_DOOR_S, leavingHome, wentDown };
+// Two unlock shortcuts running at once on his phone are what a race must avoid (docs/DOOR.md § One message
+// at a time), so an approach to a door whose race is still under way starts no second one.
+const RACE_BUSY_MS = 20e3;
+/** Whether a race for `door` started within RACE_BUSY_MS before `now` (ms). Answers { busy, why }. */
+function raceUnderWay(now, door, races = []) {
+  const r = races.find((x) => (x.door || 'main') === door && now - Date.parse(x.created_at) < RACE_BUSY_MS);
+  return r ? { busy: true, why: `not raced: a race for ${door} started ${Math.round((now - Date.parse(r.created_at)) / 1000)} s before` }
+    : { busy: false, why: null };
+}
+
+// A trip out at least this long is one he came back into the building from; a shorter one may have been to
+// the mailboxes, passing no lobby door from outside.
+const TRIP_MS = 10 * 60e3;
+/**
+ * Whether he came home without the phone ever noticing him at a lobby door: a ride up (`ride`) whose last
+ * ride before it (`rides`) went down at least TRIP_MS earlier, with no approach (`approaches`, any, raced or
+ * not) since that ride. The door then stayed shut and nothing else would say so.
+ */
+function missedApproach(ride, rides = [], approaches = []) {
+  if (ride.outcome !== 'unlocked') return false;
+  const up = Date.parse(rideAt(ride));
+  const prev = rides.filter((r) => r.outcome !== 'not_ride' && Date.parse(rideAt(r)) < up)
+    .sort((a, b) => Date.parse(rideAt(b)) - Date.parse(rideAt(a)))[0];
+  if (!prev || prev.outcome !== 'down' || up - Date.parse(rideAt(prev)) < TRIP_MS) return false;
+  // Within TRIP_MS of the ride: one from when he was leaving says nothing about the way back.
+  return !approaches.some((a) => Date.parse(a.at) <= up && up - Date.parse(a.at) < TRIP_MS);
+}
+
+module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, OPEN_S, SHARED_LEAD_S, LEFT_HOME_MS, RACE_BUSY_MS, message, judgeArrival, summarize, approachLeads, leavingHome, wentDown, raceUnderWay, missedApproach };

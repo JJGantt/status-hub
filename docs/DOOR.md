@@ -160,10 +160,16 @@ locks him out.
 The building has three ButterflyMX doors: `door` is `main`, `north` or `south` (data-layer 00220, default `main`), carried in every message so his phone's automation runs the matching shortcut ("Unlock Main Entrance", "Unlock North Entrance", "Unlock South Entrance"). `POST /api/lobby/open {door}`; the `front_door` tool's `lobby` op takes `door`.
 
 The building's downstairs door opens only from his phone: ButterflyMX's app exposes each door as a Siri
-shortcut, and iOS lets no app run another app's shortcut in the background. So opening it is a race of
-messages to the phone, whose Shortcuts automation (a Message or Mail trigger, Run Immediately) opens the
-door on the first to land and then reports which one it was.
+shortcut, and iOS lets no app run another app's shortcut in the background. So opening it is a
+message to the phone, whose Shortcuts automation (a Message or Mail trigger, Run Immediately) opens the
+door and then reports it.
 
+- **One message at a time.** The hub sends the email; the Mac sends the iMessage only when no email has been
+  recorded as sent 5 s after the race started (data-layer `lobby.ts` `emailSent`). Each message has its own
+  automation, and two landing within a second of each other run two unlock shortcuts at once. Observed: the two
+  main-door arrivals whose race was timed about right (Dec 18 and 19) sent both, and he still had to let himself
+  in; the first arrival that sent only the email (Dec 26, north, the Mac asleep) opened the door. That the two
+  unlocks block each other is the likely reading, not a proven one; do not send both again without testing it.
 - **A race** is a `lobby_races` row (data-layer 00219) with a one-time `nonce`, started by
   `POST /api/lobby/open` (`{reason}`) or the data MCP's `front_door` op `lobby`, which calls that route.
   The hub writes every race and signs it (`token`, HUB-INTERNALS § Signed command rows); the hub and the
@@ -172,14 +178,14 @@ door on the first to land and then reports which one it was.
   - `email`: the hub, through the Gmail API (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
     `GOOGLE_REFRESH_TOKEN` on Fly), to `app_settings.lobby_icloud_email`. iCloud mail reaches Apple Mail
     at once, which the Mail trigger needs; Gmail in Apple Mail is fetched, not pushed, so it is too slow.
-  - `imessage`: the Mac only (data-layer `lobby.ts` in the home agent, through the messages MCP), to
-    `app_settings.lobby_imessage_to`. No other machine has iMessage; the email covers the Mac asleep.
+  - `imessage`: the fallback, from the Mac only (data-layer `lobby.ts` in the home agent, through the messages
+    MCP), to `app_settings.lobby_imessage_to`. When the email went it is recorded as skipped (`the email went`).
   A path not set up is recorded as skipped (a `send` row with `skipped`), not as a failure; a failed send
   is reported.
 - **The phone reports** with `GET /api/lobby/opened/<nonce>/<path>` after opening the door. It is public:
   the nonce is the authorization, good once per path for 10 minutes (`lib/lobby.js`, tested in
-  `test/lobby.test.js`), and the route opens nothing. Every path that lands reports, so each race records
-  which won and each path's latency.
+  `test/lobby.test.js`), and the route opens nothing. **The email automation has never reported**, including on
+  Dec 26 when it opened the door, so a race with no report does not mean the door stayed shut.
 - A race with a path sent and no report within 90 s is reported as a failure.
 - `GET /api/lobby/races`: the last 10 races (winner, each path's send result and arrival), shown in the
   elevator page's Lobby section.
@@ -196,19 +202,25 @@ geofence; tested in `apps/tests/main.swift`).
   (`app_settings.lobby_blocks`: polygons he never walks through, the building first), the lead time and
   whether it is live. Pins and blocks are placed on `/entrances.html`: pick a door and tap its spot;
   Block adds corners to a new block, corners drag, tapping a block's outline deletes it; Save stores both.
-- **Lead time** (`lib/lobby.js` `approachLead`): the median time from a race's start to its first
-  `opened` report over the last 10 races (25 s until a race has reported), less `PIN_TO_DOOR_S` (10 s), never
-  below zero. The main pin is at the foot of the entrance steps, and climbing them to the door takes about 10 s
-  more; the door holds open only a few seconds, so the race aims at the door itself, not before it.
+- **Lead time** (`lib/lobby.js` `approachLeads`, sent as `leads`): 18 s before he reaches the door
+  (`OPEN_S`). On Dec 26 the north door was open 17 s after its race started, and a door stays open about 8 s.
+  The north and south pins are at their doors; the main pin is at the foot of the entrance steps, with the climb
+  still to come, so main's is 10 s before the pin. It is a constant because so few races report: a median over
+  recent reports drops when one leaves the window, and at 6 s the phone stopped firing at the main door (the
+  Dec 26, 11:06 PM arrival). `lead_s` (14 s) is for an app build that reads one lead time for every door.
 - **The rule**: the walking distance to each door is a straight line, bent only round the blocks'
   outward corners (a block may be notched: the saved one is the building and its planted border out to
   the walkway, with a corridor in to each door); its closing speed is a straight-line fit over the last 8 s. A door fires when he is walking
   (a step counted in the last 20 s), closing at 0.4 to 2.5 m/s, within 80 m, and the time left is at most
   the lead time. Each door fires on its own, so walking past north to main fires both (a side door that
   is off overnight costs nothing). A door fires again only once he has been 100 m from it or 10 minutes
-  have passed. Fixes worse than 20 m, or inside a block, are ignored. Every number is
+  have passed. Fixes worse than 20 m, or inside a block by more than
+  they can be wrong (their accuracy, at most `maxSnap` 8 m), are ignored. **Between fixes the walk is carried
+  on** at its last speed for up to `maxCoast` (12 s), checked on every barometer reading: at the main door the
+  fixes land inside the building's block for the last 13 m or so, and a rule that waits for the next good fix
+  never fires on a short lead. Every number is
   `EntranceApproach.Tuning`, overridden key by key by `app_settings.lobby_tuning`.
-- **The steps** (`EntranceApproach.altitude`, fed every barometer reading): climbing `stepsRise` (0.8 m) within
+- **The steps** (`EntranceApproach.steps`, fed every barometer reading): climbing `stepsRise` (0.8 m) within
   `stepsWindow` (8 s), no faster than `stepsMaxRate` (0.4 m/s over the last 2 s, which the elevator's 0.5-1 m/s
   exceeds as it starts) and under `stepsMaxRise` (3 m), while walking, with the last good fix (at most
   `stepsFixAge`, 15 s old) within `stepsNear` (15 m) of a door, fires the nearest such door with `trigger`
@@ -220,13 +232,21 @@ geofence; tested in `apps/tests/main.swift`).
 - **Not when leaving** (`lib/lobby.js` `leavingHome`): walking out to the car passes the lobby doors
   at walking pace and fires them too. So an approach within 10 minutes of the front door opening
   (`door_events` `opened`) or of his phone or watch leaving over Bluetooth (`presence_events` `leave`)
-  starts no race; its row is kept with `live` false and `error` saying why. A failed read of either is
+  starts no race; its row is kept with `live` false and `error` saying why. Climbing the MAIN steps is the
+  exception: leaving goes down them, so a `steps` approach there is him coming back however recently he left.
+  North and south have no steps, and a `steps` fire there happens on the way out. A failed read of either is
   reported and the race goes ahead.
   Compare each row's `at + eta_s` with when he actually reached the door in the near-home trace.
 - **Only after a ride down.** The hub races an approach only when the last elevator ride before it
   (`elevator_rides`, `not_ride` aside) went `down`; any ride up since, or no ride at all, records it with
-  `not raced: ...` in `error` (`lib/lobby.js` `wentDown`). Without this, GPS drifting indoors while he walks
+  `not raced: ...` in `error` (`lib/lobby.js` `wentDown`). A ride counts from `started_at`; its row is stored about a minute later, so the phone also sends the last ride it
+  saw (`last_ride`) with each approach. Without this rule, GPS drifting indoors while he walks
   around the apartment reads as closing on a lobby door and opens it. A failed read of the rides does not race.
+
+- **One race per door at a time.** An approach to a door whose race started under 20 s ago (`raceUnderWay`)
+  starts no second one, for the reason in § Lobby door, One message at a time.
+- **A miss is reported.** A ride up after a trip out of 10 minutes or more, with no approach recorded in the 10
+  minutes before it, is an error (`missedApproach`, checked as each ride is stored in `routes/switchbot.js`).
 
 ### What the arrivals show (measured 2026-12-20)
 
@@ -241,19 +261,19 @@ resampling of altitude, steps and distance to the pins:
 - **Where the approach fired, relative to reaching the top of the steps:** 27 s before (Dec 20, parked 38 m
   out), about 17 s before (Dec 19), about 10 s before (Dec 18), at the top (Dec 6). Parking close leaves too
   little walk for the GPS rule to fire on time; parking far fires it a full lead time out.
-- **The door's unlock delay is unknown now.** Only four races ever reported (14, 16, 23 and 49 s from race
-  start to `opened`), the last on Dec 7. Since then no race has had a `start` or `opened` report, although the
-  iMessage reaches his phone within 2 s every time (incidents #838, #1393, #2367). So whether the automation
-  runs, and how long it takes, cannot be read from the logs.
-- **Every automation does run.** On Dec 20 his phone showed both "Auto Door Messages" and "Auto Door Email"
-  notifications ("Received a message containing…"), iOS's banner for a personal automation starting. So the
-  break is after the trigger: the unlock shortcut errors (stopping the automation before its report), or the
-  report step itself fails. Neither can be told apart from here until the automation's first step reports
-  `started` (the open todo "Finish auto door unlock").
+- **What the old single lead time did at the main door** (race start to the top of the steps, against a door open
+  from about 17 to 25 s): Dec 6, 0 s; Dec 16, he was already there; Dec 18, 17 s; Dec 19, 17 s; Dec 21, 28 s;
+  Dec 22, 5 s. So four of six were mistimed, and the two that were on time each sent both messages.
+- **The new rule replayed on the same traces** fires main 20, 15, 18, 12, 13, 21, 27 and 22 s before the top of
+  the steps (Dec 12, 14, 18, 19, 20, 21, 22, 27 UTC). It is late on Dec 6 and Dec 16, where the walk is too short
+  or the fixes too poor, and finds nothing on Dec 19 at 02:25 UTC.
+- **Both automations do run.** On Dec 20 his phone showed both "Auto Door Messages" and "Auto Door Email"
+  notifications ("Received a message containing…"), iOS's banner for a personal automation starting. No race
+  has a `started` report, so that step is not in either automation (the open todo "Finish auto door unlock").
 - **Firing on the steps alone** would mean standing at the door for the whole unlock delay (likely 15-25 s),
   since the steps end at the door. So it is the second race, behind the GPS one, not a replacement.
 
-The steps trigger is in the app (`EntranceApproach.altitude`); the lead time is the hub's.
+The steps trigger is in the app (`EntranceApproach.steps`); the lead times are the hub's.
 
 ## PIN by text or email
 

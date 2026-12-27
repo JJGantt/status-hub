@@ -2,13 +2,14 @@
 // The building's downstairs door (ButterflyMX), opened by racing every path to his phone
 // (docs/DOOR.md § Lobby door). A race is a lobby_races row (data-layer 00219), started by
 // POST /api/lobby/open or the data MCP's front_door `lobby` op. The hub sends the
-// email (Gmail API, to his iCloud address); the Mac sends the iMessage (data-layer lobby.ts). His phone's
-// Shortcuts automation opens the door on whichever lands first, then reports it here, publicly: the
+// email (Gmail API, to his iCloud address); the Mac sends the iMessage only when the email did not go (data-layer
+// lobby.ts), since two unlocks at once on the phone open nothing. His phone's
+// Shortcuts automation opens the door on the one that lands, then reports it here, publicly: the
 // one-time code in the message is the authorization. Every report, losers included, is kept, so each
 // race shows which path won and how long each took.
 const express = require('express');
 const ops = require('../lib/report');
-const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, approachLead, leavingHome, wentDown } = require('../lib/lobby');
+const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, approachLeads, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay } = require('../lib/lobby');
 const gmail = require('../lib/gmail');
 
 // A race nobody's phone reported within this long, with at least one path sent, is a failure: the
@@ -165,7 +166,7 @@ module.exports = function (ctx) {
   }
   // Whether he had just left home when an approach fired (lib/lobby.js leavingHome). A failed read
   // is reported and the approach goes ahead, as it did before this check.
-  async function leftHome(at) {
+  async function leftHome(at, door, trigger) {
     try {
       const since = new Date((Number.isFinite(at) ? at : Date.now()) - LEFT_HOME_MS).toISOString();
       const [opens, leaves] = await Promise.all([
@@ -173,20 +174,21 @@ module.exports = function (ctx) {
         sb(`presence_events?select=at&event=eq.leave&at=gte.${since}`),
       ]);
       const ms = (rows) => rows.map((r) => Date.parse(r.at));
-      return leavingHome(Number.isFinite(at) ? at : Date.now(), { opens: ms(opens), leaves: ms(leaves) });
+      return leavingHome(Number.isFinite(at) ? at : Date.now(), { opens: ms(opens), leaves: ms(leaves), door, trigger });
     } catch (e) {
       console.error('[lobby] reading whether he just left home failed:', e);
       return { leaving: false, why: null };
     }
   }
-  // Whether he rode the elevator down since he last came up (lib/lobby.js wentDown). A failed read is
+  // Whether he rode the elevator down since he last came up (lib/lobby.js wentDown). `phoneRide` is the last
+  // ride the phone itself saw, sent with the approach: its elevator_rides row is stored a minute later. A failed read is
   // reported and the approach is not raced: opening a building door for him while he is upstairs is
   // the worse mistake.
-  async function wentDownBefore(at) {
+  async function wentDownBefore(at, phoneRide) {
     const when = Number.isFinite(at) ? at : Date.now();
     try {
-      const rides = await sb(`elevator_rides?select=at,outcome&outcome=neq.not_ride&at=lte.${new Date(when).toISOString()}&order=at.desc&limit=1`);
-      return wentDown(when, rides);
+      const rides = await sb(`elevator_rides?select=at,started_at,outcome&outcome=neq.not_ride&started_at=lte.${new Date(when).toISOString()}&order=started_at.desc&limit=1`);
+      return wentDown(when, phoneRide ? [...rides, phoneRide] : rides);
     } catch (e) {
       console.error('[lobby] reading the last elevator ride failed:', e);
       return { out: false, why: 'not raced: the last elevator ride could not be read' };
@@ -202,10 +204,10 @@ module.exports = function (ctx) {
   // What the phone needs to watch an approach: the doors, the blocks, the lead time, and whether it is live.
   gated.get('/api/lobby/approach', async (req, res) => {
     try {
-      const [ent, bl, live, sums, tun] = await Promise.all([setting('lobby_entrances'), blocks(), lobbyLive(), recentSummaries(), setting('lobby_tuning')]);
+      const [ent, bl, live, tun] = await Promise.all([setting('lobby_entrances'), blocks(), lobbyLive(), setting('lobby_tuning')]);
       const doors = Object.fromEntries(Object.entries(ent ? JSON.parse(ent) : {}).filter(([k]) => DOORS.includes(k)));
       // app_settings.lobby_tuning overrides EntranceApproach.Tuning key by key, so it is tuned without a build.
-      res.json({ live, lead_s: approachLead(sums), doors, blocks: bl, ...(tun ? { tuning: JSON.parse(tun) } : {}) });
+      res.json({ live, lead_s: SHARED_LEAD_S, leads: approachLeads(), doors, blocks: bl, ...(tun ? { tuning: JSON.parse(tun) } : {}) });
     } catch (e) { console.error('[lobby] reading the approach setup failed:', e); res.status(502).json({ error: 'unreachable' }); }
   });
 
@@ -238,18 +240,26 @@ module.exports = function (ctx) {
     }
     if (b.trigger != null && !TRIGGERS.includes(b.trigger)) return res.status(400).json({ error: `trigger is one of ${TRIGGERS.join(', ')}` });
     const trigger = b.trigger || 'gps';
+    const lr = b.last_ride;
+    const ride = lr && Number.isFinite(Date.parse(lr.at)) && typeof lr.outcome === 'string' ? { at: lr.at, outcome: lr.outcome } : null;
     const row = { at: typeof b.at === 'string' ? b.at : new Date().toISOString(), door: b.door, trigger, live: false,
       distance_m: b.distance_m, speed_mps: b.speed_mps, eta_s: b.eta_s, lead_s: b.lead_s,
       accuracy_m: num('accuracy_m'), lat: num('lat'), lng: num('lng') };
     try {
       row.live = await lobbyLive();
       if (row.live) {
-        const down = await wentDownBefore(Date.parse(row.at));
+        const down = await wentDownBefore(Date.parse(row.at), ride);
         if (!down.out) { row.live = false; row.error = down.why; }
       }
       if (row.live) {
-        const left = await leftHome(Date.parse(row.at));
+        const left = await leftHome(Date.parse(row.at), b.door, trigger);
         if (left.leaving) { row.live = false; row.error = left.why; }
+      }
+      if (row.live) {
+        const now = Date.now();
+        const races = await sb(`lobby_races?select=door,created_at&created_at=gte.${new Date(now - RACE_BUSY_MS).toISOString()}&order=created_at.desc`);
+        const under = raceUnderWay(now, b.door, races);
+        if (under.busy) { row.live = false; row.error = under.why; }
       }
       if (row.live) {
         try { row.race_id = (await startRace(trigger === 'steps' ? 'steps' : 'approach', b.door)).id; }

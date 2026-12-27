@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const express = require('express');
 const ops = require('../lib/report');
 const { stateOf, leftAndCameBack, backstopMayRecord } = require('../lib/door');
+const { missedApproach } = require('../lib/lobby');
 const { createSwitchBot } = require('../lib/switchbot');
 const OPS_URL = (process.env.OPS_URLS || 'https://ops-responder.fly.dev').split(',')[0].trim();
 const { createDoorCommands, listenerReady } = require('../lib/doorcmd');
@@ -180,6 +181,17 @@ module.exports = function (ctx) {
     } catch (e) { console.error('[switchbot] reading home_location failed:', e); res.status(502).json({ error: 'unreachable' }); }
   });
 
+  // He came home and the phone never noticed him at a lobby door (lib/lobby.js missedApproach).
+  async function checkApproach(ride) {
+    if (ride.outcome !== 'unlocked') return;
+    const up = new Date(ride.started_at).toISOString();
+    const [rides, approaches] = await Promise.all([
+      sb(`elevator_rides?select=at,started_at,outcome&outcome=neq.not_ride&started_at=lt.${up}&order=started_at.desc&limit=1`),
+      sb(`lobby_approaches?select=at&at=lte.${up}&order=at.desc&limit=1`),
+    ]);
+    if (missedApproach(ride, rides, approaches)) report(`He rode up at ${up} after a trip out and the phone fired no lobby approach, so no lobby door was opened for him`);
+  }
+
   // Each window the elevator watch ran, with its whole trace (data-layer 00212), for tuning.
   gated.post('/api/elevator/rides', express.json({ limit: '2mb' }), async (req, res) => {
     const b = req.body || {};
@@ -195,6 +207,7 @@ module.exports = function (ctx) {
       // A hub-side failure (502) was already reported by POST /api/door.
       if (row.outcome === 'unlock_failed' && !/502/.test(row.error || '')) report(`Elevator unlock failed: ${row.error || 'no error given'}`);
       res.json({ ok: true });
+      checkApproach(row).catch((e) => console.error('[switchbot] checking a ride up for its lobby approach failed:', e));
     } catch (e) {
       console.error('[switchbot] storing an elevator ride failed:', e);
       report(`Storing an elevator ride failed: ${e.message || e}`);

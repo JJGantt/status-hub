@@ -3,7 +3,7 @@
 // the code is fresh; the winner is the first arrival.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { judgeArrival, summarize, message, leadSeconds, approachLead, PIN_TO_DOOR_S, leavingHome, wentDown, VALID_MS, DEFAULT_LEAD_S, LEFT_HOME_MS } = require('../lib/lobby');
+const { judgeArrival, summarize, message, approachLeads, OPEN_S, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay, missedApproach, VALID_MS, LEFT_HOME_MS } = require('../lib/lobby');
 
 const t0 = Date.parse('2026-11-28T03:00:00Z');
 const race = { id: 'r1', created_at: new Date(t0).toISOString(), reason: 'test' };
@@ -37,13 +37,6 @@ test('the message carries the codeword, the code and the path', () => {
   assert.equal(message('north', 'abc123XYZ', 'imessage'), 'open-lobby-7731 north abc123XYZ imessage');
   assert.equal(message(undefined, 'abc123XYZ', 'email'), 'open-lobby-7731 main abc123XYZ email');
 });
-test('the approach lead time is the median first report, ignoring races nobody reported', () => {
-  const s = (...arrived) => ({ paths: Object.fromEntries(arrived.map((a, i) => [`p${i}`, { arrived_s: a }])) });
-  assert.equal(leadSeconds([s(22.6, 30), s(null), s(18), s(40)]), 22.6);
-  assert.equal(leadSeconds([s(20), s(30)]), 25);
-  assert.equal(leadSeconds([s(null), s()]), DEFAULT_LEAD_S);
-});
-
 test('an approach right after he left home is him leaving, from the front door or Bluetooth', () => {
   // 2026-12-05: front door opened 21:02:07, phone and watch left 21:02:43, approach 21:03:08.
   const at = Date.parse('2026-12-05T21:03:08Z');
@@ -84,9 +77,47 @@ test('a not_ride, a ride after the approach, or no ride at all does not count as
   assert.match(none.why, /no elevator ride down/);
 });
 
-test('the approach aims at the door, not the pin: the lead time less the walk up the steps, never below zero', () => {
-  const s = (arrived) => ({ paths: { imessage: { arrived_s: arrived }, email: { arrived_s: null } } });
-  assert.equal(approachLead([s(22.6)]), 22.6 - PIN_TO_DOOR_S);
-  assert.equal(approachLead([s(4)]), 0);
-  assert.equal(approachLead([]), DEFAULT_LEAD_S - PIN_TO_DOOR_S);
+test('each door has a lead time of its own: main is earlier by the climb from its pin, whatever races reported', () => {
+  const l = approachLeads();
+  assert.deepEqual(Object.keys(l).sort(), ['main', 'north', 'south']);
+  assert.equal(l.north, OPEN_S);
+  assert.equal(l.south, OPEN_S);
+  assert.ok(l.main > 0 && l.main < l.north);
+  assert.ok(SHARED_LEAD_S >= l.main && SHARED_LEAD_S <= l.north);
+});
+
+test('a quick trip out and back: the ride down counts from when it happened, not when it was stored', () => {
+  // 2026-12-26: down at 20:52:35, stored 20:53:36, at the main door 20:53:32.
+  const at = Date.parse('2026-12-26T20:53:32Z');
+  const up = { started_at: '2026-12-26T20:08:15Z', at: '2026-12-26T20:09:20Z', outcome: 'unlocked' };
+  assert.equal(wentDown(at, [up, { started_at: '2026-12-26T20:52:35Z', at: '2026-12-26T20:53:36Z', outcome: 'down' }]).out, true);
+  // Not stored yet: the ride the phone sends with the approach stands in for it.
+  assert.equal(wentDown(at, [up]).out, false);
+  assert.equal(wentDown(at, [up, { at: '2026-12-26T20:52:35Z', outcome: 'down' }]).out, true);
+});
+
+test('climbing the main steps is him coming back, however recently he left; the other doors have no steps', () => {
+  const at = Date.parse('2026-12-26T20:53:45Z'), opens = [at - 140e3];
+  assert.equal(leavingHome(at, { opens, door: 'main', trigger: 'steps' }).leaving, false);
+  assert.equal(leavingHome(at, { opens, door: 'main', trigger: 'gps' }).leaving, true);
+  assert.equal(leavingHome(at, { opens, door: 'north', trigger: 'steps' }).leaving, true);
+});
+
+test('a second race for a door waits until the first is over, and another door never waits', () => {
+  const now = Date.parse('2026-12-27T04:06:33Z');
+  const races = [{ door: 'main', created_at: new Date(now - 10e3).toISOString() }];
+  assert.equal(raceUnderWay(now, 'main', races).busy, true);
+  assert.equal(raceUnderWay(now, 'north', races).busy, false);
+  assert.equal(raceUnderWay(now + RACE_BUSY_MS, 'main', races).busy, false);
+  assert.equal(raceUnderWay(now, 'main', []).busy, false);
+});
+
+test('coming home from a trip with no approach noticed is a miss; the mailboxes, a raced or a refused one are not', () => {
+  const ride = { started_at: '2026-12-27T04:07:34Z', outcome: 'unlocked' };
+  const down = { started_at: '2026-12-26T21:38:00Z', outcome: 'down' };
+  assert.equal(missedApproach(ride, [down], [{ at: '2026-12-26T21:38:48Z' }]), true);   // only the one from leaving
+  assert.equal(missedApproach(ride, [down], [{ at: '2026-12-27T04:06:14Z' }]), false);
+  assert.equal(missedApproach(ride, [{ ...down, started_at: '2026-12-27T04:03:00Z' }], []), false);
+  assert.equal(missedApproach(ride, [{ ...down, outcome: 'unlocked' }], []), false);
+  assert.equal(missedApproach({ ...ride, outcome: 'down' }, [down], []), false);
 });

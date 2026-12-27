@@ -32,6 +32,11 @@ struct EntranceApproach {
         var maxDistance = 80.0
         var maxCoast: TimeInterval = 12
         var maxSnap = 8.0
+        var outDistance = 20.0
+        var outAccuracy = 10.0
+        var backBy = 8.0
+        var backSteps = 6
+        var backStepAge: TimeInterval = 7
         var rearmDistance = 100.0
         var rearmAfter: TimeInterval = 600
         var stepsRise = 0.8
@@ -52,6 +57,11 @@ struct EntranceApproach {
             maxDistance = try c.decodeIfPresent(Double.self, forKey: .maxDistance) ?? d.maxDistance
             maxCoast = try c.decodeIfPresent(TimeInterval.self, forKey: .maxCoast) ?? d.maxCoast
             maxSnap = try c.decodeIfPresent(Double.self, forKey: .maxSnap) ?? d.maxSnap
+            outDistance = try c.decodeIfPresent(Double.self, forKey: .outDistance) ?? d.outDistance
+            outAccuracy = try c.decodeIfPresent(Double.self, forKey: .outAccuracy) ?? d.outAccuracy
+            backBy = try c.decodeIfPresent(Double.self, forKey: .backBy) ?? d.backBy
+            backSteps = try c.decodeIfPresent(Int.self, forKey: .backSteps) ?? d.backSteps
+            backStepAge = try c.decodeIfPresent(TimeInterval.self, forKey: .backStepAge) ?? d.backStepAge
             rearmDistance = try c.decodeIfPresent(Double.self, forKey: .rearmDistance) ?? d.rearmDistance
             rearmAfter = try c.decodeIfPresent(TimeInterval.self, forKey: .rearmAfter) ?? d.rearmAfter
             stepsRise = try c.decodeIfPresent(Double.self, forKey: .stepsRise) ?? d.stepsRise
@@ -73,6 +83,8 @@ struct EntranceApproach {
         var eta: Double
         /// `gps` (the approach) or `steps` (the climb up the entrance steps).
         var trigger = "gps"
+        /// He was outside, away from every door, and has turned back on foot (`turned`).
+        var returning = false
     }
 
     var tuning: Tuning
@@ -87,6 +99,11 @@ struct EntranceApproach {
     private var history: [String: [(t: TimeInterval, d: Double)]] = [:]
     /// The latest good read of the walk to each door: when it was, how far he was and how fast he closed.
     private var walks: [String: (t: TimeInterval, d: Double, v: Double)] = [:]
+    /// Since he was last outside and `outDistance` from every door: the furthest he got from each, when, and
+    /// the step count then. Empty until he is out, and again from each ride down (`rodeDown`).
+    private var turn: [String: (t: TimeInterval, d: Double, steps: Int)] = [:]
+    private var back: Set<String> = []
+    private var lastStep: (t: TimeInterval, n: Int) = (-.infinity, 0)
     private var fired: [String: TimeInterval] = [:]
     private var stepsFired: [String: TimeInterval] = [:]
     /// The last good fix's distance to each door, and when it was taken: where the steps are.
@@ -230,12 +247,16 @@ struct EntranceApproach {
 
     /// A fix at `t` seconds; `walking` is whether the step counter has counted steps recently. Answers
     /// the doors to open now.
-    mutating func fix(_ at: LatLng, accuracy: Double, t: TimeInterval, walking: Bool) -> [Fire] {
+    mutating func fix(_ at: LatLng, accuracy: Double, t: TimeInterval, walking: Bool, steps: Int = 0) -> [Fire] {
+        if steps != lastStep.n { lastStep = (t, steps) }
         guard accuracy >= 0, accuracy <= tuning.maxAccuracy, let ds = distances(at, accuracy: accuracy) else {
             return due(t: t, walking: walking)
         }
         // The steps use only a fix that is outdoors as it stands: one moved out of the block may be him indoors.
-        if let outdoors = distances(at) { lastDistances = (t, outdoors) }
+        if let outdoors = distances(at) {
+            lastDistances = (t, outdoors)
+            if accuracy <= tuning.outAccuracy { turned(outdoors, t: t, steps: steps) }
+        }
         for (door, d) in ds {
             var h = (history[door] ?? []) + [(t, d)]
             h.removeAll { $0.t < t - tuning.window }
@@ -250,6 +271,24 @@ struct EntranceApproach {
         return due(t: t, walking: walking)
     }
 
+    /// Follows a trip out on foot. Once he has been outside and `outDistance` from every door, coming `backBy`
+    /// closer to one than the furthest he got, with `backSteps` counted since,
+    /// is him coming back to it, while steps are still being counted (`backStepAge`: the count runs on for some
+    /// seconds after he gets in the car, and then he drives past the doors): its fires say so, and one made on the way out no longer holds it.
+    private mutating func turned(_ ds: [String: Double], t: TimeInterval, steps: Int) {
+        if turn.isEmpty, (ds.values.min() ?? 0) < tuning.outDistance { return }
+        for (door, d) in ds {
+            guard let far = turn[door], d < far.d else { turn[door] = (t, d, steps); back.remove(door); continue }
+            guard far.d - d >= tuning.backBy, steps - far.steps >= tuning.backSteps, !back.contains(door) else { continue }
+            back.insert(door)
+            if let f = fired[door], f < far.t { fired[door] = nil }
+            if let f = stepsFired[door], f < far.t { stepsFired[door] = nil }
+        }
+    }
+
+    /// He rode the elevator down: what the GPS said upstairs is not a trip out.
+    mutating func rodeDown() { turn = [:]; back = [] }
+
     /// The doors he reaches within their lead time at `t`, carrying each walk on at its own speed since its
     /// last good fix (at most `maxCoast` ago): beside the building the fixes stop before he is at the door.
     private mutating func due(t: TimeInterval, walking: Bool) -> [Fire] {
@@ -259,7 +298,7 @@ struct EntranceApproach {
             let eta = max(0, w.d / w.v - (t - w.t))
             guard eta <= leads[door] ?? leadS else { continue }
             fired[door] = t
-            out.append(Fire(door: door, distance: w.d, speed: w.v, eta: eta))
+            out.append(Fire(door: door, distance: w.d, speed: w.v, eta: eta, returning: back.contains(door) && t - lastStep.t <= tuning.backStepAge))
         }
         return out
     }

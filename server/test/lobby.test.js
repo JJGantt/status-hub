@@ -101,6 +101,7 @@ test('climbing the main steps is him coming back, however recently he left; the 
   assert.equal(leavingHome(at, { opens, door: 'main', trigger: 'steps' }).leaving, false);
   assert.equal(leavingHome(at, { opens, door: 'main', trigger: 'gps' }).leaving, true);
   assert.equal(leavingHome(at, { opens, door: 'north', trigger: 'steps' }).leaving, true);
+  assert.equal(leavingHome(at, { opens, door: 'north', trigger: 'gps', returning: true }).leaving, false);
 });
 
 test('a second race for a door waits until the first is over, and another door never waits', () => {

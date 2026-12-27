@@ -68,6 +68,15 @@ test('coming back starts one race with one email, and the steps moments later st
   await h.close();
 });
 
+test('a run out to the car and back opens the door on the walk up, minutes after he left', async () => {
+  const h = await hub({ rides: [{ started_at: ago(2700), outcome: 'unlocked' }], opens: [ago(140)] });
+  const last_ride = { at: ago(60), outcome: 'down' };
+  assert.equal((await h.approach({ last_ride, returning: false })).live, false);
+  assert.equal((await h.approach({ last_ride, returning: true })).live, true);
+  assert.equal(h.mails.length, 1);
+  await h.close();
+});
+
 test('a quick trip out and back is raced by the climb, on the ride down only the phone knows of yet', async () => {
   const h = await hub({ rides: [{ started_at: ago(2700), outcome: 'unlocked' }], opens: [ago(140)] });
   const last_ride = { at: ago(60), outcome: 'down' };

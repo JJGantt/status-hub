@@ -166,7 +166,7 @@ module.exports = function (ctx) {
   }
   // Whether he had just left home when an approach fired (lib/lobby.js leavingHome). A failed read
   // is reported and the approach goes ahead, as it did before this check.
-  async function leftHome(at, door, trigger) {
+  async function leftHome(at, door, trigger, returning) {
     try {
       const since = new Date((Number.isFinite(at) ? at : Date.now()) - LEFT_HOME_MS).toISOString();
       const [opens, leaves] = await Promise.all([
@@ -174,7 +174,7 @@ module.exports = function (ctx) {
         sb(`presence_events?select=at&event=eq.leave&at=gte.${since}`),
       ]);
       const ms = (rows) => rows.map((r) => Date.parse(r.at));
-      return leavingHome(Number.isFinite(at) ? at : Date.now(), { opens: ms(opens), leaves: ms(leaves), door, trigger });
+      return leavingHome(Number.isFinite(at) ? at : Date.now(), { opens: ms(opens), leaves: ms(leaves), door, trigger, returning });
     } catch (e) {
       console.error('[lobby] reading whether he just left home failed:', e);
       return { leaving: false, why: null };
@@ -252,7 +252,7 @@ module.exports = function (ctx) {
         if (!down.out) { row.live = false; row.error = down.why; }
       }
       if (row.live) {
-        const left = await leftHome(Date.parse(row.at), b.door, trigger);
+        const left = await leftHome(Date.parse(row.at), b.door, trigger, b.returning === true);
         if (left.leaving) { row.live = false; row.error = left.why; }
       }
       if (row.live) {

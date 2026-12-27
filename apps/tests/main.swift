@@ -187,6 +187,37 @@ if let raw = wa.distances(ll(mainXY.x + 4, mainXY.y + 5), accuracy: 6), let m = 
 check(wa.distances(ll(mainXY.x + 4, mainXY.y + 5), accuracy: 0) == nil, "unless the fix is too good to be that wrong")
 check(wa.distances(ll(0, 0), accuracy: 20) == nil, "deep inside the building is indoors, however poor the fix")
 
+// Out to the car and back in (2026-12-26, 3:53 PM): out of the main door to 33 m, some seconds there, back.
+// `onFoot` false is getting in the car there instead and driving back past the door.
+func carRun(onFoot: Bool) -> [(t: Double, f: EA.Fire)] {
+    var a = EA(doors: doorPins, blocks: [walkway], leadS: 18, leads: ["main": 10])
+    var out: [(t: Double, f: EA.Fire)] = []
+    var t = 0.0, steps = 0
+    func at(_ d: Double) { out += a.fix(ll(mainXY.x + d, mainXY.y), accuracy: 5, t: t, walking: true, steps: steps).map { (t, $0) }; t += 1 }
+    for i in 0..<6 { at(8 - Double(i)) }              // closing on the pin from indoors: a fire on the way out
+    for i in 0..<25 { steps += 2; at(2 + Double(i) * 1.3) }
+    for _ in 0..<12 { at(33) }
+    for i in 0..<20 { if onFoot { steps += 2 } else if i < 1 { steps += 7 }; at(33 - Double(i) * 1.5) }
+    return out
+}
+let run1 = carRun(onFoot: true).filter { $0.f.door == "main" }
+check(run1.count == 2, "a run to the car fires main on the way out and again on the way back (\(run1.count))")
+check(run1.first?.f.returning == false && run1.last?.f.returning == true, "only the way back is marked returning")
+if let b = run1.last { check(abs(b.f.eta - 10) < 2, "with main's own lead time (\(b.f.eta) s)") }
+check(carRun(onFoot: false).allSatisfy { !$0.f.returning }, "driving off past the door is not coming back")
+
+// Upstairs the GPS can read as outside; a ride down clears that, so walking out is not coming back.
+func walkOut(rode: Bool) -> [EA.Fire] {
+    var a = EA(doors: doorPins, blocks: [walkway], leadS: 18, leads: ["main": 10])
+    var out: [EA.Fire] = []
+    _ = a.fix(ll(mainXY.x + 34, mainXY.y), accuracy: 5, t: 0, walking: true, steps: 1)
+    if rode { a.rodeDown() }
+    for i in 0..<12 { out += a.fix(ll(mainXY.x + 15 - Double(i), mainXY.y), accuracy: 5, t: 30 + Double(i), walking: true, steps: 10 + i * 2) }
+    return out
+}
+check(walkOut(rode: true).contains { $0.door == "main" } && walkOut(rode: true).allSatisfy { !$0.returning }, "after a ride down, walking up to the door from inside is not coming back")
+check(walkOut(rode: false).contains { $0.returning }, "without one it would read as coming back")
+
 // The entrance steps (EntranceApproach.altitude), on real barometer readings from home_trace: a fix 4 m
 // from the main pin, then a second of altitude at a time.
 func climb(_ alts: [Double], fixAt: (Double, Double) = (mainXY.x + 4, mainXY.y), walking: Bool = true, fixAge: Double = 2) -> [(t: Double, f: EA.Fire)] {

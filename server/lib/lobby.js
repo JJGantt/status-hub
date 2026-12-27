@@ -66,9 +66,11 @@ const LEFT_HOME_MS = 10 * 60e3;
  * Whether an approach at `at` comes right after he left home: the front door opened (`opens`, door_events
  * 'opened') or one of his devices went unheard over Bluetooth (`leaves`, presence_events 'leave') within
  * LEFT_HOME_MS before it. Times are ms. Climbing the main entrance's steps (`trigger` steps at `door` main)
- * is him coming back however recently he left: leaving goes down them. Answers { leaving, why }.
+ * is him coming back however recently he left: leaving goes down them. So is an approach the phone calls
+ * `returning`: he was outside, away from every door, and turned back on foot (a run to the car). Answers { leaving, why }.
  */
-function leavingHome(at, { opens = [], leaves = [], door = null, trigger = null }) {
+function leavingHome(at, { opens = [], leaves = [], door = null, trigger = null, returning = false }) {
+  if (returning) return { leaving: false, why: null };
   if (trigger === 'steps' && door === 'main') return { leaving: false, why: null };
   const recent = (xs) => xs.filter((t) => t <= at && at - t <= LEFT_HOME_MS);
   const o = recent(opens), l = recent(leaves);

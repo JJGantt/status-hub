@@ -157,6 +157,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
             store(["outcome": "not_ride", "rise_m": rise, "steps_in_ride": during, "steps_before": before], at: at)
         case let .down(drop):
             lastRide = (Date(), "down")
+            approach?.rodeDown()
             event("down", ["drop": drop])
             store(["outcome": "down", "rise_m": -drop], at: at)
         case let .noExit(rise, rideSeconds, during, before):
@@ -314,7 +315,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
     private func approached(_ l: CLLocation) {
         guard started != nil, var a = approach else { return }
         let fires = a.fix(.init(lat: l.coordinate.latitude, lng: l.coordinate.longitude), accuracy: l.horizontalAccuracy,
-                          t: l.timestamp.timeIntervalSinceReferenceDate, walking: walking)
+                          t: l.timestamp.timeIntervalSinceReferenceDate, walking: walking, steps: lastSteps)
         approach = a
         for f in fires { sendApproach(f, at: l.timestamp, lead: a.leads[f.door] ?? a.leadS, fix: l) }
     }
@@ -332,7 +333,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
     private func sendApproach(_ f: EntranceApproach.Fire, at: Date, lead: Double, fix l: CLLocation?) {
         event("lobby \(f.trigger) \(f.door)", ["m": Int(f.distance), "eta": Int(f.eta)])
         var body: [String: Any] = ["at": ISO8601DateFormatter().string(from: at), "door": f.door, "trigger": f.trigger,
-                                   "distance_m": f.distance, "speed_mps": f.speed, "eta_s": f.eta, "lead_s": lead]
+                                   "distance_m": f.distance, "speed_mps": f.speed, "eta_s": f.eta, "lead_s": lead, "returning": f.returning]
         if let l { body["accuracy_m"] = l.horizontalAccuracy; body["lat"] = l.coordinate.latitude; body["lng"] = l.coordinate.longitude }
         if let r = lastRide { body["last_ride"] = ["at": ISO8601DateFormatter().string(from: r.at), "outcome": r.outcome] }
         guard let req = Self.request("/api/lobby/approaches", "POST", body) else { Self.error("lobby approach: no hub token"); return }

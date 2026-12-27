@@ -234,7 +234,13 @@ geofence; tested in `apps/tests/main.swift`).
   (`door_events` `opened`) or of his phone or watch leaving over Bluetooth (`presence_events` `leave`)
   starts no race; its row is kept with `live` false and `error` saying why. Climbing the MAIN steps is the
   exception: leaving goes down them, so a `steps` approach there is him coming back however recently he left.
-  North and south have no steps, and a `steps` fire there happens on the way out. A failed read of either is
+  North and south have no steps, and a `steps` fire there happens on the way out. So is an approach the phone
+  sends with `returning`, which covers a run out to the car: since the last ride down he has been outside and
+  `outDistance` (20 m) from every door on fixes of 10 m or better, and is now `backBy` (8 m) closer to this door
+  than the furthest he got, with `backSteps` (6) counted since and one in the last `backStepAge` (7 s). Turning
+  back also rearms a door that fired on the way out. The step age is what tells him from a car: the count catches
+  up for some seconds after he gets in, and he then drives past the doors (Dec 21 and 22). Replayed on Dec 26,
+  3:53 PM, it fires main about 21 s before the top of the steps. A failed read of either is
   reported and the race goes ahead.
   Compare each row's `at + eta_s` with when he actually reached the door in the near-home trace.
 - **Only after a ride down.** The hub races an approach only when the last elevator ride before it

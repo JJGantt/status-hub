@@ -61,13 +61,13 @@ function buildGoalResolver({ rows = [], weights = [], targets = [], today, surpl
   const recentSpan = spans.length ? spans[spans.length - 1] : null;
   const olderSpans = spans.slice(0, -1);
   const inSpan = (ds, sp) => sp && ds >= sp.start && ds <= sp.end; // whole period, incl. un-logged days
-  const maintCache = {};
+  const maintCache = {}, measured = new Map();   // measured: estimateMaintenance's, shared by every day here
   const maintFor = (ds) => {
     if (ds in maintCache) return maintCache[ds];
     if (ds > today && fallbackMaint != null) return (maintCache[ds] = fallbackMaint);
     const wUpTo = weights.filter((w) => w.date <= ds);
     const iUpTo = intakeByDay.filter((x) => x.date <= ds);
-    return (maintCache[ds] = estimateMaintenance({ weights: wUpTo, intakeByDay: iUpTo, today: ds }).maintenance);
+    return (maintCache[ds] = estimateMaintenance({ weights: wUpTo, intakeByDay: iUpTo, today: ds, measured }).maintenance);
   };
   const goalForDay = (ds) => {
     if (overrideCal[ds] != null) return Math.round(overrideCal[ds]);

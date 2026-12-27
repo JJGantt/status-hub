@@ -140,7 +140,34 @@ function macroTargets(calories, bodyweight) {
 // begins when the goal (surplus_cal) flips sign (bulk↔cut); its start caps the analysis window so the
 // opposite-regime tail isn't averaged into the trend, and `seed` holds the robust maintenance measured up
 // to the flip until the new phase has its own trustworthy data (TDEE doesn't jump at a goal change).
-function estimateMaintenance({ weights = [], intakeByDay = [], today, surplus = SURPLUS, minAlignedDays = MIN_ALIGNED_DAYS, phase = null, _viz = true }) {
+//
+// When the newest days cannot measure it (food not logged for a few days is enough), maintenance stays what
+// it last measured in this phase (source 'held'): a number of his own at any age beats the generic anchor,
+// and a newer one beats the phase's seed. `measured` caches what each past weigh-in measured (date ->
+// maintenance or null); a caller replaying many days over the same history and phase passes one Map to all.
+function estimateMaintenance(opts) {
+  const { weights = [], today, phase = null, measured = new Map() } = opts;
+  const m = measure(opts);
+  if (m.source === 'live' || (phaseActiveOn(phase, today) && phase.hold)) return m;
+  const dates = [...new Set(weights.map((w) => w.date))].filter((d) => d < m.window_end).sort().reverse();
+  for (const date of dates) {
+    if (phaseActiveOn(phase, today) && date < phase.start) break;   // from here back, the phase's seed is the measurement
+    if (!measured.has(date)) {
+      const then = measure({ ...opts, today: date, _viz: false });
+      measured.set(date, then.source === 'live' ? then.maintenance : null);
+    }
+    if (measured.get(date) != null) return measure({ ...opts, held: measured.get(date) });
+  }
+  return m;
+}
+
+const phaseActiveOn = (phase, today) => !!(phase && phase.start && Date.parse(phase.start) <= Date.parse(today));
+
+// One reading of the window ending at the last weigh-in on or before `today`. `held` is the maintenance to
+// use when that window cannot measure one.
+function measure({ weights: allWeights = [], intakeByDay = [], today, surplus = SURPLUS, minAlignedDays = MIN_ALIGNED_DAYS, phase = null, held = null, _viz = true }) {
+  // A weigh-in dated ahead of today would end the window on a day with no food logged yet.
+  const weights = allWeights.filter((w) => w.date <= today);
   // Collapse same-day weigh-ins to one averaged point (multiple readings in a day must not over-count
   // toward the gate or skew the trend).
   const wByDay = {};
@@ -182,7 +209,7 @@ function estimateMaintenance({ weights = [], intakeByDay = [], today, surplus = 
   // is wrong. Only applies when the phase began on/before `today`,
   // so the per-day history replay (which passes NO phase) is never retroactively changed — past goals
   // stay frozen, not backfilled.
-  const phaseActive = phase && phase.start && Date.parse(phase.start) <= Date.parse(today);
+  const phaseActive = phaseActiveOn(phase, today);
   if (phaseActive && t0 != null && phase.start > t0) t0 = phase.start;
   // Cap the window at WINDOW_DAYS. The streak may reach back months; beyond ~4 weeks the estimate
   // is averaging a TDEE that has genuinely moved (see the header), so take the most recent slice.
@@ -241,6 +268,7 @@ function estimateMaintenance({ weights = [], intakeByDay = [], today, surplus = 
     maintenance = phase.seed;
     source = 'seeded';
   }
+  if (held != null && source !== 'live') { maintenance = held; source = 'held'; }
   if (maintenance == null) maintenance = ANCHOR_MAINTENANCE;
 
   // Dynamic goal: calories track maintenance + surplus. Protein/fat scale with measured
@@ -252,7 +280,7 @@ function estimateMaintenance({ weights = [], intakeByDay = [], today, surplus = 
   const { protein_g, carbs_g, fat_g } = macroTargets(calories, bodyweight);
 
   return {
-    source,                                   // 'live' | 'calibrating'
+    source,                                   // 'live' | 'held' | 'seeded' | 'calibrating'
     maintenance: Math.round(maintenance),
     target: calories,
     target_macros: { calories, protein_g, carbs_g, fat_g },
@@ -293,21 +321,21 @@ function estimateMaintenance({ weights = [], intakeByDay = [], today, surplus = 
 // Per-day history replay: what the estimator says AS-OF each day (weights ≤ D, intake < D), from the
 // first weigh-in to today. This is the source for the historical avg/maintenance/target curves in the
 // viz pane — computed by the same code as the live number, so the curves step exactly where weigh-ins
-// land and hold flat between them (the freeze made visible). Days before the first valid window yield
+// land and hold flat between them (the freeze made visible), through a break in logging too. Days before the first valid window yield
 // nulls (calibrating), which the client renders as gaps.
 function estimateHistory({ weights = [], intakeByDay = [], today, surplus = SURPLUS, minAlignedDays = MIN_ALIGNED_DAYS }) {
   if (!weights.length) return [];
   const first = weights.map((w) => w.date).sort()[0];
-  const out = [];
+  const out = [], measured = new Map();
   for (let t = Date.parse(first + 'T12:00:00Z'); ; t += 86400000) {
     const D = new Date(t).toISOString().slice(0, 10);
     if (dayIndex(D, today) > 0) break;
     const e = estimateMaintenance({
       weights: weights.filter((w) => w.date <= D),
       intakeByDay: intakeByDay.filter((d) => d.date < D),
-      today: D, surplus, minAlignedDays, _viz: false,
+      today: D, surplus, minAlignedDays, measured, _viz: false,
     });
-    out.push(e.source === 'live'
+    out.push(e.source !== 'calibrating'
       ? { date: D, avg: e.avg_intake, maintenance: e.maintenance, target: e.target }
       : { date: D, avg: null, maintenance: null, target: null });
   }

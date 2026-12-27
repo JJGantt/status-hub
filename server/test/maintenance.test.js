@@ -3,7 +3,7 @@
 // invented: a steady intake and a steady rate, so the true maintenance is known.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { estimateMaintenance, macroTargets } = require('../lib/maintenance');
+const { estimateMaintenance, estimateHistory, macroTargets } = require('../lib/maintenance');
 
 const T = '2026-06-30';
 const day = (n) => new Date(Date.parse(T + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -38,4 +38,33 @@ test('at a change of goal the window starts at the change, and the seed holds un
   const later = estimateMaintenance({ ...p, phase: { start: day(-16), seed, hold: false } });
   assert.deepEqual([later.source, later.window_start], ['live', day(-16)]);
   assert.ok(Math.abs(later.maintenance - 3000) <= 10, later.maintenance);
+});
+
+test('a break in logging keeps the maintenance last measured in this phase, and new data takes over again', () => {
+  const p = person(28, 1, -1), weigh = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({ date: day(from + i), weight: 196 - (from + i) / 7 }));
+  const gap = { ...p, today: day(6), weights: [...p.weights, ...weigh(1, 6)] };
+  const seed = { start: day(-28), seed: 2200, hold: false };
+  for (const phase of [null, seed]) {
+    const m = estimateMaintenance({ ...gap, phase });
+    assert.equal(m.source, 'held');
+    assert.ok(Math.abs(m.maintenance - 3000) <= 10, m.maintenance);
+  }
+  // Nothing measured since the change of goal: the seed stands, not a measurement from before it.
+  const flipped = estimateMaintenance({ ...gap, phase: { start: day(-3), seed: 2200, hold: false } });
+  assert.deepEqual([flipped.source, flipped.maintenance], ['seeded', 2200]);
+  const back = estimateMaintenance({ ...gap, today: day(24), weights: [...p.weights, ...weigh(1, 24)],
+    intakeByDay: [...p.intakeByDay, ...Array.from({ length: 18 }, (_, i) => ({ date: day(6 + i), calories: 2500 }))] });
+  assert.equal(back.source, 'live');
+});
+
+test('the history holds the last measurement through a break, and has none before the first', () => {
+  const p = person(21, 1, -1);
+  const h = estimateHistory({ ...p, today: day(8), weights: [...p.weights, { date: day(7), weight: 196 }] });
+  assert.equal(h[0].maintenance, null);
+  assert.ok(Math.abs(h.at(-1).maintenance - 3000) <= 10, h.at(-1).maintenance);
+});
+
+test('a weigh-in dated ahead of today is not counted yet', () => {
+  const p = person(21, 1, 0), m = estimateMaintenance({ ...p, weights: [...p.weights, { date: day(30), weight: 120 }] });
+  assert.deepEqual([m.source, m.maintenance, m.current_weight], ['live', 2500, 200]);
 });

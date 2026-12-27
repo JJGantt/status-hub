@@ -11,7 +11,7 @@ const { fail, logged } = require('../lib/httpfail');
 
 module.exports = function (ctx) {
   const {
-    GROQ_API_KEY, HUB_PASSWORD, SUPABASE_KEY, SUPABASE_URL, auth, pub, sb, sbWrite,
+    GROQ_API_KEY, HUB_PASSWORD, SUPABASE_KEY, SUPABASE_URL, auth, pub, sb, sbUpsert, sbWrite,
     settingsAll,
   } = ctx;
 
@@ -31,7 +31,7 @@ module.exports = function (ctx) {
   //     the app should send.
   //   - `X-Owner-Key`: an Anthropic API key on the owner's devices. The watch sends whatever key the phone
   //     gave it, so the owner may hold more than one: CG_OWNER_KEY_SHA256 is a comma-separated list of
-  //     hashes, the first the same as `AppGate.ownerKeyHash` in the Menu repo.
+  //     hashes, the same list as `AppGate.ownerKeyHashes` in the Menu repo.
   const CG_OWNER_KEY_SHA256S = (process.env.CG_OWNER_KEY_SHA256
     || '0c4eb3445e20e7d8b5164aca839f65fad2d05683f7556addbf4ca774d9a9c990')
     .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
@@ -237,6 +237,125 @@ module.exports = function (ctx) {
     try {
       await sbWrite(`cg_orders?${which}`, 'PATCH', { done_at: new Date().toISOString() });
       res.json({ orders: await cgOrdersOpen() });
+    } catch (e) { fail(res, e, 502); }
+  });
+  // THE MENU APP'S INVENTORY WRITES: the restock list, the bottle catalog and the shelf areas. The app reads
+  // these tables with its own Supabase key and writes them only here, behind the owner check. Each route
+  // takes only the fields the app edits, and refuses (4xx, with the reason, which the app's assistant reads)
+  // what Supabase would otherwise refuse as a 5xx of ours.
+  const CG_KINDS = new Set(['wine', 'liquor', 'soda', 'misc']);
+  const CG_LOCATION = { area: 'text', row: 'int', column: 'int' };
+  const CG_BOTTLE_FIELDS = { name: 'text', category: 'text', varietal: 'text', tasting_notes: 'text', food_pairing: 'text', image_url: 'text' };
+  for (const spot of ['primary', 'backup']) for (const [k, t] of Object.entries(CG_LOCATION)) CG_BOTTLE_FIELDS[`${spot}_${k}`] = t;
+  const cgText = (v, max = 200) => (typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null);
+  const cgJson = express.json({ limit: '64kb' });
+  const cgAreas = () => sb('bottle_areas?select=*&order=name.asc');
+  // The bottle fields of a body, or the reason it is refused.
+  async function cgBottleFields(b) {
+    const row = {};
+    for (const [k, v] of Object.entries(b)) {
+      const type = CG_BOTTLE_FIELDS[k];
+      if (!type) return { error: `cannot set ${k}` };
+      if (v !== null && (type === 'int' ? !Number.isInteger(v) : typeof v !== 'string' || v.length > 8000)) return { error: `bad ${k}` };
+      row[k] = v;
+    }
+    const named = [row.primary_area, row.backup_area].filter((a) => a != null);
+    if (named.length) {
+      const areas = (await cgAreas()).map((a) => a.name);
+      const missing = named.find((a) => !areas.includes(a));
+      if (missing !== undefined) return { error: `no area named ${missing}; areas: ${areas.join(', ')}` };
+    }
+    return { row };
+  }
+  // {items: [{product_id, product_kind, quantity, name?}]}: each item's new total, 0 taking it off, or
+  // {clear: true}. Answers with the list as saved. An item named twice keeps its last total.
+  pub.post('/api/cg/restock', cgJson, async (req, res) => {
+    if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
+    const b = req.body || {};
+    const items = new Map();
+    if (b.clear !== true) {
+      for (const i of Array.isArray(b.items) ? b.items : []) {
+        const id = cgText(i && i.product_id);
+        if (!id || !Number.isInteger(i.quantity) || i.quantity < 0 || i.quantity > 9999
+            || !(i.product_kind == null || CG_KINDS.has(i.product_kind))) return res.status(400).json({ error: 'bad item' });
+        const name = cgText(i.name);
+        items.set(id, { product_id: id, product_kind: i.product_kind || 'liquor', quantity: i.quantity, ...(name ? { name } : {}) });
+      }
+      if (!items.size) return res.status(400).json({ error: 'items or clear' });
+    }
+    try {
+      if (b.clear === true) await sbWrite('restock_items?product_id=not.is.null', 'DELETE');
+      // Rows with a name and rows without go up separately: PostgREST wants one set of columns per request,
+      // and a name left out must keep the one stored.
+      const keep = [...items.values()].filter((i) => i.quantity > 0);
+      for (const rows of [keep.filter((i) => i.name), keep.filter((i) => !i.name)]) {
+        if (rows.length) await sbUpsert('restock_items', 'product_id', rows);
+      }
+      for (const i of items.values()) {
+        if (!i.quantity) await sbWrite(`restock_items?product_id=eq.${encodeURIComponent(i.product_id)}`, 'DELETE');
+      }
+      res.json({ items: await sb('restock_items?select=*&order=added_at.asc') });
+    } catch (e) { fail(res, e, 502); }
+  });
+  // {action: add | rename | remove, name, new_name?}. Answers with the areas as saved.
+  pub.post('/api/cg/areas', cgJson, async (req, res) => {
+    if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
+    const { action } = req.body || {};
+    const name = cgText((req.body || {}).name);
+    const next = cgText((req.body || {}).new_name);
+    if (!name || !['add', 'rename', 'remove'].includes(action) || (action === 'rename' && !next)) {
+      return res.status(400).json({ error: 'action and name' });
+    }
+    const at = `name=eq.${encodeURIComponent(name)}`;
+    try {
+      const areas = (await cgAreas()).map((a) => a.name);
+      if (action === 'add') {
+        if (!areas.includes(name)) await sbWrite('bottle_areas', 'POST', { name });
+      } else if (!areas.includes(name)) {
+        return res.status(404).json({ error: `no area named ${name}; areas: ${areas.join(', ')}` });
+      } else if (action === 'rename') {
+        if (next !== name && areas.includes(next)) return res.status(409).json({ error: `${next} already exists` });
+        await sbWrite(`bottle_areas?${at}`, 'PATCH', { name: next });
+      } else {
+        const v = encodeURIComponent(name);
+        const [primary, backup] = await Promise.all(['primary_area', 'backup_area'].map((c) => sb(`bottles?select=id&${c}=eq.${v}&limit=1`)));
+        if (primary.length || backup.length) return res.status(409).json({ error: `bottles are still in ${name}` });
+        await sbWrite(`bottle_areas?${at}`, 'DELETE');
+      }
+      res.json({ areas: await cgAreas() });
+    } catch (e) { fail(res, e, 502); }
+  });
+  // A new bottle, or an existing one's fields set: {id, name, kind, ...}. `deleted` is not touched.
+  pub.post('/api/cg/bottles', cgJson, async (req, res) => {
+    if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
+    const { id: rawId, kind, ...rest } = req.body || {};
+    const id = cgText(rawId);
+    if (!id || !cgText(rest.name) || !CG_KINDS.has(kind)) return res.status(400).json({ error: 'id, name and kind' });
+    try {
+      const { row, error } = await cgBottleFields(rest);
+      if (error) return res.status(400).json({ error });
+      await sbUpsert('bottles', 'id', { id, kind, ...row });
+      res.json({ ok: true });
+    } catch (e) { fail(res, e, 502); }
+  });
+  // {id, <fields>} or {id, deleted: true}, a soft delete. 404 for an id not in the catalog; a readonly
+  // bottle is never deleted.
+  pub.post('/api/cg/bottles/update', cgJson, async (req, res) => {
+    if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
+    const { id: rawId, deleted, ...rest } = req.body || {};
+    const id = cgText(rawId);
+    if (!id || (deleted !== undefined && deleted !== true) || !(deleted || Object.keys(rest).length)) {
+      return res.status(400).json({ error: 'id and a change' });
+    }
+    try {
+      const { row, error } = await cgBottleFields(rest);
+      if (error) return res.status(400).json({ error });
+      const at = `id=eq.${encodeURIComponent(id)}`;
+      const [bottle] = await sb(`bottles?${at}&select=id,readonly`);
+      if (!bottle) return res.status(404).json({ error: `no bottle ${id}` });
+      if (deleted && bottle.readonly) return res.status(409).json({ error: `${id} is readonly` });
+      await sbWrite(`bottles?${at}`, 'PATCH', deleted ? { ...row, deleted: true } : row);
+      res.json({ ok: true });
     } catch (e) { fail(res, e, 502); }
   });
   pub.get('/login', (req, res) => res.type('html').send(loginHtml()));

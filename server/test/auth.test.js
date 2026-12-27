@@ -369,7 +369,8 @@ describe('which routes are public', () => {
   const PUBLIC = new Set([
     'GET /healthz', 'GET /login', 'POST /login', 'GET /${doc}', 'GET /${process.env.GSC_VERIFICATION}',
     'POST /api/cg/transcribe', 'GET /api/cg/orders', 'POST /api/cg/orders', 'POST /api/cg/orders/standardize',
-    'POST /api/cg/orders/done',
+    'POST /api/cg/orders/done', 'POST /api/cg/restock', 'POST /api/cg/areas', 'POST /api/cg/bottles',
+    'POST /api/cg/bottles/update',
     'GET /surf', 'GET /api/surf/live', 'GET /api/surf/stream', 'GET /api/surf/history', 'POST /api/surf/log',
     'GET /app.css', 'GET /surf.css', 'GET /dist/surf.js',
     'POST /api/ci/github', 'POST /api/switchbot/:token', 'GET /api/lobby/opened/:nonce/:path', 'GET /api/lobby/started/:nonce/:path', 'POST /api/gmail/push/:token',

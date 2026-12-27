@@ -732,8 +732,8 @@ Whisper → `{transcript}`, nothing enqueued. That app ships to TestFlight teste
 token. Only the owner's device gets through, recognised by either `X-Owner-Token` (a dedicated random
 token; Fly secret `CG_OWNER_TOKEN_SHA256` is its hash) or `X-Owner-Key`: an Anthropic key on the owner's devices, which is what
 every current build sends. The watch sends whatever key its phone holds, so `CG_OWNER_KEY_SHA256` is a
-comma-separated list of SHA-256 hashes (unset, it is the one hash in `AppGate.ownerKeyHash` in the Menu
-repo). A refused `X-Owner-Key` writes its hash to `app_logs` (`voice_hub`, error `not the owner`, output
+comma-separated list of SHA-256 hashes, the same list as `AppGate.ownerKeyHashes` in the Menu repo (unset,
+it is the first of them). A refused `X-Owner-Key` writes its hash to `app_logs` (`voice_hub`, error `not the owner`, output
 `key sha256 …`), which is how a new key of the owner's is added to the list without reading the key. When
 `X-Owner-Token` is sent it alone decides. Every request writes one `[cg-transcribe]` line: size, time
 and word count, or `REFUSED` / `FAILED` with the reason (`CLIENT GONE`, a plain line rather than an error,
@@ -746,6 +746,13 @@ the two models), `POST /api/cg/orders` (items as heard), `POST /api/cg/orders/st
 matched to the menu and renamed in place) and `POST /api/cg/orders/done` (`{id}` or `{all: true}`), over
 Supabase `cg_orders`, which has no anon policy. A `POST /api/cg/orders` whose `interaction_id` already has rows answers with those rows and writes nothing, so a retried or fallback write never lists a recording twice. The watch's own model runs both passes; which model each
 uses is `cg_orders_model_first` / `cg_orders_model_second` (§7).
+
+Its **inventory changes** are behind that check too, each a POST that names the fields it accepts: `/api/cg/restock`
+(`{items: [{product_id, product_kind, quantity, name?}]}`, each the item's new total and 0 taking it off, or
+`{clear: true}`; answers with the list as saved), `/api/cg/areas` (`{action: add | rename | remove, name, new_name?}`),
+`/api/cg/bottles` (add one) and `/api/cg/bottles/update` (`{id, <fields>}`, or `{id, deleted: true}`, a soft delete
+a `readonly` bottle refuses). What the database would refuse (an area that does not exist, one still holding
+bottles) is answered 4xx with the reason, because the app's assistant reads it and a 5xx here is an incident.
 
 **Auth** (`lib/auth.js`). Three credentials, each accepted as the `hub` cookie or in a header
 (`X-Hub-Token`, or `Authorization: Bearer`):

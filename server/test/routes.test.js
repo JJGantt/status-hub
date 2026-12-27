@@ -35,7 +35,9 @@ describe('the Menu app owner check (/api/cg/*)', () => {
     assert.equal((await orders({ 'X-Owner-Token': 'nope', 'X-Owner-Key': h.OWNER_KEY })).status, 401));
   test('every cg route is behind the check, the transcriber and the writes included', async () => {
     for (const [method, p] of [['POST', '/api/cg/transcribe'], ['POST', '/api/cg/orders'],
-                               ['POST', '/api/cg/orders/standardize'], ['POST', '/api/cg/orders/done']]) {
+                               ['POST', '/api/cg/orders/standardize'], ['POST', '/api/cg/orders/done'],
+                               ['POST', '/api/cg/restock'], ['POST', '/api/cg/areas'],
+                               ['POST', '/api/cg/bottles'], ['POST', '/api/cg/bottles/update']]) {
       const r = await hub.req(p, { method, headers: { 'Content-Type': 'application/json' }, body: '{}' });
       assert.equal(r.status, 401, p);
     }

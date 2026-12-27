@@ -123,7 +123,7 @@ const {
 });
 
 require('./routes/public')({
-  GROQ_API_KEY, HUB_PASSWORD, SUPABASE_KEY, SUPABASE_URL, auth, pub, sb, sbWrite,
+  GROQ_API_KEY, HUB_PASSWORD, SUPABASE_KEY, SUPABASE_URL, auth, pub, sb, sbUpsert, sbWrite,
   settingsAll,
 });
 

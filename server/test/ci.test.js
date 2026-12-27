@@ -109,11 +109,13 @@ describe('a failed run on a push to the default branch', () => {
     assert.match(String(logs.mock.calls[0].arguments[0]), /recorded only/);
   });
 
-  test('a run GitHub refused to start is recorded as refused and starts nothing', async (t) => {
+  test('a run GitHub refused to start, on any branch, is recorded as refused and starts nothing', async (t) => {
     t.mock.method(console, 'log', () => {});
-    const f = fixture({ notStarted: async () => true });
-    assert.equal((await f.ci.onWorkflowRun(completed('failure'))).body.routed, 'refused:GitHub did not start it');
-    assert.equal(f.calls.fixes.length + f.calls.reports.length, 0);
+    for (const over of [{}, { head_branch: 'experiment' }, { event: 'pull_request' }]) {
+      const f = fixture({ notStarted: async () => true });
+      assert.equal((await f.ci.onWorkflowRun(completed('failure', over))).body.routed, 'refused:GitHub did not start it');
+      assert.equal(f.calls.fixes.length + f.calls.reports.length, 0);
+    }
   });
 
   test('when GitHub cannot say whether it started, it is logged and routed as an ordinary failure', async (t) => {

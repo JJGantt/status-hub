@@ -37,8 +37,8 @@ GitHub Actions run ──workflow_run webhook──▶ POST /api/ci/github ─�
     failed run since the last pass already started a session (`new:` or `already:new` in its `routed`),
     the run starts none, records `already:new` and logs that it held back.
   - **A run GitHub refused to start** (every job has no steps and the annotation `The job was not started because …`,
-    which is what a used-up monthly allowance of Actions minutes looks like; private repos only) tested nothing, so it
-    is recorded as `refused:…` and starts no session. Its mail is counted as an occurrence, not raised.
+    which is what a used-up monthly allowance of Actions minutes looks like; private repos only) tested nothing, so on
+    any branch it is recorded as `refused:…` and starts no session. Its mail is counted as an occurrence, not raised.
   - A run is started by `requested` (a new run) or `in_progress` (a re-run, which keeps the run id with a
     higher attempt and sends no `requested`). Deliveries can arrive out of order, so a start for an
     attempt already recorded changes nothing.

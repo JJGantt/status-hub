@@ -90,10 +90,6 @@ function createCi(deps) {
   }
 
   async function routeFailure(run) {
-    if (await refused(run)) {
-      console.log(`[ci] run ${run.runId} on ${run.repo} was refused by GitHub before it started; nothing was tested`);
-      return 'refused:GitHub did not start it';
-    }
     const ok = await lastPass(run);
     return startFixFor(run, prompts(run), ok && ok.completed_at, `${run.workflow} ${run.url}`);
   }
@@ -169,7 +165,11 @@ function createCi(deps) {
       const at = new Date(now()).toISOString();
       const done = { ...row, conclusion: wr.conclusion, completed_at: at };
       if (!FAILED.has(wr.conclusion)) routed = null;
-      else if (run.event !== 'push' || run.branch !== repoObj.default_branch) routed = 'skipped:not a push to the default branch';
+      // Before the branch is looked at: a refused run on any branch tested nothing, and its mail is counted by this.
+      else if (await refused(run)) {
+        console.log(`[ci] run ${run.runId} on ${run.repo} was refused by GitHub before it started; nothing was tested`);
+        routed = 'refused:GitHub did not start it';
+      } else if (run.event !== 'push' || run.branch !== repoObj.default_branch) routed = 'skipped:not a push to the default branch';
       else routed = await routeFailure(run);
       await db.upsert('ci_runs', { ...done, routed });
     } else if (payload.action === 'requested' || payload.action === 'in_progress') {

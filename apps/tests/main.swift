@@ -288,6 +288,34 @@ for w in walks {
     }
 }
 
+// Parking anywhere: walks he has never made, from 8 directions and 4 distances, at slow, usual and long strides.
+// Outdoors the fixes are 5 m; under cover they are 22 m and off by up to 20 m to one side until 15 m from the steps.
+func parked(bearing: Double, distance: Double, stride: Double, covered: Bool) -> Double? {
+    var a = EA(doors: ["main": ll(0, 0)], blocks: [], leadS: 18, leads: ["main": 10])
+    func at(_ d: Double, _ err: Double) -> EA.LatLng { ll(d * cos(bearing) - err * sin(bearing), d * sin(bearing) + err * cos(bearing)) }
+    let pace = stride * 1.9, top = 60 + distance / pace + 9
+    var t = 0.0
+    while t < top {
+        let walked = max(0, t - 60) * pace, d = max(0, distance - walked)
+        let bad = covered && t >= 8 && d > 15
+        // Drives in along the same line for 8 s, sits for 52 s, walks. The step counter reports every 2.5 s.
+        let from = t < 8 ? distance + (8 - t) * 8 : d
+        let n = t < 60 ? 0 : Int(floor((t - 60) / 2.5) * 2.5 * 1.9)
+        let f = a.fix(at(from, bad ? 20 : 0), accuracy: bad ? 22 : 5, t: t, walking: n > 0, steps: n, speed: t < 8 ? 8 : 1)
+        if f.contains(where: { $0.returning && $0.door == "main" }) { return top - t }
+        t += 1
+    }
+    return nil
+}
+for covered in [false, true] {
+    var all: [Double] = [], misses = 0
+    for b in 0..<8 { for d in [20.0, 40, 80, 150] { for s in [0.65, 0.75, 0.85] {
+        if let x = parked(bearing: Double(b) * .pi / 4, distance: d, stride: s, covered: covered) { all.append(x) } else { misses += 1 }
+    } } }
+    check(misses == 0 && all.min() ?? 0 >= 14 && all.max() ?? 99 <= 26,
+          "parked anywhere\(covered ? ", under cover" : ""): fires \(all.min() ?? -1) to \(all.max() ?? -1) s before the top (\(misses) missed)")
+}
+
 // How a failed near-home trace upload is reported (Sources/TracePolicy.swift, TraceUploadReport).
 typealias TUR = TraceUploadReport
 check(TUR.level(streak: 1) == .warn, "the first failed upload of a run is an occurrence")

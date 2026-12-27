@@ -17,8 +17,8 @@ import Foundation
 ///   up to `maxCoast` seconds, checked on every barometer reading, so a short lead still fires.
 /// - Fixes worse than `maxAccuracy`, and fixes inside a block (he is indoors) by more than they can be wrong,
 ///   are ignored.
-/// - THE CAR (`fromCar`): parked in the garage beside the main steps, where the fixes are 20-30 m wrong, the
-///   walk to the main door is timed by counting his steps.
+/// - THE CAR (`fromCar`): after driving here, the walk left to the main door is estimated from every fix
+///   since he parked, each weighted by its accuracy, and from the steps he takes. No parking spot is assumed.
 /// - THE STEPS (`altitude`): the entrance steps are a barometer climb of 1.4-1.9 m over 8-12 s, walking,
 ///   ending at the door, never faster than about 0.25 m/s. A climb of `stepsRise` within `stepsWindow`
 ///   seconds, under `stepsMaxRise` and rising no faster than `stepsMaxRate` m/s over the last 2 s (the
@@ -43,14 +43,14 @@ struct EntranceApproach {
         var carSpeed = 4.0
         var carFixes = 3
         var carFixAccuracy = 10.0
-        var carAge: TimeInterval = 180
-        var carGarage = 10.0
-        var carSteps = 23
-        var carNear = 60.0
-        var carAccuracy = 40.0
-        var carCloseSteps = 6
-        var carClose = 15.0
-        var carCloseAccuracy = 20.0
+        var carAge: TimeInterval = 1800
+        var carLead: TimeInterval = 20
+        var carClimb: TimeInterval = 9
+        var carSteps = 6
+        var carStepAge: TimeInterval = 6
+        var stride = 0.75
+        var cadence = 1.9
+        var drift = 1.0
         var rearmDistance = 100.0
         var rearmAfter: TimeInterval = 600
         var stepsRise = 0.8
@@ -81,13 +81,13 @@ struct EntranceApproach {
             carFixes = try c.decodeIfPresent(Int.self, forKey: .carFixes) ?? d.carFixes
             carFixAccuracy = try c.decodeIfPresent(Double.self, forKey: .carFixAccuracy) ?? d.carFixAccuracy
             carAge = try c.decodeIfPresent(TimeInterval.self, forKey: .carAge) ?? d.carAge
-            carGarage = try c.decodeIfPresent(Double.self, forKey: .carGarage) ?? d.carGarage
+            carLead = try c.decodeIfPresent(TimeInterval.self, forKey: .carLead) ?? d.carLead
+            carClimb = try c.decodeIfPresent(TimeInterval.self, forKey: .carClimb) ?? d.carClimb
             carSteps = try c.decodeIfPresent(Int.self, forKey: .carSteps) ?? d.carSteps
-            carNear = try c.decodeIfPresent(Double.self, forKey: .carNear) ?? d.carNear
-            carAccuracy = try c.decodeIfPresent(Double.self, forKey: .carAccuracy) ?? d.carAccuracy
-            carCloseSteps = try c.decodeIfPresent(Int.self, forKey: .carCloseSteps) ?? d.carCloseSteps
-            carClose = try c.decodeIfPresent(Double.self, forKey: .carClose) ?? d.carClose
-            carCloseAccuracy = try c.decodeIfPresent(Double.self, forKey: .carCloseAccuracy) ?? d.carCloseAccuracy
+            carStepAge = try c.decodeIfPresent(TimeInterval.self, forKey: .carStepAge) ?? d.carStepAge
+            stride = try c.decodeIfPresent(Double.self, forKey: .stride) ?? d.stride
+            cadence = try c.decodeIfPresent(Double.self, forKey: .cadence) ?? d.cadence
+            drift = try c.decodeIfPresent(Double.self, forKey: .drift) ?? d.drift
             rearmDistance = try c.decodeIfPresent(Double.self, forKey: .rearmDistance) ?? d.rearmDistance
             rearmAfter = try c.decodeIfPresent(TimeInterval.self, forKey: .rearmAfter) ?? d.rearmAfter
             stepsRise = try c.decodeIfPresent(Double.self, forKey: .stepsRise) ?? d.stepsRise
@@ -107,7 +107,7 @@ struct EntranceApproach {
         var distance: Double
         var speed: Double
         var eta: Double
-        /// `gps` (the approach), `car` (steps counted from the car) or `steps` (the climb up the entrance steps).
+        /// `gps` (the approach), `car` (the walk from where he parked) or `steps` (the climb up the entrance steps).
         var trigger = "gps"
         /// He was outside, away from every door, and has turned back on foot (`turned`).
         var returning = false
@@ -130,12 +130,10 @@ struct EntranceApproach {
     private var turn: [String: (t: TimeInterval, d: Double, steps: Int)] = [:]
     private var back: Set<String> = []
     private var lastStep: (t: TimeInterval, n: Int) = (-.infinity, 0)
-    /// He drove here and has not been in since: when he was last moving at driving speed, the step count then,
-    /// and whether the GPS has been bad where he parked, before the first step.
-    private var car: (t: TimeInterval, steps: Int, garage: Bool)?
+    /// He drove here and has not been in since: when he last drove, the step count then, and the walk left to
+    /// `carDoor` (m) with its variance, kept by `located` and `stepped`.
+    private var car: (t: TimeInterval, steps: Int, left: Double, variance: Double, at: TimeInterval)?
     private var fast = 0
-    /// The latest fix of any quality, as a straight-line distance to `carDoor`.
-    private var rough: (t: TimeInterval, d: Double, accuracy: Double)?
     private var fired: [String: TimeInterval] = [:]
     private var stepsFired: [String: TimeInterval] = [:]
     /// The last good fix's distance to each door, and when it was taken: where the steps are.
@@ -186,6 +184,9 @@ struct EntranceApproach {
     static func project(_ p: LatLng, _ o: LatLng) -> P {
         P(x: (p.lng - o.lng) * cos(o.lat * .pi / 180) * 111_320, y: (p.lat - o.lat) * 110_540)
     }
+
+    /// He rode the elevator up: he is in, whichever door he used.
+    mutating func rodeUp() { car = nil }
 
     // MARK: Geometry
 
@@ -280,30 +281,52 @@ struct EntranceApproach {
     /// A fix at `t` seconds; `walking` is whether the step counter has counted steps recently. Answers
     /// the doors to open now.
     mutating func fix(_ at: LatLng, accuracy: Double, t: TimeInterval, walking: Bool, steps: Int = 0, speed: Double = -1) -> [Fire] {
-        if steps != lastStep.n { lastStep = (t, steps) }
+        stepped(steps, t: t)
         fast = speed >= tuning.carSpeed && accuracy <= tuning.carFixAccuracy ? fast + 1 : 0
-        if fast >= tuning.carFixes { car = (t, steps, false) }
-        if accuracy >= 0, let door = doors[tuning.carDoor] {
-            let p = Self.project(at, origin)
-            rough = (t, hypot(door.x - p.x, door.y - p.y), accuracy)
-        }
-        return decide(at, accuracy: accuracy, t: t, walking: walking, steps: steps) + fromCar(t: t, steps: steps)
+        located(at, accuracy: accuracy, t: t, steps: steps, driving: fast >= tuning.carFixes)
+        return decide(at, accuracy: accuracy, t: t, walking: walking, steps: steps) + fromCar(t: t)
     }
 
-    /// From the car (`carDoor`): the garage beside the main steps gives fixes 20-30 m wrong, so the walk is
-    /// timed by the steps counted since he last drove (`carFixes` fixes in a row at `carSpeed`), `carSteps` of about 50.
-    /// Got out where the GPS is good (`carGarage`), the ordinary rule times it, to whichever door he walks to. Parked close,
-    /// the first steps counted are already near the door (`carClose`), and that is enough.
-    private mutating func fromCar(t: TimeInterval, steps: Int) -> [Fire] {
-        guard let c = car, let r = rough, t - r.t <= 15 else { return [] }
-        let n = steps - c.steps
-        if n == 0, r.accuracy > tuning.carGarage { car?.garage = true }
-        guard c.garage, t - c.t <= tuning.carAge, fired[tuning.carDoor] == nil else { return [] }
-        guard (n >= tuning.carSteps && r.d <= tuning.carNear && r.accuracy <= tuning.carAccuracy)
-            || (n >= tuning.carCloseSteps && r.d <= tuning.carClose && r.accuracy <= tuning.carCloseAccuracy) else { return [] }
+    /// Steps counted since the last reading shorten the walk left by a stride each.
+    private mutating func stepped(_ steps: Int, t: TimeInterval) {
+        guard steps != lastStep.n else { return }
+        if var c = car, steps > lastStep.n {
+            let walked = Double(steps - lastStep.n) * tuning.stride
+            c.left = max(0, c.left - walked)
+            c.variance += (0.3 * walked) * (0.3 * walked)
+            car = c
+        }
+        lastStep = (t, steps)
+    }
+
+    /// Every fix since he parked, however rough and wherever it lands, moves the walk left toward what it says,
+    /// weighted by how accurate it claims to be against how sure the estimate already is (a Kalman filter in one
+    /// dimension). A block never throws one out: the garage is under the building.
+    private mutating func located(_ at: LatLng, accuracy: Double, t: TimeInterval, steps: Int, driving: Bool) {
+        guard accuracy > 0, let door = doors[tuning.carDoor], driving || car != nil else { return }
+        let p = Self.project(at, origin), wrong = accuracy * accuracy
+        let indoors = blocks.contains { Self.inside(p, $0) }
+        let d = indoors ? hypot(door.x - p.x, door.y - p.y) : walking(p, door)
+        guard !driving, var c = car else { car = (t, steps, d, wrong, t); return }
+        c.variance += tuning.drift * max(0, t - c.at)
+        let gain = c.variance / (c.variance + wrong)
+        c.left += gain * (d - c.left)
+        c.variance *= 1 - gain
+        c.at = t
+        car = c
+    }
+
+    /// Whether he is `carLead` seconds from the top of the steps at `carDoor`: the walk left at an ordinary pace,
+    /// carried on since the last steps counted, and then the climb.
+    private mutating func fromCar(t: TimeInterval) -> [Fire] {
+        guard let c = car, t - c.t <= tuning.carAge, lastStep.n - c.steps >= tuning.carSteps,
+              t - lastStep.t <= tuning.carStepAge, fired[tuning.carDoor] == nil else { return [] }
+        let pace = tuning.stride * tuning.cadence
+        let left = max(0, c.left - pace * (t - lastStep.t)), eta = left / pace + tuning.carClimb
+        guard eta <= tuning.carLead else { return [] }
         fired[tuning.carDoor] = t
         car = nil
-        return [Fire(door: tuning.carDoor, distance: r.d, speed: 0, eta: 0, trigger: "car", returning: true)]
+        return [Fire(door: tuning.carDoor, distance: left, speed: pace, eta: eta, trigger: "car", returning: true)]
     }
 
     private mutating func decide(_ at: LatLng, accuracy: Double, t: TimeInterval, walking: Bool, steps: Int) -> [Fire] {
@@ -356,11 +379,13 @@ struct EntranceApproach {
     private mutating func due(t: TimeInterval, walking: Bool) -> [Fire] {
         guard walking else { return [] }
         var out: [Fire] = []
+        // Walking since he drove here: he is coming home, whichever door it is.
+        let drove = car.map { lastStep.n - $0.steps >= tuning.carSteps } ?? false
         for (door, w) in walks.sorted(by: { $0.key < $1.key }) where fired[door] == nil && t - w.t <= tuning.maxCoast {
             let eta = max(0, w.d / w.v - (t - w.t))
             guard eta <= leads[door] ?? leadS else { continue }
             fired[door] = t
-            out.append(Fire(door: door, distance: w.d, speed: w.v, eta: eta, returning: back.contains(door) && t - lastStep.t <= tuning.backStepAge))
+            out.append(Fire(door: door, distance: w.d, speed: w.v, eta: eta, returning: drove || back.contains(door) && t - lastStep.t <= tuning.backStepAge))
         }
         return out
     }
@@ -368,7 +393,7 @@ struct EntranceApproach {
     /// A barometer reading at `t` seconds (relative altitude, m), about one a second. Answers the doors an
     /// approach has come due for since the last fix, and the door whose entrance steps he is climbing.
     mutating func altitude(_ a: Double, t: TimeInterval, walking: Bool) -> [Fire] {
-        due(t: t, walking: walking) + steps(a, t: t, walking: walking)
+        due(t: t, walking: walking) + fromCar(t: t) + steps(a, t: t, walking: walking)
     }
 
     private mutating func steps(_ a: Double, t: TimeInterval, walking: Bool) -> [Fire] {

@@ -220,13 +220,18 @@ geofence; tested in `apps/tests/main.swift`).
   fixes land inside the building's block for the last 13 m or so, and a rule that waits for the next good fix
   never fires on a short lead. Every number is
   `EntranceApproach.Tuning`, overridden key by key by `app_settings.lobby_tuning`.
-- **The car** (`EntranceApproach.fromCar`, `trigger` `car`, main door only): he usually parks in the garage beside
-  the main steps, where fixes are 20 to 30 m wrong and often inside the building's block, so no rule on position can
-  time that walk. His steps can: it is about 50 from the car to the top of the steps. The rule counts them from
-  the last time he drove (`carFixes`, 3 fixes in a row at `carSpeed`, 4 m/s, each good to 10 m) and fires at
-  `carSteps` (23), or at the first `carCloseSteps` (6) when a fix already puts him within `carClose` (15 m). It
-  applies only when the GPS was worse than `carGarage` (10 m) after he stopped driving; parked where the GPS is
-  good, the ordinary rule times the walk, to whichever door it leads. A block never stops it.
+- **The car** (`EntranceApproach.fromCar`, `trigger` `car`, main door only): once he has driven here (3 fixes in
+  a row at 4 m/s, each good to 10 m) the walk left to the main door is estimated until he gets there. Every fix
+  since he parked moves the estimate toward its own distance, weighted by its accuracy (`located`, a Kalman filter in
+  one dimension), and every step shortens it by a stride (0.75 m). It fires `carLead` (20 s) before the top of the
+  steps: the walk left at 1.9 strides a second, then `carClimb` (9 s). No parking spot is assumed, and a rule that
+  counts a fixed number of steps must not come back: it passes every recorded arrival, since he usually parks in one
+  area, and opens far too early from anywhere else. A fix inside a block counts like any other, because the garage
+  is under the building. Riding up ends it (`rodeUp`). Any door that fires while he walks from the car is `returning`.
+- **On foot, not on the roads.** The location manager's `activityType` is `.otherNavigation`. With the default, the
+  fixes from the garage lie on two straight lines (10 m west and 47 m north of the main pin) on nearly every
+  arrival, which reads as iOS moving them onto the streets. The recorded walks all predate this setting; the accuracy is
+  already `kCLLocationAccuracyBest`.
 - **The steps** (`EntranceApproach.steps`, fed every barometer reading): climbing `stepsRise` (0.8 m) within
   `stepsWindow` (8 s), no faster than `stepsMaxRate` (0.4 m/s over the last 2 s, which the elevator's 0.5-1 m/s
   exceeds as it starts) and under `stepsMaxRise` (3 m), while walking, with the last good fix (at most
@@ -268,12 +273,15 @@ recorded walk is a test** (`apps/tests/recorded-walks.txt`, run by `apps/tests/m
 main door since Nov 30, 11 departures and the one arrival at the side door. Any change to the rule has to pass them all;
 add new arrivals, above all one that went wrong.
 
-- **When the rule fires on each arrival**, in seconds before the top of the steps: 25, 20, 19, 21, 15, 18, 17, 22,
-  14, 19, 20, 20, 32, 18, 23. The 32 is a walk on which he stood still for 8 s before the steps; the climb fires
+- **When the rule fires on each arrival**, in seconds before the top of the steps: 24, 17, 15, 19, 15, 15, 17, 17,
+  15, 16, 17, 19, 30, 18, 24. The 30 is a walk on which he stood still for 8 s before the steps; the climb fires
   it again. No departure fires main as a return, and the side-door arrival fires only north.
+- **Most of those walks start in the same area**, so passing them says little about parking elsewhere. The tests also
+  simulate walks from 8 directions, 20 to 150 m out, at three strides, in the open and under cover (fixes
+  22 m wrong and 20 m to one side): all fire 16 to 24 s before the top.
 - **The unlock delay is the weak number.** 17 s comes from one arrival (Dec 26, north), and a test race from
-  upstairs reported in 14 to 22 s. If the door proves early or late, `carSteps` moves the garage walk (about 2
-  steps a second) and the lead times move the others.
+  upstairs reported in 14 to 22 s. If the door proves early or late, `carLead` moves the walk from the car
+  (`app_settings.lobby_tuning`, no app build needed) and the lead times move the others.
 - **The entrance steps are a clear barometer signature.** Every arrival climbs 1.4 to 1.9 m of relative
   altitude over 8 to 12 s while walking, starting within about 5 m of the `main` pin, and ends with him
   STANDING STILL at the door (the step count flat) for 7 to 16 s before walking in and riding up. The climb is

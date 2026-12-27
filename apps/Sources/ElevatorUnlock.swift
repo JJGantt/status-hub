@@ -102,6 +102,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         keepAlive.pausesLocationUpdatesAutomatically = false
         keepAlive.showsBackgroundLocationIndicator = false
         keepAlive.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        keepAlive.activityType = .otherNavigation   // the default pulls fixes onto the streets beside the building
         keepAlive.startUpdatingLocation()
         HomeTrace.shared.start(manager: keepAlive)   // the near-home trace, and the accuracy switching (docs/DOOR.md)
         altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, err in
@@ -162,10 +163,12 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
             store(["outcome": "down", "rise_m": -drop], at: at)
         case let .noExit(rise, rideSeconds, during, before):
             lastRide = (Date(), "no_exit")
+            approach?.rodeUp()
             event("no exit", ["rise": rise])
             store(["outcome": "no_exit", "rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": during, "steps_before": before], at: at)
         case let .unlock(rise, rideSeconds, during, before, stepsAfter):
             lastRide = (Date(), "unlocked")
+            approach?.rodeUp()
             guard elevatorOn else {
                 event("unlock skipped: elevator off", ["rise": rise, "steps": stepsAfter])
                 store(["outcome": "disabled", "rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": during,

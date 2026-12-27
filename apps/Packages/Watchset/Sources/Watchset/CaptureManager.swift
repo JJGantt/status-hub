@@ -16,7 +16,13 @@ final class CaptureManager: ObservableObject {
     @Published private(set) var quality: CaptureQuality?
     @Published private(set) var lastFailure: String?
 
-    let keepAlive = KeepAlive.shared
+    /// Longest recording, and what to do when it is reached. Nil for the counter, which drains its
+    /// samples as it goes.
+    var limit: (seconds: TimeInterval, reached: @MainActor () -> Void)?
+
+    /// Whether the running time and sample count are on screen. Off for the counter, whose screen would
+    /// otherwise redraw twice a second for a whole workout to show neither.
+    private let showsProgress: Bool
     private let activity = ActivityMonitor()
 
     private let motion = CMMotionManager()
@@ -30,26 +36,25 @@ final class CaptureManager: ObservableObject {
     /// 100 Hz, the rate the reference recordings were made at.
     private let interval = 0.01
 
-    init() {
+    init(showsProgress: Bool) {
+        self.showsProgress = showsProgress
         queue.name = "com.jaredgantt.workset.motion"
         queue.maxConcurrentOperationCount = 1
     }
 
-    func start() async {
+    /// Recording from the press. The workout session follows: it matters once the wrist drops, takes a
+    /// moment to start, and `KeepAlive` shows whether it is on.
+    func start() {
         guard !isRecording else { return }
         guard motion.isDeviceMotionAvailable else {
             lastFailure = "device motion unavailable"
             return
         }
-        // The app holds the workout session (one app can hold one at a time). Report WHY it
-        // could not, rather than returning quietly: a silent failure here looks exactly like a
-        // dead button, nothing starts and nothing is said.
-        let failure = await keepAlive.acquire()
-
         samples.withLock { $0.removeAll() }
         sampleCount = 0
         quality = nil
-        lastFailure = failure
+        lastFailure = nil
+        elapsed = 0
         startedAt = Date()
 
         activity.start()
@@ -58,6 +63,13 @@ final class CaptureManager: ObservableObject {
                                         withHandler: Self.recorder(into: samples, activity: activity.latest))
 
         isRecording = true
+        // The app holds the workout session (one app can hold one at a time). Say WHY it
+        // could not, rather than nothing: without it the recording stops on wrist-down.
+        Task {
+            let failure = await KeepAlive.shared.hold.acquire(self)
+            if isRecording { lastFailure = failure }
+        }
+        guard showsProgress else { return }
         ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -86,18 +98,25 @@ final class CaptureManager: ObservableObject {
         }
     }
 
-    func stop() async -> [MotionSample] {
+    func stop() -> [MotionSample] {
         guard isRecording else { return [] }
         motion.stopDeviceMotionUpdates()
         activity.stop()
         ticker?.invalidate(); ticker = nil
-        keepAlive.release()
+        KeepAlive.shared.hold.release(self)
         isRecording = false
 
-        let out = samples.withLock { $0 }
+        let out = drain()
         quality = CaptureQuality.measure(out)
         sampleCount = out.count
         return out
+    }
+
+    /// Put the last recording's summary away.
+    func clear() {
+        guard !isRecording else { return }
+        quality = nil
+        lastFailure = nil
     }
 
     /// Remove and return everything accumulated since the last call.
@@ -118,5 +137,6 @@ final class CaptureManager: ObservableObject {
         let n = samples.withLock { $0.count }
         sampleCount = n
         if let s = startedAt { elapsed = Date().timeIntervalSince(s) }
+        if isRecording, let limit, elapsed >= limit.seconds { limit.reached() }
     }
 }

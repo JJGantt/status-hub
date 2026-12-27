@@ -6,9 +6,9 @@ import SwiftUI
 /// counted, closed when they end, and logged; then it re-arms for whatever comes
 /// next, which may be a completely different exercise.
 struct SessionView: View {
-    @StateObject private var capture = CaptureManager()
+    @ObservedObject private var capture = WatchsetRun.shared.capture
     @ObservedObject private var keepAlive = KeepAlive.shared
-    @StateObject private var session = SessionCounter.live()
+    @ObservedObject private var session = WatchsetRun.shared.session
     @State private var showManual = false
 
     var body: some View {
@@ -40,12 +40,7 @@ struct SessionView: View {
 
     private var idle: some View {
         Button {
-            Task {
-                await capture.start()
-                if capture.isRecording {
-                    session.begin(pull: { [capture] in capture.drain() })
-                }
-            }
+            WatchsetRun.shared.start()
         } label: {
             Label("Start", systemImage: "power")
         }
@@ -99,7 +94,7 @@ struct SessionView: View {
             // Reject THIS set without switching the session off. Turning the session
             // off and on again was the only way to do it before, and that clears the
             // list of sets already done.
-            Button("Discard set") { Task { await session.cancelCurrent() } }
+            Button("Discard set") { session.discardCurrent() }
                 .tint(.orange)
                 .font(.caption)
             stopButton
@@ -117,12 +112,7 @@ struct SessionView: View {
     }
 
     private var stopButton: some View {
-        Button("Stop") {
-            Task {
-                await session.end()
-                _ = await capture.stop()
-            }
-        }
+        Button("Stop") { WatchsetRun.shared.stop() }
         .tint(.red)
         .font(.caption)
     }

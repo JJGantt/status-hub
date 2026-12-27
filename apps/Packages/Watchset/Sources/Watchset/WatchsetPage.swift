@@ -21,7 +21,5 @@ public struct WatchsetPage: View {
             }
             .navigationTitle("Watchset")
         }
-        // A recording that could not be sent waits on the watch; opening the page tries again.
-        .onAppear { CaptureUploader.flush() }
     }
 }

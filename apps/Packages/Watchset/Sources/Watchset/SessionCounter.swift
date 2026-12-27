@@ -63,12 +63,12 @@ extension SessionLoop where C == RepCounterMachine {
                                        exercise: armed?.exercise, weightLbs: armed?.weight,
                                        cancelled: cancelled)
             },
-            report: { rec, done in
-                SetReporter.report(reps: rec.count, at: Date(), session: "watch",
-                                   algorithm: rec.counted.algorithm, then: done)
+            report: { rec, key in
+                SetReporter.queue.report(key, reps: rec.count, at: Date(), session: "watch",
+                                         algorithm: rec.counted.algorithm)
             },
-            correct: { SetReporter.correct(reportID: $0, reps: $1) },
-            remove: { SetReporter.remove(reportID: $0) },
+            correct: { SetReporter.queue.correct($0, reps: $1) },
+            remove: { SetReporter.queue.remove($0) },
             checkArmed: { SetReporter.armedExercise(then: $0) })
         return SessionCounter(effects: effects, makeCounter: { RepCounterMachine() })
     }

@@ -1,4 +1,5 @@
 import Foundation
+import Watchset
 
 /// `/api/workout-now`: the inputs to the home wall's rest clocks and set tally, and every exercise
 /// logged today, newest first by its last set.
@@ -46,7 +47,14 @@ final class Workout: ObservableObject {
     }
 
     private func openStream() {
-        stream = Task { await Hub.follow("workout") { [weak self] in await self?.load() } }
+        // A frame also follows every change to the rep watcher, and every reconnect.
+        stream = Task {
+            await Hub.follow("workout") { [weak self] in
+                Watchset.watcherChanged()
+                Watchset.flush()
+                await self?.load()
+            }
+        }
     }
 
     func deactivate() {

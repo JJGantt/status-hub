@@ -34,8 +34,10 @@ final class WorkoutHold: NSObject {
     /// When the session ends, unless another set moves it.
     private var ends: Date?
     private var ender: Task<Void, Never>?
-    private var starting = false
-    /// Watchset's counter is watching: the hold stays on whatever the deadline says.
+    /// The start under way, so a second ask waits for it rather than being told it did not start.
+    private var starting: Task<Void, Never>?
+    /// Watchset is watching or recording: the hold stays on whatever the deadline says. Only Watchset
+    /// clears it, so a session lost to another app and started again by the next set is held again.
     private var captureHeld = false
 
     /// Told whenever the session starts or ends, so the workout stream can open or close behind it.
@@ -91,9 +93,17 @@ final class WorkoutHold: NSObject {
     }
 
     private func start(why: String) async {
-        guard session == nil, !starting else { return }
-        starting = true
-        defer { starting = false }
+        if let starting { return await starting.value }
+        guard session == nil else { return }
+        let task = Task { await begin(why: why) }
+        starting = task
+        await task.value
+        starting = nil
+        // Watchset let go while it was starting, and nothing else wants it.
+        if session != nil, !captureHeld, (ends ?? .distantPast) <= Date() { await stop(why: "watchset-off") }
+    }
+
+    private func begin(why: String) async {
         guard HKHealthStore.isHealthDataAvailable() else {
             return Hub.log("error", ["page": "workout-hold", "msg": "workout hold: HealthKit unavailable"])
         }
@@ -128,7 +138,6 @@ final class WorkoutHold: NSObject {
     }
 
     private func stop(why: String) async {
-        captureHeld = false
         ender?.cancel()
         ender = nil
         ends = nil
@@ -159,6 +168,8 @@ extension WorkoutHold: HKWorkoutSessionDelegate {
         guard toState == .ended else { return }
         Task { @MainActor in
             guard self.session === workoutSession else { return }
+            // Sets lifted with the wrist down are missed from here on.
+            if self.captureHeld { Hub.fail("watchset-hold-lost", ["why": "ended-elsewhere"]) }
             await self.stop(why: "ended-elsewhere")
         }
     }

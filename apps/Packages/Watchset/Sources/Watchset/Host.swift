@@ -1,4 +1,5 @@
 import Foundation
+import SessionCore
 
 /// What the app running Watchset provides. Watchset holds no workout session, credential or log
 /// of its own: one app can hold a workout at a time, and the app already holds one (its workout
@@ -40,11 +41,13 @@ public struct WatchsetHost: Sendable {
         current?.log(event, fields.merging(["level": "error"]) { _, b in b })
     }
 
-    /// A request's outcome as a failure description, or nil when it succeeded (2xx, or one of `ok`).
-    static func failure(_ resp: URLResponse?, _ err: Error?, ok: Set<Int> = []) -> String? {
-        if let err { return String(describing: err).prefix(120).description }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        return (200..<300).contains(code) || ok.contains(code) ? nil : "HTTP \(code)"
+    /// The queues' lines (SessionCore), in the levels the app's log knows.
+    static let queueLog: QueueLog = { event, fields, line in
+        switch line {
+        case .note: current?.log(event, fields)
+        case .warn: current?.log(event, fields.merging(["level": "warn"]) { _, b in b })
+        case .error: fail(event, fields)
+        }
     }
 }
 
@@ -57,23 +60,38 @@ public final class KeepAlive: ObservableObject {
 
     public func update(holding: Bool) { if isHolding != holding { isHolding = holding } }
 
-    /// Ask the app for the session; nil on success, else the failure.
-    func acquire() async -> String? {
+    /// The app's session, shared by the counter and the recorder.
+    let hold = SharedHold(take: {
         guard let host = WatchsetHost.current else { return "no host" }
         return await host.hold()
-    }
-
-    func release() { WatchsetHost.current?.release() }
+    }, giveBack: { WatchsetHost.current?.release() })
 }
 
 /// The `workset` routes, through the app.
 enum DataLayer {
-    static func request(_ route: String, _ method: String, contentType: String = "application/json",
-                        body: Data? = nil) -> URLRequest? {
-        WatchsetHost.current?.request(route, method, contentType, body)
+    /// `ok` names statuses besides 2xx that mean the server already has what was sent.
+    static func send(_ route: String, _ method: String, contentType: String = "application/json",
+                     body: Data?, ok: Set<Int> = []) async -> SendAnswer {
+        guard let req = WatchsetHost.current?.request(route, method, contentType, body) else {
+            return .refused("no token", final: false)
+        }
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            return .http((resp as? HTTPURLResponse)?.statusCode ?? 0, data, ok: ok)
+        } catch {
+            return .unreachable(String(String(describing: error).prefix(120)))
+        }
     }
 
-    static func request(_ route: String, _ method: String, json: [String: Any]) -> URLRequest? {
-        request(route, method, body: try? JSONSerialization.data(withJSONObject: json))
+    /// Where a queue keeps what it has not sent.
+    static func directory(_ name: String) -> URL? {
+        do {
+            return try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: true)
+                .appendingPathComponent(name, isDirectory: true)
+        } catch {
+            WatchsetHost.fail("queue-directory-failed", ["queue": name, "error": String(String(describing: error).prefix(120))])
+            return nil
+        }
     }
 }

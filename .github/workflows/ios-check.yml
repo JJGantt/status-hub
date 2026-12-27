@@ -90,12 +90,12 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
 
-      # The apps' pure rules (thread order, letting go of an awaited follow-up, a launch into recording),
-      # compiled and run alone.
+      # The apps' pure rules (thread order, letting go of an awaited follow-up, a launch into recording) and
+      # the rep counter's session and queues, compiled and run alone.
       - name: Run the rule tests
         if: ${{ !inputs.render_only }}
         working-directory: apps
-        run: tests/run-thread-order.sh && tests/run-await-rule.sh && tests/run-stop-rule.sh && tests/run-record-launch.sh
+        run: tests/run-thread-order.sh && tests/run-await-rule.sh && tests/run-stop-rule.sh && tests/run-record-launch.sh && swift test --package-path Packages/SessionCore
 
       - name: Generate the Xcode project
         if: ${{ !inputs.render_only }}

@@ -440,6 +440,8 @@ body.touch .page-ai .airow{height:auto;flex:1 1 auto;min-height:0}
 .stagedbadge{display:inline-block;font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#d6c042;background:rgba(214,192,66,.13);border:1px solid rgba(214,192,66,.4);border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:middle}
 .dex-staged{background:rgba(214,192,66,.08);box-shadow:inset 3px 0 0 #d6c042;padding-left:11px}
 .dex-staged .dex-n{color:#cdd3db}
+.dex-going{opacity:.35;pointer-events:none}
+.dex-failed{background:rgba(255,107,112,.22)}
 .commitbtn{background:#16361f;border-color:#2e6b3f;color:#86e3a6}
 .commitbtn:hover{background:#1d4628}
 /* expansion action row on a food entry: log-again (+) / change-quantity (±) / delete (✕) */
@@ -1151,6 +1153,8 @@ body.tv .hmonths{margin-left:0;font-size:11px}
 /* settings panel (gear) */
 .settings-back{position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}   /* above the section sheet too */
 .settings-panel{width:min(420px,100%);max-height:86vh;overflow:auto;background:#11161c;border:1px solid #283039;border-radius:16px;padding:18px 18px 20px;box-shadow:0 18px 50px rgba(0,0,0,.6)}
+.settings-err{margin-left:auto;margin-right:12px;font-size:13px;color:#ff6b70}
+.settings-body{min-height:40vh}
 .settings-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .settings-h h3{margin:0;font-size:16px}
 .settings-x{background:none;border:0;color:#8b96a5;font-size:16px;cursor:pointer}

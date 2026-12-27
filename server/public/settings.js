@@ -1,18 +1,63 @@
 // Settings panel (the navbar gear). Reads/writes the shared app_settings via /api/settings.
 // Routing is fixed — every voice turn runs on Opus — so there are no model/route pickers here. Each control saves on change; no explicit save button.
 
-async function save(key, value) {
+// The panel is on screen at the tap, and its controls as soon as /api/settings has answered. A control shows its
+// new value at once; a save the hub refused puts the old one back and says so in the header, since a switch
+// that looks changed and is not is worse than one that would not move.
+export async function open() {
+  const back = document.createElement('div');
+  back.className = 'settings-back';
+  back.innerHTML =
+    '<div class="settings-panel" role="dialog" aria-modal="true">' +
+      '<div class="settings-h"><h3>Settings</h3><span class="settings-err" role="status"></span>' +
+        '<button class="settings-x" type="button" aria-label="Close">✕</button></div>' +
+      '<div class="settings-body"></div>' +
+    '</div>';
+  document.body.appendChild(back);
+  const body = back.querySelector('.settings-body'), err = back.querySelector('.settings-err');
+
+  // THE VOICE SYSTEM — the mics and the routing — sits at the bottom of Settings on the phone's home
+  // page (#voicesys there). It is MOVED in for as long as the panel is open and put back on close, so
+  // its cards keep rendering on every frame like any other; a page without it has nothing to move.
+  const vs = document.getElementById('voicesys');
+  const vsAt = vs ? document.createComment('voicesys') : null;
+  if (vs) { vs.before(vsAt); back.querySelector('.settings-panel').appendChild(vs); }
+  const close = () => { if (vs) vsAt.replaceWith(vs); back.remove(); window.removeEventListener('hubreset', close); };
+  window.addEventListener('hubreset', close);
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  back.querySelector('.settings-x').addEventListener('click', close);
+
+  let cur;
   try {
-    await fetch('/api/settings', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key, value: String(value) }),
+    const r = await fetch('/api/settings');
+    if (!r.ok) throw new Error(String(r.status));
+    cur = await r.json();
+  } catch (_) { err.textContent = 'Load failed'; return; }   // the defaults would read as his settings
+  const show = { ...cur };      // what the controls say; `cur` is what the hub holds
+  const after = {};             // one save at a time per key, so the last value picked is the last one written
+  const save = (key, value) => {
+    value = String(value);
+    show[key] = value;
+    err.textContent = '';
+    after[key] = Promise.resolve(after[key]).then(async () => {
+      if (show[key] !== value) return;   // changed again before its turn
+      let ok = false;
+      try {
+        ok = (await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, value }), signal: AbortSignal.timeout(15000) })).ok;
+      } catch (_) { /* no answer: not saved */ }
+      if (ok) { cur[key] = value; return; }
+      if (show[key] !== value) return;
+      if (key in cur) show[key] = cur[key]; else delete show[key];
+      err.textContent = 'Not saved';
+      fill(body, show, save);
     });
-  } catch (_) {}
+  };
+  fill(body, show, save);
 }
 
-export async function open() {
-  let cur = {};
-  try { cur = await (await fetch('/api/settings')).json(); } catch (_) {}
+// The controls, drawn from `cur` into `back`.
+function fill(back, cur, save) {
   const sil = (k, d) => { const n = parseFloat(cur[k]); return Number.isFinite(n) && n > 0 ? n : d; };
   const wrOn = !['0', 'false', 'off', 'no'].includes(String(cur.weight_reminder_enabled ?? '1').toLowerCase());
   const wrMode = cur.weight_reminder_mode === 'dynamic' ? 'dynamic' : 'manual';
@@ -53,12 +98,7 @@ export async function open() {
   const wfThresh = sil('voiceid_threshold', 0.30);
   const wfPause = sil('wakefree_pause_s', 2);
 
-  const back = document.createElement('div');
-  back.className = 'settings-back';
   back.innerHTML =
-    '<div class="settings-panel" role="dialog" aria-modal="true">' +
-      '<div class="settings-h"><h3>Settings</h3><button class="settings-x" type="button" aria-label="Close">✕</button></div>' +
-
       '<div class="settings-sec">Alarm sound</div>' +
       '<label class="settings-row"><span>Tone</span>' +
         '<select class="settings-text" id="set-alarm-sound">' + toneOptsHtml + '</select></label>' +
@@ -174,19 +214,8 @@ export async function open() {
 
       '<div class="settings-sec">Adaptive maintenance</div>' +
       '<label class="settings-row"><span>Calibration window (days)<br><small>aligned logging days before the goal adapts</small></span>' +
-        '<input class="settings-num" type="number" step="1" min="7" max="60" inputmode="numeric" data-key="maintenance_min_days" value="' + maintDays + '"></label>' +
-    '</div>';
-  document.body.appendChild(back);
+        '<input class="settings-num" type="number" step="1" min="7" max="60" inputmode="numeric" data-key="maintenance_min_days" value="' + maintDays + '"></label>';
 
-  // THE VOICE SYSTEM — the mics and the routing — sits at the bottom of Settings on the phone's home
-  // page (#voicesys there). It is MOVED in for as long as the panel is open and put back on close, so
-  // its cards keep rendering on every frame like any other; a page without it has nothing to move.
-  const vs = document.getElementById('voicesys');
-  const vsAt = vs ? document.createComment('voicesys') : null;
-  if (vs) { vs.before(vsAt); back.querySelector('.settings-panel').appendChild(vs); }
-  const close = () => { if (vs) vsAt.replaceWith(vs); back.remove(); window.removeEventListener('hubreset', close); };
-  window.addEventListener('hubreset', close);
-  back.addEventListener('click', (e) => { if (e.target === back) close(); });
   // Picking a tone previews it: choosing an alarm you have not heard is choosing blind, and this is
   // the only place it can be auditioned before 7am. One element reused, so a second press replaces
   // the first rather than layering.
@@ -211,7 +240,6 @@ export async function open() {
   back.querySelector('#set-alarm-play').addEventListener('click', playTone);
   back.querySelector('#set-tts-voice').addEventListener('change', (e) => save('tts_voice', e.target.value));
   back.querySelector('#set-tts-speed').addEventListener('change', (e) => save('tts_speed', e.target.value));
-  back.querySelector('.settings-x').addEventListener('click', close);
 
   back.querySelector('#set-wf-enabled').addEventListener('click', (e) => {
     const b = e.target.closest('[data-v]'); if (!b) return;

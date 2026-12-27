@@ -13,6 +13,7 @@ const MOTOR = { standby: 'Idle', feeding: 'Feeding…' };
 let busy = false;          // a feed is in flight
 let pendingPrevFed = null; // last_fed_at value at the moment we requested — busy clears when it changes
 let busyTimer = 0;
+let failed = false;        // the last request was refused: the button says so for two seconds
 
 // Next enabled scheduled feed, by clock (schedule times are the feeder's local time ≈ ET, same as the browser).
 function nextFeed(sched) {
@@ -37,7 +38,9 @@ async function requestFeed(el, curFed) {
     });
     if (!r.ok) throw new Error('feed request failed');
   } catch (_) {
-    busy = false; clearTimeout(busyTimer); render(state.last);
+    busy = false; clearTimeout(busyTimer);
+    failed = true; setTimeout(() => { failed = false; render(state.last); }, 2000);
+    render(state.last);
   }
 }
 
@@ -81,7 +84,7 @@ export function render(s) {
       chip('Last fed', lastFed) +
     '</div></div>' +
     '<button type=button class="feed-btn' + (busy ? ' busy' : '') + '"' + (busy ? ' disabled' : '') + '>' +
-      (busy ? 'Feeding…' : 'Feed now') + '</button>' +
+      (busy ? 'Feeding…' : failed ? 'Failed' : 'Feed now') + '</button>' +
     '<div class=feed-sched>' +
       '<div class=feed-shead>Schedule' + (next ? ' · next ' + next.time : '') + '</div>' +
       schedRows +

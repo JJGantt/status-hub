@@ -585,10 +585,16 @@ export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, q
   // Every path through a recording ends in 'idle', so the state is what holds a reload off: anything
   // else — arming, capturing, the clip on its way up — is a recording a reload would destroy.
   let holding = false;
+  // What it hears on the document stops with it (`dispose`), or every session opened would leave a recorder
+  // behind, listening, for the life of the page.
+  const ears = new AbortController();
+  const listen = (type, fn) => document.addEventListener(type, fn, { signal: ears.signal });
+  let retired = false;
   const onState = (st) => {
     const busy = st !== 'idle';
     if (busy !== holding) { holding = busy; holdReload(busy); }
     paint(st);
+    if (retired && !busy) ears.abort();
   };
   let recording = false, rec = null, chunks = [], stream = null, startedAt = 0;
   let arming = false;                 // tapped, mic not open yet — see start()
@@ -618,7 +624,7 @@ export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, q
   // An app build that reports its own pauses (`pauses` on `rec`) is believed over the raw notification,
   // which iOS also posts for interruptions that stop nothing.
   let nativeSaysPauses = false;
-  if (nativeRec) document.addEventListener('hub:nativerec', (e) => {
+  if (nativeRec) listen('hub:nativerec', (e) => {
     const d = e.detail || {};
     if (!d.id || d.id !== nativeId) return;
     if (d.state === 'rec' && recording) {
@@ -780,7 +786,7 @@ export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, q
   }
   // Carries a paused command on, from anything that says the microphone is the user's again.
   const carryOn = (why) => { if (paused && !sending) { trace('resume', { why }); start(); } };
-  document.addEventListener('hub:audiointerrupt', (e) => {
+  listen('hub:audiointerrupt', (e) => {
     const began = !!(e.detail && e.detail.began);
     // An app build that does not report its own pauses (no `pauses` on its first `rec`) pauses itself
     // on the raw notification and says nothing to the page, so the page reads the notification instead.
@@ -796,8 +802,8 @@ export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, q
     }
     if (began) pause('interrupted'); else carryOn('interruption-ended');
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) carryOn('shown'); });
-  document.addEventListener('hub:micdrop', () => pause('hidden'));
+  listen('visibilitychange', () => { if (!document.hidden) carryOn('shown'); });
+  listen('hub:micdrop', () => pause('hidden'));
   // A finished recording lets go of the microphone, which closes it unless another recorder holds it.
   function release() {
     stream = null;
@@ -896,6 +902,12 @@ export function makeRecorder({ onStatus = () => {}, onState: paint = () => {}, q
       if (paused) { paused = false; held = []; cancelStreams(streams); streams = []; onState('idle'); onStatus('', 'clear'); return; }
       if (recording) discard = true;
       stop();
+    },
+    // Its view is gone: what is being recorded is thrown away, and a clip already on its way up still lands.
+    dispose() {
+      self.cancel();
+      retired = true;
+      if (!holding) ears.abort();
     },
     // Recording, or tapped and waiting for the mic: what a press and hold can still throw away.
     get live() { return recording || arming; },
@@ -1629,14 +1641,21 @@ function initCard() {
     }
     syncTray();
   }
-  function clearTray() { for (const i of attItems) { if (i.url) URL.revokeObjectURL(i.url); i.el.remove(); } attItems = []; syncTray(); }
+  // Only what a message carried: a picture picked while it was going up stays for the next one.
+  function clearTray(gone) { for (const i of gone) { if (i.url) URL.revokeObjectURL(i.url); i.el.remove(); } attItems = attItems.filter((i) => !gone.includes(i)); syncTray(); }
   attBtn.addEventListener('click', () => fileIn.click());
   fileIn.addEventListener('change', () => { if (fileIn.files && fileIn.files.length) addFiles(fileIn.files); fileIn.value = ''; });
 
+  // Words that did not go, back in the box ahead of anything typed since.
+  const putBack = (text) => { textEl.value = [text, textEl.value.trim()].filter(Boolean).join(' '); };
+  let unsentMsg = null;   // { text, id }: a resend of the same words carries the same id, so a lost answer cannot run them twice
   async function sendText() {
     const text = (textEl.value || '').trim();
-    const items = attItems.slice();
+    const items = attItems.filter((i) => !i.going);
     if (!text && !items.length) return;
+    for (const i of items) i.going = true;
+    const msg = unsentMsg && unsentMsg.text === text ? unsentMsg : { text, id: newMsgId() };
+    unsentMsg = null;
     textEl.value = '';
     const cid = scroll.change(() => optimistic({ text, localImages: items.map((i) => i.rawUrl).filter(Boolean) }));   // show it the instant it's sent
     try {
@@ -1644,20 +1663,26 @@ function initCard() {
       const attachments = items.map((i) => i.path).filter(Boolean);
       if (attachments.length !== items.length) {   // a photo never made it up — don't send half a thought
         setStatus('A photo failed to upload — remove it (✕) and send again');
-        textEl.value = text; dropPending(cid);
+        putBack(text); dropPending(cid);
+        for (const i of items) i.going = false;
         return;
       }
       setPendingPath(cid, attachments);            // let the eventual server row reconcile against the uploaded object
-      await sendTyped({ text, attachments });
-      clearTray(); setStatus('');
-    } catch (_) { setStatus('Send failed'); textEl.value = text; dropPending(cid); }
+      await sendTyped({ text, attachments, client_msg_id: msg.id });
+      clearTray(items); setStatus('');
+    } catch (_) {
+      setStatus('Send failed'); putBack(text); dropPending(cid);
+      unsentMsg = msg;
+      for (const i of items) i.going = false;
+    }
   }
   sendBtn.addEventListener('click', sendText);
   textEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendText(); } });
   resetBtn.addEventListener('click', async () => {
     if (!confirm('Reset the conversation? The prior context will be forgotten.')) return;
     scroll.change(clear); setStatus('Context reset');
-    try { await fetch('/api/voice-reset', { method: 'POST' }); } catch (_) {}
+    const done = await fetch('/api/voice-reset', { method: 'POST' }).then((r) => r.ok, () => false);
+    if (!done) { setStatus('Reset failed'); backfill(); return; }   // the context is still there, so the thread is put back
     setTimeout(() => setStatus(''), 2500);
   });
   // The card shows the transcript as its own user bubble, so ignore the 'prompt' status kind here.

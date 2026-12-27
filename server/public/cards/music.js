@@ -51,6 +51,8 @@ async function act(btn) {
   rowEl.classList.add('mq-busy');
   // A removal shows at once; the queue's own change redraws the pane when it lands.
   if (op === 'remove' && s.state === 'next') rowEl.classList.add('mq-gone');
+  // So does a heart: `load` below redraws it as the queue has it, which puts it back if the write was refused.
+  if (op === 'favorite') { btn.classList.toggle('on', body.on); btn.textContent = body.on ? '♥\uFE0E' : '♡'; }
   let ok = false;
   try {
     const r = await fetch('/api/music/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' },

@@ -181,20 +181,25 @@ export function openHandoff(id, { page = false, mount = null, onEnd = null } = {
   }
 
   async function act(body) {
-    if (busy || !cur || cur.status !== 'open') return;
+    if (busy || !cur || cur.status !== 'open') return false;
     setBusy(true);
     try {
       const r = await fetch(`/api/handoffs/${id}/act`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...body, seq: cur.seq }) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { if (j.handoff) paint(j.handoff); state.textContent = j.error || `error ${r.status}`; setBusy(false); }
-    } catch (e) { state.textContent = String(e.message || e); setBusy(false); }
+      if (r.ok) return true;
+      if (j.handoff) paint(j.handoff);
+      state.textContent = j.error || `error ${r.status}`;
+    } catch (e) { state.textContent = String(e.message || e); }
+    setBusy(false);
+    return false;
   }
 
-  const typeBtn = btn('Type', () => {
-    if (!input.value) return;
+  // The box clears at the tap, and gets its words back if they did not go.
+  const typeBtn = btn('Type', async () => {
+    if (!input.value || busy) return;
     const text = input.value; input.value = '';
-    act({ kind: 'text', text });
+    if (!(await act({ kind: 'text', text })) && !input.value) input.value = text;
   }, 'ho-go');
   row1.append(input, typeBtn);
   row2.append(
@@ -206,12 +211,19 @@ export function openHandoff(id, { page = false, mount = null, onEnd = null } = {
   );
 
   (async () => {
-    let after = -1;
+    let after = -1, lost = false;
     while (alive) {
       try {
         const r = await fetch(`/api/handoffs/${id}?after=${after}&wait=${after < 0 ? 0 : 40}`);
-        if (!r.ok) { state.textContent = `error ${r.status}`; return; }
+        // Gone for good, or the hub mid-deploy, which answers again in a moment.
+        if (!r.ok) {
+          state.textContent = `error ${r.status}`; lost = true;
+          if (r.status < 500) return;
+          await new Promise((ok) => setTimeout(ok, 2000));
+          continue;
+        }
         const v = await r.json();
+        if (lost) { lost = false; state.textContent = ''; }
         if (v.seq > after) { after = v.seq; mark.classList.remove('on'); setBusy(false); }
         paint(v);
         if (!['new', 'open'].includes(v.status)) return;

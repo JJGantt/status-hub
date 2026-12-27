@@ -8,6 +8,7 @@ import { followToday } from '../dayfollow.js';
 const CAL_COLOR='#3b82f6', W_COLOR='#a78bfa';
 let nutSelDate=null, nutReq=0, nutToday=null;
 let lastDayEntries=null, lastDayDate=null; // last day-detail loaded (for add-popup lookups)
+const goingIds=new Set(); // entries being committed or deleted: dimmed from the tap until the hub has answered
 const expandedIds=new Set(); // entry ids whose ingredient breakdown is open — persists across SSE re-renders until closed by hand
 // Back to now (the phone's reset button): every open breakdown closes. The set is what keeps one
 // open across re-renders, so clearing it and repainting the day is the whole of it.
@@ -175,7 +176,7 @@ async function loadNutDay(date){
   // plus the row's actions (log-again / change-quantity / delete), so the collapsed rows stay clean.
   const open=expandedIds.has(e.id); // keep this entry expanded across re-renders if the user opened it
   const staged=!!e.staged;
-  h+='<div class="dex dex-exp'+(staged?' dex-staged':'')+'" data-idx="'+i+'">'+
+  h+='<div class="dex dex-exp'+(staged?' dex-staged':'')+(goingIds.has(e.id)?' dex-going':'')+'" data-idx="'+i+'">'+
      '<div class="dex-head" data-toggle="'+i+'">'+
        '<div class=dex-n><span class=dex-caret>'+(open?'▾':'▸')+'</span>'+esc(e.name||'—')+(staged?' <span class=stagedbadge>STAGED</span>':'')+'</div>'+
        '<div class=dex-macros>'+macroChips(e)+((!staged&&t)?'<span class="dset dex-time">'+t+'</span>':'')+
@@ -245,21 +246,28 @@ async function commitStaged(en){
  if(!en||!en.id)return;
  const cal=en.calories!=null?' ('+Math.round(en.calories)+' cal)':'';
  if(!window.confirm('Commit "'+(en.name||'this meal')+'"'+cal+'?\nIt will be logged as eaten now and start counting toward today.'))return;
- try{
-  const r=await fetch('/api/commit-staged',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:en.id,client_now:localNowNaive()})});
-  if(!r.ok)throw new Error(r.status);
-  if(lastDayDate)loadNutDay(lastDayDate);
- }catch(_){ /* realtime will reconcile */ }
+ await change(en,()=>fetch('/api/commit-staged',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:en.id,client_now:localNowNaive()})}));
+}
+
+// The row dims at the tap. A write the hub refused takes the dimming off and flashes the row, so it cannot
+// read as done; the page's fetch wrapper (shared.js) reports it.
+const rowOf=(id)=>{ const i=(lastDayEntries||[]).findIndex(x=>x.id===id); return i<0?null:document.querySelector('#nutinfo .dex[data-idx="'+i+'"]'); };
+async function change(en,write){
+ if(goingIds.has(en.id))return;
+ goingIds.add(en.id);
+ const row=rowOf(en.id); if(row)row.classList.add('dex-going');
+ let ok=false; try{ ok=(await write()).ok; }catch(_){ /* no answer: not written */ }
+ if(ok&&lastDayDate)await loadNutDay(lastDayDate); // the open day again, so the change shows
+ goingIds.delete(en.id);
+ const now=rowOf(en.id); if(!now)return;
+ now.classList.remove('dex-going');
+ if(!ok){ now.classList.add('dex-failed'); setTimeout(()=>now.classList.remove('dex-failed'),1500); }
 }
 
 async function confirmDelete(en){
  if(!en||!en.id)return;
  if(!window.confirm('Delete this entry?'))return;
- try{
-  const r=await fetch('/api/log-entry?id='+encodeURIComponent(en.id),{method:'DELETE'});
-  if(!r.ok)throw new Error(r.status);
-  if(lastDayDate)loadNutDay(lastDayDate); // re-fetch the open day so the change shows
- }catch(_){ /* leave the row; realtime will reconcile if it did delete */ }
+ await change(en,()=>fetch('/api/log-entry?id='+encodeURIComponent(en.id),{method:'DELETE'}));
 }
 
 // strip a trailing " (N×)" portion suffix → {base name, mult}. Names are kept plain now (a suffix is

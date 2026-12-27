@@ -1,6 +1,10 @@
 // Lists — the phone wall's fifth swipe pane. Voice/MCP writes these; this pane shows them and
 // lets you check things off and add. Fetches its own data (NOT part of the status stream), and
-// refreshes on mount, after any edit, and on window focus. No-ops where #todopane is absent (kiosk/mac/page).
+// refreshes on mount, after any edit, on window focus, and on the page's list stream (`hub:lists`).
+// No-ops where #todopane is absent (kiosk/mac/page).
+//
+// An edit shows at once and is written behind it: `going` and `adding` are laid over the hub's last answer
+// until the write has landed, and a refused one takes its overlay off, which puts the row back.
 //
 // "Due" at the top is a VIEW, not a list: every dated item from every list, soonest first. There is no
 // reminders table any more — a reminder is just an item with a due date (migration 00056) — so a dated
@@ -8,7 +12,10 @@
 import { esc } from '../shared.js';
 
 let mounted = false;
-let busy = false;
+let last = null;           // the hub's last answer (/api/todos)
+let loads = 0;             // counts load() calls, so only the newest one paints
+const going = new Set();   // ids completed or deleted here, whose write has not answered
+let adding = [];           // items typed here, whose write has not answered
 
 // Local-naive due ('YYYY-MM-DD' or '...THH:MM') → compact '8/19' / '8/19 9a' label.
 function fmtDue(due) {
@@ -83,8 +90,8 @@ function html(d) {
   const due = list.map((i) => row(i.id, itemInner(i, true), bodyFor(i), i.expired, i.heat || 0)).join('');
   const count = expired ? `<span class="expcount">${expired} expired</span>` : '';
   let out = `<section><h3>Due ${count}</h3><ul>${due || '<li class="empty">Nothing due</li>'}</ul>` +
-    `<div class="add"><input type="text" placeholder="New dated item" data-add="item" data-list="l_todo">` +
-    `<input type="datetime-local" data-due="item" aria-label="when"></div></section>`;
+    `<div class="add"><input type="text" placeholder="New dated item" data-add="item" data-k="due" data-list="l_todo">` +
+    `<input type="datetime-local" data-due="item" data-k="due-at" aria-label="when"></div></section>`;
   // Lists nest (`parent_id`): a list's sublists are drawn inside its section, after its own items. A
   // list whose parent is not in the payload is drawn at the top level rather than lost.
   const all = d.lists || [];
@@ -96,21 +103,45 @@ function html(d) {
     const subs = depth < 16 ? kids(l.id).map((k) => section(k, depth + 1)).join('') : '';
     const empty = items || subs ? '' : '<li class="empty">Empty</li>';
     return `<section><h3>${mark}${esc(l.name)}</h3><ul>${items}${empty}</ul>` +
-      `<div class="add"><input type="text" placeholder="Add to ${esc(l.name)}" data-add="item" data-list="${esc(l.id)}"></div>` +
+      `<div class="add"><input type="text" placeholder="Add to ${esc(l.name)}" data-add="item" data-k="list:${esc(l.id)}" data-list="${esc(l.id)}"></div>` +
       (subs ? `<div class="sublists">${subs}</div>` : '') + `</section>`;
   };
   for (const l of kids(null)) out += section(l, 0);
   return `<div class="todo">${out}</div>`;
 }
 
-async function load() {
+function shown() {
+  const left = (items) => (items || []).filter((i) => !going.has(String(i.id)));
+  return {
+    due: [...left(last.due), ...adding.filter((i) => i.due)],
+    lists: (last.lists || []).map((l) => ({ ...l, items: [...left(l.items), ...adding.filter((i) => i.list_id === l.id)] })),
+  };
+}
+
+// What is typed in a composer, which one holds the keyboard, and which rows are expanded all survive a repaint.
+function paint() {
   const el = document.getElementById('todopane');
-  if (!el) return;
+  if (!el || !last) return;
+  const typed = new Map([...el.querySelectorAll('input[data-k]')].filter((i) => i.value).map((i) => [i.dataset.k, i.value]));
+  const at = el.contains(document.activeElement) && document.activeElement.value ? document.activeElement.dataset.k : null;
+  const open = [...el.querySelectorAll('li.sw.open')].map((li) => li.dataset.id);
+  el.innerHTML = html(shown());
+  for (const i of el.querySelectorAll('input[data-k]')) {
+    if (typed.has(i.dataset.k)) i.value = typed.get(i.dataset.k);
+    if (i.dataset.k === at) i.focus();
+  }
+  for (const li of el.querySelectorAll('li.sw')) if (open.includes(li.dataset.id)) li.classList.add('open');
+  wire(el);
+}
+
+async function load() {
+  if (!document.getElementById('todopane')) return;
+  const n = ++loads;
   let d;
   try { d = await (await fetch('/api/todos')).json(); } catch (_) { return; }
-  if (!d || d.error) return;
-  el.innerHTML = html(d);
-  wire(el);
+  if (n !== loads || !d || d.error) return;
+  last = d;
+  paint();
   // Also correct the badge whenever the pane is (re)loaded — covers a clear made elsewhere, e.g. by
   // voice, that this device never saw.
   fetch('/api/badge').then((r) => r.json()).then((b) => setNativeBadge(b.badge)).catch(() => {});
@@ -132,20 +163,43 @@ function reloadNativeWidgets() {
   try { window.webkit?.messageHandlers?.reloadWidgets?.postMessage(1); } catch (_) {}
 }
 
+// True once the hub has written it. The page's fetch wrapper (shared.js) reports a failure.
 async function post(path, body) {
-  if (busy) return;
-  busy = true;
-  try {
-    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json().catch(() => null);
-    // Some mutation endpoints return the resulting count; /clear deliberately doesn't (it answers on
-    // the write so the widget can redraw sooner). setNativeBadge ignores a non-integer, and load()
-    // re-reads /api/badge immediately after, so either way the badge lands correct.
-    if (j) setNativeBadge(j.badge);
-  } catch (_) { /* leave the row; next load reconciles */ }
-  finally { busy = false; }
-  reloadNativeWidgets();
-  await load();
+  let ok = false;
+  try { ok = (await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).ok; }
+  catch (_) { /* no answer: not written */ }
+  if (ok) reloadNativeWidgets();
+  return ok;
+}
+
+async function finish(path, id) {
+  if (going.has(id) || adding.some((i) => i.id === id)) return;
+  going.add(id);
+  paint();
+  const ok = await post(path, { id });
+  if (ok) for (const l of [last.due, ...(last.lists || []).map((x) => x.items)]) {
+    const i = (l || []).findIndex((x) => String(x.id) === id);
+    if (i >= 0) l.splice(i, 1);
+  }
+  going.delete(id);
+  paint();
+  load();
+}
+
+let added = 0;
+async function add(item, k) {
+  const mine = { ...item, id: 'adding-' + (++added) };
+  adding.push(mine);
+  paint();
+  const ok = await post('/api/todos/add', item);
+  if (ok) await load();
+  adding = adding.filter((i) => i !== mine);
+  paint();
+  if (ok) return;
+  // Refused: the words go back in the box they were typed in, unless something else is in it by now.
+  const el = document.getElementById('todopane');
+  const box = el && el.querySelector(`input[data-k="${CSS.escape(k)}"]`), when = el && el.querySelector('input[data-k="due-at"]');
+  if (box && !box.value) { box.value = item.text; if (item.due && when) when.value = item.due; }
 }
 
 // Tapping elsewhere closes an open row. This is the ONLY scripted part of the gesture — the swipe
@@ -170,11 +224,10 @@ function wire(el) {
       });
     }
     li.querySelector('.done').addEventListener('click', () =>
-      post('/api/todos/complete', { id: li.dataset.id }));
+      finish('/api/todos/complete', li.dataset.id));
     li.querySelector('.del').addEventListener('click', () =>
-      post('/api/todos/clear', { id: li.dataset.id }));
+      finish('/api/todos/clear', li.dataset.id));
   });
-  el.addEventListener('pointerdown', (e) => { if (!e.target.closest('li.sw')) closeAll(el); });
   el.querySelectorAll('input[data-add]').forEach((inp) => inp.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     const text = inp.value.trim();
@@ -187,7 +240,7 @@ function wire(el) {
     const due = inp.parentElement.querySelector('input[data-due]');
     if (due && due.value) { body.due = due.value; due.value = ''; }
     inp.value = '';
-    post('/api/todos/add', body);
+    add(body, inp.dataset.k);
   }));
 }
 
@@ -197,7 +250,8 @@ function wire(el) {
 window.__showItem = async (id) => {
   const el = document.getElementById('todopane');
   if (!el) return;
-  if (!mounted) { mounted = true; await load(); } else { await load(); }
+  render();
+  await load();
   // Land on the pane that holds it before hunting for the row — scrollIntoView inside a pane that
   // isn't the visible one does nothing useful.
   try { window.__showPane && window.__showPane('todo'); } catch (_) {}
@@ -214,4 +268,12 @@ export function render() {
   mounted = true;
   load();
   window.addEventListener('focus', load);
+  const el = document.getElementById('todopane');
+  el.addEventListener('pointerdown', (e) => { if (!e.target.closest('li.sw')) closeAll(el); });
+  // A change made anywhere else. Not while a recording is playing here or a row is swiped open: a repaint would
+  // stop the one and close the other, and the next change, edit or focus brings the list current.
+  document.addEventListener('hub:lists', () => {
+    if ([...el.querySelectorAll('audio')].some((a) => !a.paused) || [...el.querySelectorAll('.sc')].some((s) => s.scrollLeft)) return;
+    load();
+  });
 }

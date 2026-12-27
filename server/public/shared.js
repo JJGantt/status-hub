@@ -563,7 +563,7 @@ export function mdInline(text) {
     // A bare address, as a model usually writes one. It stops at an escaped quote and gives back the
     // punctuation that ends its sentence; a closing `)` stays only when the URL opened one
     // (Wikipedia's `Foo_(bar)`).
-    .replace(/https?:\/\/(?:(?!&quot;)[^\s<])+/g, (m) => {
+    .replace(/https?:\/\/(?:(?!&quot;|&gt;|&#39;)[^\s<])+/g, (m) => {
       let url = m;
       for (;;) {
         const t = url.match(/[.,;:!?'\]]$|\)$/);
@@ -646,7 +646,7 @@ export function md(src) {
   return html;
 }
 
-export function esc(s){return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+export function esc(s){return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;');}
 
 // The mark on a PINNED session — focus the user set by name, which stays put while other sessions take
 // turns — so it never reads as automatic focus, which follows whichever session is most recent. One

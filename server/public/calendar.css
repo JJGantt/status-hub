@@ -13,6 +13,7 @@ body.cal{padding:12px}
 
 .cal-dow{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px}
 .cal-dow span{text-align:center;font-size:11px;color:#8b96a5;text-transform:uppercase;letter-spacing:.05em}
+.cal-wait .cal-title,.cal-wait .cal-grid,.cal-wait .cal-agenda{opacity:.4}
 .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
 .cal-cell{background:#151a20;border:1px solid #222a33;border-radius:10px;min-height:52px;padding:4px;
   display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}

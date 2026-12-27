@@ -69,10 +69,17 @@ export function mountMonth(root) {
     $('.cal-agenda').innerHTML = agendaHtml(m);
   }
 
+  let loads = 0;   // only the newest answer paints: two quick taps on › can answer out of order
   async function load() {
+    const n = ++loads;
     let d;
-    try { d = await (await fetch('/api/calendar' + (month ? '?month=' + month : ''))).json(); } catch (_) { return; }
-    if (!d || d.error || !d.months || !d.months.length) return;
+    try { d = await (await fetch('/api/calendar' + (month ? '?month=' + month : ''))).json(); } catch (_) { /* below */ }
+    if (n !== loads) return;
+    root.classList.remove('cal-wait');
+    if (!d || d.error || !d.months || !d.months.length) {
+      if (data) month = data.months[0].month;   // still on the month drawn
+      return;
+    }
     data = d;
     month = d.months[0].month;
     render();
@@ -80,9 +87,12 @@ export function mountMonth(root) {
 
   root.querySelector('.cal-head').addEventListener('click', (e) => {
     const b = e.target.closest('.cal-nav');
-    if (!b || !data) return;
-    month = data.months[0][b.dataset.go];
+    if (!b || !month) return;
+    // Counted from the month asked for, not the one drawn, so two quick taps go two months.
+    const [y, m] = month.split('-').map(Number);
+    month = new Date(Date.UTC(y, m - 1 + (b.dataset.go === 'next' ? 1 : -1), 1)).toISOString().slice(0, 7);
     sel = null;
+    root.classList.add('cal-wait');   // the grid dims at the tap and clears when the month is in
     load();
   });
   $('.cal-grid').addEventListener('click', (e) => {

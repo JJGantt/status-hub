@@ -1,0 +1,135 @@
+'use strict';
+// The phone page's everyday controls in a real headless Chrome: each shows its effect within 100 ms of the
+// press while the hub never answers, and puts it back when the hub refuses. Skipped where no Chrome is installed.
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const h = require('./harness');
+const { CHROME, opts, sleep, js, until, tap, open, close } = require('./phonepage');
+
+let supa, hub;
+const text = (sel) => js(`(document.querySelector(${JSON.stringify(sel)})||{}).textContent`);
+const net = (mode) => js(`window.__net = '${mode}'`);
+// Taps `sel` and gives the ms until `ok` holds, from the finger lifting: these act on a tap, which is not one
+// until then, and how long the finger rests is the driver's.
+async function took(sel, ok) {
+  await js(`void (window.__t = new Promise((done, no) => { let t0 = 0;
+    const see = () => { if (t0 && (${ok})) { o.disconnect(); done(performance.now() - t0); } };
+    const o = new MutationObserver(see);
+    document.addEventListener('pointerup', () => { t0 = performance.now(); }, { once: true, capture: true });
+    o.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+    setTimeout(() => no(new Error('nothing showed: ' + ${JSON.stringify(ok)})), 3000); }))`);
+  await tap(sel);
+  return js('window.__t');
+}
+const quick = (ms, what) => assert.ok(ms < 100, `${what} showed in ${Math.round(ms)} ms`);
+const row = (id) => `#todopane section:nth-of-type(2) li.sw[data-id="${id}"]`;
+const swipe = (id) => js(`document.querySelector('${row(id)}').scrollIntoView({ block: 'center' }), document.querySelector('${row(id)} .sc').scrollLeft = 200`);
+const has = (id) => `!!document.querySelector('${row(id)}')`;
+
+before(async () => {
+  if (!CHROME) return;
+  supa = await h.fakeSupabase();
+  supa.tables.lists = [{ id: 'l_todo', name: 'todo' }];
+  supa.tables.list_items = Array.from({ length: 60 }, (_, i) => ({ id: 'i' + i, list_id: 'l_todo', list_name: 'todo', text: 'thing ' + i,
+    due: null, deleted: false, completed_at: null, priority: 0 }));
+  supa.tables.app_settings = [{ key: 'push_enabled', value: '1' }];
+  hub = await h.startHub(supa);
+  // Set before the page's own scripts, so its reporting wrapper sits on top as it does for him.
+  await open(hub, `(()=>{ const real = window.fetch.bind(window); window.__net = 'real'; window.__posts = [];
+    window.fetch = (u, o) => {
+      const write = o && o.method && o.method !== 'GET' && !/clientlog|seen|read/.test(String(u));
+      if (write) window.__posts.push([String(u), o.body]);
+      if (window.__net === 'hang' || (write && window.__net === 'hangwrites')) return new Promise(() => {});
+      if (write && window.__net === 'refuse') return Promise.resolve(new Response('{}', { status: 500 }));
+      return real(u, o); }; })()`);
+  await until(`!!document.querySelector('#todopane li.sw')`, 'the lists');
+});
+after(async () => {
+  await close();
+  if (hub) await hub.stop();
+  if (supa) supa.close();
+});
+beforeEach(async () => { if (CHROME) { await net('real'); await js('window.__posts = []'); } });
+
+test('done and delete take the row away at once, one after another', opts, async () => {
+  assert.equal(await js(`window.__openSection('cal')`), true);
+  await sleep(500);
+  await net('hang');
+  await swipe('i0'); await sleep(200);
+  quick(await took(row('i0') + ' .done', `!(${has('i0')})`), 'done');
+  await swipe('i1'); await sleep(200);
+  quick(await took(row('i1') + ' .del', `!(${has('i1')})`), 'delete');
+  assert.deepEqual(await js('window.__posts.map((p) => p[0])'), ['/api/todos/complete', '/api/todos/clear'], 'neither waited for the other');
+});
+
+test('a refused done puts the row back', opts, async () => {
+  await net('refuse');
+  await swipe('i2'); await sleep(200);
+  await tap(row('i2') + ' .done');
+  await until('window.__posts.length === 1', 'the write');
+  await until(has('i2'), 'the row back');
+});
+
+test('an added item is on the list at once, and refused words go back in the box', opts, async () => {
+  const box = `document.querySelector('#todopane input[data-k="list:l_todo"]')`;
+  const enter = `${box}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`;
+  const listed = (t) => `[...document.querySelectorAll('#todopane .txt')].some((e) => e.textContent === '${t}')`;
+  await net('hang');
+  assert.equal(await js(`${box}.value = 'new thing', ${enter}, ${listed('new thing')}`), true);
+  await net('refuse');
+  await js(`${box}.value = 'refused thing', ${enter}`);
+  await until(`!(${listed('refused thing')}) && ${box}.value === 'refused thing'`, 'the words back in the box');
+  await js(`${box}.value = ''`);
+});
+
+test('a change made elsewhere reaches the list, and what is being typed survives it', opts, async () => {
+  await js(`document.querySelector('#todopane input[data-k="list:l_todo"]').value = 'half a th'`);
+  supa.tables.list_items.push({ id: 'voice', list_id: 'l_todo', list_name: 'todo', text: 'said aloud', due: null, deleted: false, completed_at: null, priority: 0 });
+  await js(`document.dispatchEvent(new CustomEvent('hub:lists', { detail: {} }))`);
+  await until(has('voice'), 'the new item');
+  assert.equal(await js(`document.querySelector('#todopane input[data-k="list:l_todo"]').value`), 'half a th');
+});
+
+test('two quick taps on the month move two months', opts, async () => {
+  await js(`document.querySelector('#calmonth').scrollIntoView()`);
+  await until(`!!document.querySelector('#calmonth .cal-title').textContent`, 'the month');
+  const now = new Date(await text('#calmonth .cal-title') + ' 1 UTC');
+  await net('hang');
+  quick(await took('#calmonth [data-go="next"]', `document.querySelector('#calmonth').classList.contains('cal-wait')`), 'next month');
+  await net('real');
+  await tap('#calmonth [data-go="next"]');
+  const want = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 1)).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+  await until(`document.querySelector('#calmonth .cal-title').textContent === '${want}' && !document.querySelector('.cal-wait')`, want);
+  await js(`window.dispatchEvent(new Event('hubreset'))`);
+});
+
+test('settings are on screen at the tap', opts, async () => {
+  await net('hang');
+  await js(`void (window.__s = (()=>{ const t0 = performance.now(); document.querySelector('.settings-back') && 0; return t0; })())`);
+  const gear = await js(`(()=>{ const b = [...document.querySelectorAll('button')].find((b) => /settings/i.test(b.getAttribute('aria-label') || b.title || '')); b.id = b.id || 'the-gear'; return '#' + b.id; })()`);
+  quick(await took(gear, `!!document.querySelector('.settings-panel')`), 'the panel');
+  await tap('.settings-x');
+  await net('real');
+  await tap(gear);
+  await until(`!!document.querySelector('#set-push .on')`, 'the controls');
+});
+
+test('a switch moves at once, the last of several quick presses wins, and a refused one goes back', opts, async () => {
+  await js(`document.querySelector('#set-push').scrollIntoView({ block: 'center' })`);
+  const on = `document.querySelector('#set-push .on').dataset.v`;
+  await net('hangwrites');
+  quick(await took('#set-push [data-v="0"]', `${on} === '0'`), 'the switch');
+  await js(`document.querySelector('.settings-x').click()`);   // scrolled out of the panel's view
+  await net('real');
+  await js(`document.getElementById('the-gear') ? document.getElementById('the-gear').click() : [...document.querySelectorAll('button')].find((b) => /settings/i.test(b.getAttribute('aria-label') || b.title || '')).click()`);
+  await until(`!!document.querySelector('#set-push .on')`, 'the controls');
+  await js(`document.querySelector('#set-push').scrollIntoView({ block: 'center' })`);
+  for (const v of ['0', '1', '0', '1', '0']) await tap(`#set-push [data-v="${v}"]`);
+  await sleep(500);
+  assert.equal(supa.tables.app_settings.find((r) => r.key === 'push_enabled').value, '0');
+  assert.equal(await js(on), '0');
+  await net('refuse');
+  await tap('#set-push [data-v="1"]');
+  await until(`${on} === '0' && document.querySelector('.settings-err').textContent !== ''`, 'the switch going back');
+  assert.equal(await js(`!!document.querySelector('.settings-panel #voicesys')`), true, 'the voice system stays in the panel');
+});

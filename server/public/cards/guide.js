@@ -54,11 +54,16 @@ async function load() {
 async function play(btn) {
   btn.classList.add('gd-sent');
   setTimeout(() => btn.classList.remove('gd-sent'), 1200);
+  let ok = false;
   try {
     const r = await fetch('/api/tv/guide/open', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: btn.dataset.id }) });
+    ok = r.ok;
     if (!r.ok) console.error('[guide] open', r.status);
   } catch (e) { console.error('[guide] open', e); }
+  if (ok) return;
+  btn.classList.add('gd-failed');
+  setTimeout(() => btn.classList.remove('gd-failed'), 1500);
 }
 
 export function render() {

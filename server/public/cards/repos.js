@@ -27,9 +27,12 @@ let cur = null;           // the session open in place of the list (openSession)
 let opening = 0;          // counts openSession calls, so only the latest one paints
 let tab = 'main';        // which tab of the list is showing: 'main', or 'inc' for incident runs
 let allParked = false;    // the list was scrolled to its end, so it lists every parked session, not the recent ones
-// Pictures queued for the next message, as {url, name}: a local object URL to show, and the hub's
-// object name once it has landed. Cleared when they go, so a failed send keeps them.
+// Pictures queued for the next message, as {url, name, up}: a local object URL to show, the hub's
+// object name once it has landed, and the upload itself. Cleared when they go, so a failed send keeps them.
 let shots = [];
+// A message whose send failed after its view was left, by conversation: { text, msg, pics }. Opening that
+// conversation again puts it back in the box, since nothing else holds the words.
+const unsent = new Map();
 
 // 'now' / '20m' / '3h' / '5d' — how long ago a session was last active.
 function ago(iso) {
@@ -617,15 +620,43 @@ async function sendWords(text, at = cur, how = 'typed') {
   const el = document.getElementById('repospane');
   text = String(text || '').trim();
   // Pictures alone are a message: "look at this" with nothing typed is the common case for a screenshot.
-  const pics = cur === at ? shots.filter((a) => a.name).map((a) => a.name) : [];   // the tray belongs to the open view
-  if (!el || !at || (!text && !pics.length) || at.sending) return;
-  if (at.orch) { await sendOrch(el, text, pics, at); return; }
+  const picked = cur === at ? shots.slice() : [];   // the tray belongs to the open view
+  if (!el || !at || (!text && !picked.length) || at.sending) return;
+  for (const a of picked) a.going = true;   // still uploaded if the view is left meanwhile
+  let over;
+  at.sending = new Promise((done) => { over = done; });
+  try { await (at.orch ? sendOrch : sendFollowup)(el, text, picked, at, how); }
+  finally { at.sending = null; over(); }
+}
+
+// The pictures' names on the hub, once every one has landed. One that did not land fails the send: a message
+// that arrives without the picture it is about is worse than one that says it did not go.
+async function landed(picked) {
+  await Promise.all(picked.map((a) => a.up));
+  if (picked.some((a) => !a.name)) throw new Error('Upload failed');
+  return picked.map((a) => a.name);
+}
+
+// Words that did not go back to where they can be sent again: the box, when their conversation is the one open
+// (it may have been left and opened again meanwhile), otherwise held for when it next is.
+function giveBack(el, at, text, picked) {
+  if (cur && cur.key === at.key) {
+    const box = el.querySelector('.sv-text');
+    if (box && !box.value.includes(text)) box.value = [text, box.value.trim()].filter(Boolean).join(' ');
+    if (cur !== at) cur.msg = at.msg;
+    return;
+  }
+  const was = unsent.get(at.key);
+  unsent.set(at.key, { text: [was && was.text, text].filter(Boolean).join(' '), msg: was ? null : at.msg,
+    pics: [...(was ? was.pics : []), ...picked.map((a) => a.name).filter(Boolean)] });
+}
+
+async function sendFollowup(el, text, picked, at, how) {
   const status = el.querySelector('.sv-status');
   const say = (t) => { if (status && cur === at) status.textContent = t || ''; };
   if (!at.msg || at.msg.text !== text) at.msg = { text, id: newMsgId() };
   const msgId = at.msg.id;
   const after = at.last;   // how far the list had got before these words could be in it
-  at.sending = true;
   if (cur === at) el.querySelector('.sv').classList.add('sending');
   say('');
   // The user's words on screen the instant they are sent, before the hub has answered — which for a parked
@@ -634,9 +665,10 @@ async function sendWords(text, at = cur, how = 'typed') {
   pending.add(at.key, { cmd: msgId, text: text || '(picture)', after });
   if (cur === at) paintBody();
   try {
+    const pics = await landed(picked);
     const r = await fetch('/api/sessions/followup', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: at.id, text, attachments: pics, client_msg_id: at.msg.id,
+      body: JSON.stringify({ id: at.id, text, attachments: pics, client_msg_id: msgId,
                              via: { how, device: /iPhone|iPad/.test(navigator.userAgent) ? 'phone' : 'desktop' } }),
     });
     const j = await r.json().catch(() => ({}));
@@ -649,26 +681,29 @@ async function sendWords(text, at = cur, how = 'typed') {
     if (cur === at) {
       const box = el.querySelector('.sv-text');
       if (box && box.value.trim() === text) box.value = '';
-      dropShots(el);
+      dropShots(el, picked);
       paintBody();   // the words land like any arrival
     }
   } catch (e) {
     pending.drop(at.key, msgId);
     if (cur === at) paintBody();
-    // Words that were spoken exist nowhere else, so a failed send leaves them in the box to resend.
-    const box = cur === at && el.querySelector('.sv-text');
-    if (box && !box.value.trim()) box.value = text;
+    giveBack(el, at, text, picked);
     say(String(e.message || e));
   }
-  at.sending = false;
   if (cur === at) el.querySelector('.sv').classList.remove('sending');
 }
 
-function dropShots(el) {
-  for (const a of shots) URL.revokeObjectURL(a.url);
-  shots = [];
+// Takes pictures out of the tray: those a message carried, or all of them. One picked while it was going up stays.
+function dropShots(el, gone = shots) {
+  for (const a of gone) URL.revokeObjectURL(a.url);
+  shots = shots.filter((a) => !gone.includes(a));
+  paintTray(el);
+}
+function paintTray(el) {
   const tray = el.querySelector('.sv-tray');
-  if (tray) tray.innerHTML = '';
+  if (tray) tray.innerHTML = shots.map((a, i) =>
+    `<span class="sv-shot${a.name ? '' : ' up'}"><img src="${esc(a.url)}" alt="">` +
+    `<button type="button" class="sv-shot-x" data-i="${i}" aria-label="Remove">✕</button></span>`).join('');
 }
 
 // ---- THE ORCHESTRATOR, OPENED AS A SESSION -----------------------------------------------------
@@ -748,28 +783,28 @@ function orchHtml(e) {
 }
 
 // Typed words, and any pictures, as a command to the hub.
-async function sendOrch(el, text, pics, at) {
+async function sendOrch(el, text, picked, at) {
   const status = el.querySelector('.sv-status'), box = el.querySelector('.sv-text');
   if (!at.msg || at.msg.text !== text) at.msg = { text, id: newMsgId() };   // a resend carries the same id
   const id = at.msg.id;
-  at.sending = true;
   el.querySelector('.sv').classList.add('sending');
   status.textContent = '';
-  orch.sent(id, text, pics);
+  orch.sent(id, text, picked.map((a) => a.name).filter(Boolean));
   repaintOrch();
   try {
+    const pics = await landed(picked);
     orch.named(id, (await sendTyped({ text, attachments: pics, client_msg_id: id })).id);
     at.msg = null;
     if (cur === at) {
       if (box.value.trim() === text) box.value = '';
-      dropShots(el);
+      dropShots(el, picked);
     }
   } catch (e) {
     orch.unsent(id);
     console.error('orchestrator view: a typed command was not sent', e);
+    giveBack(el, at, text, picked);
     if (cur === at) status.textContent = 'Send failed';
   }
-  at.sending = false;
   if (cur === at) el.querySelector('.sv').classList.remove('sending');
   repaintOrch();
 }
@@ -858,13 +893,13 @@ async function openSession(id) {
 
 // Whatever is open lets go of its microphone and its tabs.
 function leaveOpen() {
-  if (cur && cur.rec) cur.rec.cancel();   // leaving mid-recording abandons it; a clip already stopped still sends
+  if (cur && cur.rec) cur.rec.dispose();   // leaving mid-recording abandons it; a clip already stopped still sends
   closeTabs(cur);
 }
 
 // The view itself, in place of the list: a session's, or the orchestrator's (`at.orch`).
 function mountView(el, at) {
-  Object.assign(at, { msg: null, sending: false, rec: null, tabs: new Map(), tab: 'session' });
+  Object.assign(at, { msg: null, sending: null, rec: null, tabs: new Map(), tab: 'session' });
   cur = at;
   remember(at.id);
   dropShots(el);   // pictures picked for the view before this one are not for this one
@@ -948,26 +983,39 @@ function mountView(el, at) {
   // uploads, and hands the names to the follow-up.
   const fileIn = el.querySelector('.sv-file'), tray = el.querySelector('.sv-tray');
   el.querySelector('.sv-clip').addEventListener('click', () => fileIn.click());
-  const paintTray = () => {
-    tray.innerHTML = shots.map((a, i) =>
-      `<span class="sv-shot${a.name ? '' : ' up'}"><img src="${esc(a.url)}" alt="">` +
-      `<button type="button" class="sv-shot-x" data-i="${i}" aria-label="Remove">✕</button></span>`).join('');
-  };
+  const held = unsent.get(at.key);
+  if (held) {
+    unsent.delete(at.key);
+    box.value = held.text;
+    at.msg = held.msg;
+    shots = held.pics.map((name) => ({ url: '/api/attachment?path=' + encodeURIComponent(name), name, up: Promise.resolve() }));
+    paintTray(el);
+  }
   tray.addEventListener('click', (e) => {
     const x = e.target.closest('.sv-shot-x'); if (!x) return;
     const [gone] = shots.splice(Number(x.dataset.i), 1);
     if (gone) URL.revokeObjectURL(gone.url);
-    paintTray();
+    paintTray(el);
   });
-  fileIn.addEventListener('change', async () => {
+  // All of them show in the tray at once, and go up one after another.
+  fileIn.addEventListener('change', () => {
     const files = [...(fileIn.files || [])]; fileIn.value = '';
+    let last = Promise.resolve();
     for (const f of files) {
       const a = { url: URL.createObjectURL(f), name: null };
-      shots.push(a); paintTray();
-      try { a.name = await uploadShot(f); }
-      catch (_) { shots.splice(shots.indexOf(a), 1); status.textContent = 'Upload failed'; }
-      paintTray();
+      a.up = last = last.then(async () => {
+        if (!a.going && !shots.includes(a)) return;   // removed, or its view left, before its turn
+        try { a.name = await uploadShot(f); }
+        catch (e) {
+          reportPageError('a picture for a session did not upload: ' + (e && e.message || 'unreadable'), e && e.stack);
+          shots = shots.filter((s) => s !== a);
+          if (cur === at) status.textContent = 'Upload failed';
+        }
+        if (cur === at) paintTray(el);
+      });
+      shots.push(a);
     }
+    paintTray(el);
   });
   el.querySelector('.sv-screen').addEventListener('click', () => openScreenTab(at, el.querySelector('.sv')));
   el.querySelector('.sv-tabs').addEventListener('click', (e) => {
@@ -1003,7 +1051,10 @@ function mountView(el, at) {
       const words = String(t || '').trim();
       if (!words) return;
       // Spoken while an earlier message is still going up: held in the box rather than dropped.
-      if (at.orch || (at.sending && cur === at)) { box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + words; at.boxDictated = true; }
+      if (at.orch && cur !== at) giveBack(el, at, words, []);
+      else if (at.orch || (at.sending && cur === at)) { box.value = (box.value.trim() ? box.value.trim() + ' ' : '') + words; at.boxDictated = true; }
+      // Spoken there, then left while its earlier message was still going up: sent once that one is done.
+      else if (at.sending) at.sending.then(() => sendWords(words, at, 'dictated'));
       else sendWords(words, at, 'dictated');
     },
   });

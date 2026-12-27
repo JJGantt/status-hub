@@ -1,6 +1,7 @@
 'use strict';
 // lib/supa.js: a read is retried once on a Supabase 5xx, 409 or no answer, the retry is a warning
-// (an occurrence), and a second failure or a 4xx throws. Writes are not retried.
+// (an occurrence), and a second failure or a 4xx throws. A write is
+// retried only through `patiently`.
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const makeSupa = require('../lib/supa');
@@ -18,7 +19,7 @@ beforeEach(() => {
   console.warn = (...a) => warned.push(a.join(' '));
 });
 afterEach(() => { global.fetch = realFetch; console.warn = realWarn; });
-const supa = () => makeSupa({ SUPABASE_URL: 'http://x', SUPABASE_KEY: 'k', READ_RETRY_MS: 1 });
+const supa = () => makeSupa({ SUPABASE_URL: 'http://x', SUPABASE_KEY: 'k', READ_RETRY_MS: 1, WRITE_RETRY_MS: [1, 1] });
 
 test('a read that succeeds first time is fetched once and warns nothing', async () => {
   answers = [200];
@@ -72,5 +73,28 @@ test('a paged read retries a 5xx page and accepts 206', async () => {
 test('a write is not retried', async () => {
   answers = [503];
   await assert.rejects(supa().sbWrite('lists', 'PATCH', {}), /-> 503/);
+  assert.equal(calls, 1);
+});
+
+test('a write safe to repeat is tried again after no answer or a 5xx, each retry an occurrence', async () => {
+  answers = [new Error('The operation was aborted due to timeout'), 503, 201];
+  const s = supa();
+  await s.patiently('session_events', () => s.sbUpsert('session_events', 'conversation,id', {}));
+  assert.equal(calls, 3);
+  assert.equal(warned.length, 2);
+  assert.match(warned[0], /write session_events failed \(will retry\): The operation was aborted/);
+});
+
+test('a write that keeps failing throws after its last try', async () => {
+  answers = [503, 503, 503, 201];
+  const s = supa();
+  await assert.rejects(s.patiently('x', () => s.sbWrite('rpc/x', 'POST', {})), /-> 503/);
+  assert.equal(calls, 3);
+});
+
+test('a refused write is not tried again', async () => {
+  answers = [400, 201];
+  const s = supa();
+  await assert.rejects(s.patiently('x', () => s.sbUpsert('x', 'id', {})), /-> 400/);
   assert.equal(calls, 1);
 });

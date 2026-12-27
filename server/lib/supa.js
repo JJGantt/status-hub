@@ -4,6 +4,8 @@
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL } = ctx;
   const READ_RETRY_MS = ctx.READ_RETRY_MS ?? 300;
+  // The waits before each further try of a write that is safe to repeat (`patiently`).
+  const WRITE_RETRY_MS = ctx.WRITE_RETRY_MS ?? [1000, 5000, 15000];
   // Every request here ends: one Supabase never answers fails after this long, and is handled like any other
   // failure, instead of holding its caller (and whatever waits on that) for good.
   const TIMEOUT_MS = ctx.SUPA_TIMEOUT_MS ?? 30000;
@@ -13,7 +15,7 @@ module.exports = function (ctx) {
   // no answer: its gateway throws the odd single 5xx (555 among them), and the odd 409 on a plain GET,
   // that the next request does not see. A read cannot conflict, so a 409 is never the caller's fault.
   // The retry is an occurrence (console.warn); a second failure, or any other 4xx, throws and is the
-  // error, with the body Supabase sent. Writes are never retried here, since they are not idempotent.
+  // error, with the body Supabase sent. A write is retried only where its caller says repeating it is safe (`patiently`).
   async function readOnce(path, headers, ok) {
     const url = `${SUPABASE_URL}/rest/v1/${path}`;
     let r;
@@ -62,7 +64,7 @@ module.exports = function (ctx) {
     };
     if (body !== undefined) init.body = JSON.stringify(body);
     const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, init);
-    if (!r.ok) throw new Error(`supabase ${method} ${path} -> ${r.status}`);
+    if (!r.ok) throw writeError(`supabase ${method} ${path} -> ${r.status}`, r);
   }
 
   // An insert whose failure the caller only needs as a boolean.
@@ -99,8 +101,23 @@ module.exports = function (ctx) {
                  'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify(row),
     });
-    if (!r.ok) throw new Error(`upsert ${table} -> ${r.status}`);
+    if (!r.ok) throw writeError(`upsert ${table} -> ${r.status}`, r);
   }
 
-  return { sb, sbRange, sbWrite, sbInsert, putSetting, sbUpsert };
+  const writeError = (msg, r) => Object.assign(new Error(msg), { status: r.status });
+
+  // A write that can be made twice with the same result (an upsert of the same row), tried again after each of
+  // WRITE_RETRY_MS when Supabase gave no answer or a 5xx: it can stop answering for most of a minute. Each retry
+  // is an occurrence; the last failure, or a refusal (4xx) at once, throws.
+  async function patiently(what, write) {
+    for (let i = 0; ; i++) {
+      try { return await write(); } catch (e) {
+        if ((e.status && e.status < 500) || i >= WRITE_RETRY_MS.length) throw e;
+        console.warn(`[supa] write ${what} failed (will retry): ${e.message}`);
+        await new Promise((res) => setTimeout(res, WRITE_RETRY_MS[i]));
+      }
+    }
+  }
+
+  return { sb, sbRange, sbWrite, sbInsert, putSetting, sbUpsert, patiently };
 };

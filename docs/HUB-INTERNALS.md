@@ -1964,8 +1964,10 @@ A failure caught outside a request (a job, a read behind a fallback value) is lo
 `console.error` where it is caught, fallback kept: a failed read never turns into a normal-looking
 empty result unreported. `sbInsert` (lib/supa.js) logs its own failure and returns false, so a caller
 that must not carry on checks the boolean. `sb` and `sbRange` retry a read once on a 5xx, a 409 or no answer
-(a `console.warn`, so an occurrence) and throw only on a second failure or a 4xx; writes are never
-retried. `test/supa.test.js` holds the rule.
+(a `console.warn`, so an occurrence) and throw only on a second failure or a 4xx. A write is retried only
+through `patiently`, for one that can be made twice with the same result: a session's events and its finished
+turn, tried again after 1, 5 and 15 s, because Supabase can stop answering for most of a minute and nothing
+else re-sends them. `test/supa.test.js` holds the rule.
 
 ## 7. `app_settings` catalog (flat key/value)
 

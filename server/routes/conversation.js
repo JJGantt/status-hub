@@ -12,7 +12,7 @@ const { replyAdvanced, threadHasReply, THREAD_REPLY_MS } = require('../lib/outco
 
 module.exports = function (ctx) {
   const {
-    cleanSaid, gated, pushAll, pushVoice, sb, sbUpsert, sbWrite, sessionClients, settingsAll,
+    cleanSaid, gated, pushAll, pushVoice, patiently, sb, sbUpsert, sbWrite, sessionClients, settingsAll,
   } = ctx;
 
   // ---- A CONVERSATION IS ONE ORDERED LIST OF EVENTS ---------------------------------------------
@@ -101,7 +101,7 @@ module.exports = function (ctx) {
                   seen: ev.kind === 'prompt' ? ev.seen !== false : null, cmd: ev.cmd || null,
                   turn: ev.turn || null, n: Number.isInteger(ev.n) ? ev.n : null };
     const next = (writing.get(conv) || Promise.resolve())
-      .then(() => sbUpsert('session_events', 'conversation,id', row))
+      .then(() => patiently('session_events', () => sbUpsert('session_events', 'conversation,id', row)))
       .catch((e) => console.error(`[sessions] event ${ev.seq} of ${conv} not saved: ${e.message || e}`));
     writing.set(conv, next);
     next.then(() => { if (writing.get(conv) === next) writing.delete(conv); });
@@ -234,7 +234,7 @@ module.exports = function (ctx) {
     const stored = events.map(({ id, kind, text, seen, cmd }) => ({
       id, kind, text, ...(kind === 'prompt' ? { seen: seen !== false, ...(cmd ? { cmd } : {}) } : {}) }));
     if (!stored.length) return;
-    sbWrite('rpc/desk_turn_events', 'POST', { conv, turn_at: at, turn_reply: reply, turn_events: stored })
+    patiently('desk_turn_events', () => sbWrite('rpc/desk_turn_events', 'POST', { conv, turn_at: at, turn_reply: reply, turn_events: stored }))
       .catch((e) => console.error('[sessions] store turn:', e.message));
   }
 

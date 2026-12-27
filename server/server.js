@@ -99,7 +99,7 @@ app.use(gated);
 
 const { SURF_HTML } = require('./routes/pages')({ gated });
 
-const { sb, sbRange, sbWrite, sbInsert, putSetting, sbUpsert } = require('./lib/supa')({ SUPABASE_KEY, SUPABASE_URL });
+const { sb, sbRange, sbWrite, sbInsert, putSetting, sbUpsert, patiently } = require('./lib/supa')({ SUPABASE_KEY, SUPABASE_URL });
 const cache = createRowCache({ sb });
 const settings = createSettings({ sb, onDirty: cache.bump });
 const { settingsAll, dirtySettings } = settings;
@@ -184,7 +184,7 @@ const { overdueCount, pushAll } = require('./routes/notify')({
 const { syncBadge } = createBadge({ apns, devices, overdueCount });
 
 const { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, rowReplied, seedLaunch } = require('./routes/conversation')({
-  cleanSaid, gated, pushAll, pushVoice, sb, sbUpsert, sbWrite, sessionClients, settingsAll,
+  cleanSaid, gated, pushAll, pushVoice, patiently, sb, sbUpsert, sbWrite, sessionClients, settingsAll,
 });
 
 const { itemTitle } = require('./routes/lists')({

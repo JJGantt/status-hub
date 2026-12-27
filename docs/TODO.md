@@ -179,9 +179,9 @@ changing anything. File and line are as of that day.
   are in the source and reach the watch with the next build.
 
 **iPhone app**
-- StatusHubApp.swift: the script message handlers check neither frame nor origin, capture permission is
-  granted to any origin, and there is no navigation policy (:661); the cookie the app seeds has no
-  `SameSite` (the hub's gate refuses cross-site writes meanwhile).
+- StatusHubApp.swift has no navigation policy, and the cookie it seeds has no `SameSite` (the hub's gate
+  refuses cross-site writes meanwhile).
+- The page-origin check (`HubOrigin.swift`) reaches the phone with the next build.
 - The password is never written to the Keychain, so a changed `HUB_PASSWORD` asks again on every device.
 
 **Server, smaller**

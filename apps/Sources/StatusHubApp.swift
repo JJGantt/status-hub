@@ -428,7 +428,8 @@ struct HubWebView {
                      initiatedByFrame frame: WKFrameInfo,
                      type: WKMediaCaptureType,
                      decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-            decisionHandler(.grant)   // first-party hub → no nested prompt
+            // The hub's own page: no nested prompt. Any other page asks him.
+            decisionHandler(HubOrigin.isHub(origin) && HubOrigin.isHub(frame.securityOrigin) ? .grant : .prompt)
         }
 
         // A link that asks for a new window goes to the system browser. There is one web view and it
@@ -558,6 +559,7 @@ struct HubWebView {
         // relied on to tell us either, since iOS throttles background pushes and in practice drops
         // them. This is a local call, so the badge updates the instant the row is cleared.
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard HubOrigin.isHub(message.frameInfo.securityOrigin) else { return }
             #if os(iOS)
             switch message.name {
             case "badge":

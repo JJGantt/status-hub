@@ -102,6 +102,7 @@ module.exports = function (ctx) {
     const sent = await devices.sendTo(tokens, { title, body, ...style });
     const anyOk = sent.some((s) => s.ok), detail = sent.map((s) => s.line).join(' ');
     if (!anyOk) err(`[notify] "${String(title).slice(0, 60)}" reached no device: ${detail}`);
+    else if (!quiet) for (const s of sent) if (!s.ok && !s.gone) console.warn(`[notify] a push reached some devices but not all: ${s.line}`);
     if (anyOk) await record(dedupe_key, { ...base, ...delivered, ok: true, detail });
     else await sbInsert('notifications', { ...base, ok: false, detail });
     return { ok: anyOk, detail };

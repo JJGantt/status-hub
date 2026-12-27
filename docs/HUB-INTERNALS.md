@@ -1948,6 +1948,8 @@ reply, a flagged answer, a permission prompt, a handoff and a report announcemen
 and 2 min instead (`lib/pushretry.js`, which says why each one is and the door-pin answer is not): a
 prompt or handoff only while still unanswered, and a permanent answer (no APNs, no device) not at all.
 Retries are warnings; only the last failure is an error. The retry is in-process, so a restart ends it.
+A push that some devices took and one refused is a warning naming that device, except a device Apple says is gone, which is
+forgotten.
 
 **A feed from the hub is checked to the end.** `/api/feed` answers 202 at once, then
 `lib/feedcheck.js` watches its `feeder_commands` row's realtime UPDATE: `failed`, or neither `done` nor

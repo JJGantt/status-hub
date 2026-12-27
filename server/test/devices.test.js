@@ -106,6 +106,16 @@ test('a push that reached nobody is sent again when asked, and never carries the
   assert.ok(ledger.every((r) => !r.dedupe_key && !r.ok));
 });
 
+test('a push that one device refused and another took is counted, not raised', async (t) => {
+  const apns = require('../lib/apns');
+  t.mock.method(apns, 'configured', () => true);
+  const warn = t.mock.method(console, 'warn', () => {}), error = t.mock.method(console, 'error', () => {});
+  const w = world({ aaaa: OK, bbbb: no(503, 'ServiceUnavailable') });
+  assert.equal((await pusher(w, async () => true)('reminder', 'T', 'b', 'k1')).ok, true);
+  assert.match(warn.mock.calls.map((c) => c.arguments.join(' ')).join(), /not all: bbbb=503/);
+  assert.equal(error.mock.callCount(), 0);
+});
+
 test('a weigh-in reminder that reached no device is tried again, then settles the day', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-14T18:00:00Z') });
   let ok = false; const pushes = [];

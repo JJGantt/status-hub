@@ -5,19 +5,20 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 
-function load({ failures }) {
+function load({ failures, configured = false, age = 0 }) {
   const sent = { report: [], occurrence: [], pins: [], errors: [] };
   const stub = (file, exports) => { const f = require.resolve(path.join(__dirname, '..', file)); require.cache[f] = { id: f, filename: f, loaded: true, exports }; };
   let calls = 0;
   stub('lib/gmail.js', {
-    configured: () => false,
+    configured: () => configured,
     api: async (p) => {
       if (p.startsWith('history')) {
         calls++;
         if (calls <= failures) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
         return { history: [{ messagesAdded: [{ message: { id: 'm1' } }] }], historyId: '200' };
       }
-      return { id: 'm1', labelIds: [], payload: { mimeType: 'text/plain', headers: [{ name: 'Subject', value: '1234' }], body: { data: '' } } };
+      if (p === 'watch') return { historyId: '200', expiration: String(Date.now()) };
+      return { id: 'm1', internalDate: String(Date.now() - age), labelIds: [], payload: { mimeType: 'text/plain', headers: [{ name: 'Subject', value: '1234' }], body: { data: '' } } };
     },
     parseMessage: (m) => ({ id: m.id, from: 'a@b', subject: '1234', body: '', labels: [] }),
   });
@@ -60,4 +61,32 @@ test('only a read still failing after the last retry is an error, reported once'
   assert.equal(h.sent.report.length, 1);
   assert.match(h.sent.report[0], /after 2 retries/);
   assert.equal(h.cursor(), '100');
+});
+
+const quiet = (t) => { const log = console.log; console.log = () => {}; t.after(() => { console.log = log; }); };
+
+test('mail whose push never came is found when the watch is renewed and reported; its PIN opens nothing', async (t) => {
+  quiet(t);
+  const timers = [];
+  t.mock.method(global, 'setInterval', () => 0);
+  const real = global.setTimeout;
+  t.mock.method(global, 'setTimeout', (f, ms) => (ms === 20e3 ? timers.push(f) : real(f, ms)));
+  const h = load({ failures: 0, configured: true, age: 3600e3 });
+  await timers[0](); await settle(); h.done();
+  assert.equal(h.sent.report.length, 1);
+  assert.match(h.sent.report[0], /1 message.*did not deliver/);
+  assert.deepEqual(h.sent.pins, []);
+  assert.equal(h.cursor(), '200', 'reported once');
+});
+
+test('mail that has just arrived when the watch is renewed is read as usual', async (t) => {
+  quiet(t);
+  const timers = [];
+  t.mock.method(global, 'setInterval', () => 0);
+  const real = global.setTimeout;
+  t.mock.method(global, 'setTimeout', (f, ms) => (ms === 20e3 ? timers.push(f) : real(f, ms)));
+  const h = load({ failures: 0, configured: true });
+  await timers[0](); await settle(); h.done();
+  assert.deepEqual(h.sent.report, []);
+  assert.deepEqual(h.sent.pins, ['1234']);
 });

@@ -15,6 +15,7 @@ const { fromEmail } = require('../lib/doorpin');
 const TOPIC = 'projects/status-hub-507320/topics/gmail-watch';
 const RENEW_MS = 24 * 3600e3;
 const CURSOR = 'hub_gmail_history';
+const LATE_MS = 10 * 60e3;   // a push arrives within seconds, so mail still unread this long after it came had none
 
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL, handlePin, pub, sb } = ctx;
@@ -36,6 +37,8 @@ module.exports = function (ctx) {
   // Every message added since the cursor, then the cursor moved to `upTo`. One at a time: notifications
   // arrive in bursts and two readers from one cursor would hand the same mail over twice (harmless, as the
   // PIN log dedupes by message id, but wasted calls).
+  // Mail found LATE_MS after it arrived had no push: an error, and a PIN in it opens nothing (nobody is still
+  // at the door).
   // A failed read leaves the cursor where it was, and is retried on its own after RETRY_MS rather than
   // waiting for the next mailbox change, which may be hours away while a PIN email sits unread. Each miss
   // the retry covers counts as an occurrence; only a read still failing after the last retry is an error.
@@ -70,17 +73,21 @@ module.exports = function (ctx) {
       report(`Hub Gmail watch: history cursor ${start} expired; restarted at ${upTo}, mail in between was not checked`);
       return;
     }
+    let late = 0;
     for (const id of ids) {
-      let m;
-      try { m = gmail.parseMessage(await gmail.api(`messages/${id}?format=full`)); }
+      let raw;
+      try { raw = await gmail.api(`messages/${id}?format=full`); }
       catch (e) { if (e.status === 404) continue; throw e; }
+      const m = gmail.parseMessage(raw);
       if (m.labels.includes('DRAFT')) continue;
+      if (Date.now() - Number(raw.internalDate) > LATE_MS) { late++; continue; }
       const pin = fromEmail(m.subject, m.body);
       if (!pin) continue;
       const outcome = await handlePin({ source: 'email', message_id: id, sender: m.from, pin });
       console.log(`[gmailpush] ${id}: ${outcome}`);
     }
     if (BigInt(latest) > BigInt(start)) await putCursor(latest);
+    if (late) report(`Hub Gmail watch: ${late} message(s) read more than ${LATE_MS / 60e3} min after they arrived; Gmail's push did not deliver them`);
   }
 
   pub.post('/api/gmail/push/:token', express.json(), async (req, res) => {
@@ -97,7 +104,7 @@ module.exports = function (ctx) {
   async function renew() {
     try {
       const w = await gmail.api('watch', { method: 'POST', body: { topicName: TOPIC, labelFilterBehavior: 'include' } });
-      if (!(await getCursor())) await putCursor(w.historyId);
+      await catchUp(String(w.historyId));   // finds mail whose push never came; starts the cursor the first time
       console.log(`[gmailpush] watch renewed until ${new Date(Number(w.expiration)).toISOString()}`);
     } catch (e) {
       console.error('[gmailpush] renewing the Gmail watch failed:', e);

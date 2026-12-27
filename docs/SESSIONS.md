@@ -473,8 +473,9 @@ command it runs are charged there.
   command and tool server runs at `oom_score_adj` 1000, above claude's 800 and the kiosk's -500, so at
   a session's `memory.max` or a machine-wide OOM the kernel picks the command.
 - **Cleanup.** Closing a session (`evict`) kills its cgroup, so nothing it started outlives it. At
-  startup, anything in the unit not descended from a live session, the daemon or the tmux server is
-  killed as a leftover.
+  startup, anything in the unit that is not a live session's, the daemon or the tmux server is killed as a
+  leftover. A process is a session's by descent or by sitting in its cgroup (`pi-desk/owner.js`): a command
+  the session detached has init for a parent, and only the cgroup still says whose it is.
 - Sessions are told in their system prompt (`pi-desk/pi-session.txt`) to run heavy work on the Mac
   over SSH.
 

@@ -744,7 +744,11 @@ Supabase `app_logs` (`voice_*` rows, the Menu app's `VoiceLog`).
 The same app's **order list** is outside the gate on the same key: `GET /api/cg/orders` (open orders plus
 the two models), `POST /api/cg/orders` (items as heard), `POST /api/cg/orders/standardize` (each row
 matched to the menu and renamed in place) and `POST /api/cg/orders/done` (`{id}` or `{all: true}`), over
-Supabase `cg_orders`, which has no anon policy. A `POST /api/cg/orders` whose `interaction_id` already has rows answers with those rows and writes nothing, so a retried or fallback write never lists a recording twice. The watch's own model runs both passes; which model each
+Supabase `cg_orders`, which has no anon policy. A `POST /api/cg/orders` whose `interaction_id` already has rows answers with those rows and writes nothing, so a retried or fallback write never lists a recording twice. Writes under
+one id run one at a time in this process, which is enough because the hub is one machine. A single item whose name is the whole
+transcript (the watch's fallback when its first pass fails) is stored already standardized, since the menu pass
+would rename it to one of the dishes in it. `/standardize` never empties a row's note, and keeps one that names an
+allergy word for word. The watch's own model runs both passes; which model each
 uses is `cg_orders_model_first` / `cg_orders_model_second` (§7).
 
 Its **inventory changes** are behind that check too, each a POST that names the fields it accepts: `/api/cg/restock`
@@ -753,6 +757,12 @@ Its **inventory changes** are behind that check too, each a POST that names the 
 `/api/cg/bottles` (add one) and `/api/cg/bottles/update` (`{id, <fields>}`, or `{id, deleted: true}`, a soft delete
 a `readonly` bottle refuses). What the database would refuse (an area that does not exist, one still holding
 bottles) is answered 4xx with the reason, because the app's assistant reads it and a 5xx here is an incident.
+
+Its **failures** come in on `POST /api/cg/failures` (`{failures: [{at, device, build, kind, tool?, error, interaction_id}]}`),
+behind the same check: the owner's phone and watch send every step that failed and keep them until this answers.
+`lib/menufail.js` turns each into an error at the ops responder as `client/menu-app`, or an occurrence when it is
+the network's, and skips what the hub has already reported (its own 5xx, an unreadable clip). A tester's failures are only in
+`app_logs`.
 
 **Auth** (`lib/auth.js`). Three credentials, each accepted as the `hub` cookie or in a header
 (`X-Hub-Token`, or `Authorization: Bearer`):

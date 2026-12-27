@@ -37,7 +37,8 @@ describe('the Menu app owner check (/api/cg/*)', () => {
     for (const [method, p] of [['POST', '/api/cg/transcribe'], ['POST', '/api/cg/orders'],
                                ['POST', '/api/cg/orders/standardize'], ['POST', '/api/cg/orders/done'],
                                ['POST', '/api/cg/restock'], ['POST', '/api/cg/areas'],
-                               ['POST', '/api/cg/bottles'], ['POST', '/api/cg/bottles/update']]) {
+                               ['POST', '/api/cg/bottles'], ['POST', '/api/cg/bottles/update'],
+                               ['POST', '/api/cg/failures']]) {
       const r = await hub.req(p, { method, headers: { 'Content-Type': 'application/json' }, body: '{}' });
       assert.equal(r.status, 401, p);
     }

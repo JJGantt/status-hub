@@ -8,6 +8,8 @@ const { pipeline } = require('stream/promises');
 const { safeEqual } = require('../lib/auth');
 const { transcribe } = require('../lib/transcribe');
 const { fail, logged } = require('../lib/httpfail');
+const { menuFailure } = require('../lib/menufail');
+const ops = require('../lib/report');
 
 module.exports = function (ctx) {
   const {
@@ -61,7 +63,6 @@ module.exports = function (ctx) {
     const h = sha256hex(key);
     return CG_OWNER_KEY_SHA256S.some((owner) => safeEqual(h, owner));
   }
-  // Interaction ids whose clip every provider has already refused as unreadable (see the catch below).
   // Interaction ids already reported as an unreadable clip. The set is only a cache: a deploy empties it
   // while the watch is still re-sending the same clip, so on a miss the clip's own earlier attempts in
   // app_logs decide (any hub:transcribe row with an error under that id; this attempt's row is written after).
@@ -158,6 +159,15 @@ module.exports = function (ctx) {
     const s = await settingsAll().catch((e) => { console.error('[cg] settings read failed, using the default models:', e); return {}; });
     return { first: s.cg_orders_model_first || 'claude-sonnet-5', second: s.cg_orders_model_second || 'claude-sonnet-5' };
   }
+  // Writes under one recording id run one after another, so a retry that arrives while the first write is
+  // still landing finds its rows instead of writing them again.
+  const cgWriting = new Map();
+  async function cgInTurn(id, write) {
+    if (!id) return write();
+    const mine = (cgWriting.get(id) || Promise.resolve()).catch(() => {}).then(write);
+    cgWriting.set(id, mine);
+    try { return await mine; } finally { if (cgWriting.get(id) === mine) cgWriting.delete(id); }
+  }
   pub.get('/api/cg/orders', async (req, res) => {
     if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
     try { res.json({ orders: await cgOrdersOpen(), models: await cgOrderModels() }); }
@@ -167,11 +177,16 @@ module.exports = function (ctx) {
     if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
     const b = req.body || {};
     const id = /^[0-9a-f-]{36}$/i.test(String(b.interaction_id || '')) ? String(b.interaction_id).toLowerCase() : null;
-    // Items arrive as heard (the first pass); an item already carrying a menu id (a build from before the
-    // two passes) counts as standardized.
-    const rows = (Array.isArray(b.items) ? b.items : []).map((i) => {
-      const name = String((i && i.name) || '').trim().slice(0, 200);
+    const items = Array.isArray(b.items) ? b.items : [];
+    const heard = b.heard ? String(b.heard).slice(0, 2000) : null;
+    // Items arrive as heard (the first pass). One already carrying a menu id (a build from before the two
+    // passes) counts as standardized, and so does a whole transcript listed as one row (the watch's fallback
+    // when its first pass fails): it can hold several items, and matching it later would rename the row to
+    // one of them and hide the rest. Its name is as long as a transcript, so none of the order is cut off.
+    const rows = items.map((i) => {
+      const name = String((i && i.name) || '').trim().slice(0, 2000);
       const matched = !!(i && i.item_id);
+      const whole = items.length === 1 && !!heard && name === heard.trim();
       return {
         kind: CG_ORDER_KINDS.has(i && i.kind) ? i.kind : 'other',
         item_id: matched ? String(i.item_id).slice(0, 200) : null,
@@ -179,41 +194,49 @@ module.exports = function (ctx) {
         heard_name: name,
         qty: Math.max(1, Math.min(99, parseInt(i && i.qty, 10) || 1)),
         note: i && i.note ? String(i.note).trim().slice(0, 300) : null,
-        heard: b.heard ? String(b.heard).slice(0, 2000) : null,
+        heard,
         interaction_id: id,
-        standardized_at: matched ? new Date().toISOString() : null,
+        standardized_at: matched || whole ? new Date().toISOString() : null,
       };
     }).filter((r) => r.name);
     if (!rows.length) return res.status(400).json({ error: 'no items' });
     try {
       // One write per recording: a retry of it (the watch's request timed out after this insert landed, or
       // its fallback after a failed pass) answers with the rows already written under the id, never a copy.
-      if (id) {
-        const prior = await sb(`cg_orders?interaction_id=eq.${id}&select=id,created_at,kind,item_id,name,qty,note,heard_name,standardized_at`);
-        if (prior.length) {
-          console.log(`[cg-orders] ${id} already written (${prior.length} rows); not adding again`);
-          return res.json({ added: prior, orders: await cgOrdersOpen() });
+      const added = await cgInTurn(id, async () => {
+        if (id) {
+          const prior = await sb(`cg_orders?interaction_id=eq.${id}&select=id,created_at,kind,item_id,name,qty,note,heard_name,standardized_at`);
+          if (prior.length) {
+            console.log(`[cg-orders] ${id} already written (${prior.length} rows); not adding again`);
+            return prior;
+          }
         }
-      }
-      const r = await fetch(`${SUPABASE_URL}/rest/v1/cg_orders`, {
-        method: 'POST',
-        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json',
-                   Prefer: 'return=representation' },
-        body: JSON.stringify(rows),
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/cg_orders`, {
+          method: 'POST',
+          headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json',
+                     Prefer: 'return=representation' },
+          body: JSON.stringify(rows),
+        });
+        if (!r.ok) throw new Error(`supabase POST cg_orders -> ${r.status}`);
+        console.log(`[cg-orders] +${rows.length}: ${rows.map((x) => `${x.qty}x ${x.name}`).join(', ').slice(0, 300)}`);
+        return r.json();
       });
-      if (!r.ok) throw new Error(`supabase POST cg_orders -> ${r.status}`);
-      const added = await r.json();
-      console.log(`[cg-orders] +${rows.length}: ${rows.map((x) => `${x.qty}x ${x.name}`).join(', ').slice(0, 300)}`);
       res.json({ added, orders: await cgOrdersOpen() });
     } catch (e) { fail(res, e, 502); }
   });
   // The second pass: each row the first pass wrote, matched to the menu ({id, kind, item_id, name, note}) or
   // left as heard ({id} alone). Either way the row is marked standardized.
+  //
+  // A note only ever gets rewritten, never emptied: how an item was asked for is part of the order. One that
+  // names an allergy is kept word for word, because a rewrite that drops it could harm the guest.
   pub.post('/api/cg/orders/standardize', express.json({ limit: '64kb' }), async (req, res) => {
     if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
     const ups = Array.isArray(req.body && req.body.updates) ? req.body.updates : [];
     const now = new Date().toISOString();
     try {
+      const ids = ups.map((u) => String((u && u.id) || '')).filter((i) => /^[0-9a-f-]{36}$/i.test(i));
+      const notes = new Map((ids.length ? await sb(`cg_orders?id=in.(${ids.join(',')})&select=id,note`) : [])
+        .map((r) => [r.id, r.note || '']));
       for (const u of ups) {
         if (!/^[0-9a-f-]{36}$/i.test(String(u && u.id || ''))) continue;
         const patch = { standardized_at: now };
@@ -221,7 +244,8 @@ module.exports = function (ctx) {
           patch.kind = CG_ORDER_KINDS.has(u.kind) ? u.kind : 'other';
           patch.item_id = String(u.item_id).slice(0, 200);
           patch.name = String(u.name).trim().slice(0, 200);
-          if (u.note !== undefined) patch.note = u.note ? String(u.note).trim().slice(0, 300) : null;
+          const note = typeof u.note === 'string' ? u.note.trim().slice(0, 300) : '';
+          if (note && !/allerg/i.test(notes.get(String(u.id).toLowerCase()) || '')) patch.note = note;
         }
         await sbWrite(`cg_orders?id=eq.${u.id}`, 'PATCH', patch);
       }
@@ -232,12 +256,27 @@ module.exports = function (ctx) {
   pub.post('/api/cg/orders/done', express.json(), async (req, res) => {
     if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
     const b = req.body || {};
-    const which = b.all ? 'done_at=is.null' : /^[0-9a-f-]{36}$/i.test(String(b.id || '')) ? `id=eq.${b.id}` : null;
+    const which = b.all === true ? 'done_at=is.null' : /^[0-9a-f-]{36}$/i.test(String(b.id || '')) ? `id=eq.${b.id}` : null;
     if (!which) return res.status(400).json({ error: 'id or all' });
     try {
       await sbWrite(`cg_orders?${which}`, 'PATCH', { done_at: new Date().toISOString() });
       res.json({ orders: await cgOrdersOpen() });
     } catch (e) { fail(res, e, 502); }
+  });
+  // {failures: [{at, device, build, kind, tool?, error, interaction_id}]}: every failed step on the owner's
+  // phone or watch, which has no reporter of its own (lib/menufail.js). The app keeps them until this answers.
+  pub.post('/api/cg/failures', express.json({ limit: '256kb' }), (req, res) => {
+    if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
+    const sent = (req.body || {}).failures;
+    if (!Array.isArray(sent)) return res.status(400).json({ error: 'failures' });
+    for (const f of sent.slice(0, 200)) {
+      const failure = menuFailure(f);
+      if (!failure) continue;
+      console.log('[cg-failure]', failure.message);
+      (failure.occurrence ? ops.occurrence : ops.report)(failure.message,
+        { machine: 'client', service: 'menu-app', context: failure.context });
+    }
+    res.status(204).end();
   });
   // THE MENU APP'S INVENTORY WRITES: the restock list, the bottle catalog and the shelf areas. The app reads
   // these tables with its own Supabase key and writes them only here, behind the owner check. Each route

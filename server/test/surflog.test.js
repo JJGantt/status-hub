@@ -53,7 +53,7 @@ before(async () => {
   hub = await h.startHub(supa, { FLY_APP_NAME: 'test', OPS_TOKEN: 't', OPS_URLS: `http://127.0.0.1:${port}` });
 });
 after(async () => { await hub.stop(); supa.close(); ops.close(); });
-const post = (body) => fetch(`${hub.url}/api/surf/log`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+const post = (body) => fetch(`${hub.base}/api/surf/log`, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
 
 test('signed out, the app\'s report is taken and reaches the responder', async () => {
   const r = await post(JSON.stringify({ lines: [{ place: 'widget', ev: 'feed-unreadable', build: 7 }] }));

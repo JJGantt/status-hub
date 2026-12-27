@@ -56,6 +56,8 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
     private var approach: EntranceApproach?
     /// When the step counter last went up: the approach fires only while he is walking.
     private var lastStepAt: Date?
+    /// The last elevator ride and which way, sent with an approach: its stored row is a minute behind.
+    private var lastRide: (at: Date, outcome: String)?
     /// The pane's event log, newest last, in memory only (the rides themselves are stored).
     private var events: [[String: Any]] = []
 
@@ -154,12 +156,15 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
             event("not a ride", ["rise": rise, "during": during, "before": before])
             store(["outcome": "not_ride", "rise_m": rise, "steps_in_ride": during, "steps_before": before], at: at)
         case let .down(drop):
+            lastRide = (Date(), "down")
             event("down", ["drop": drop])
             store(["outcome": "down", "rise_m": -drop], at: at)
         case let .noExit(rise, rideSeconds, during, before):
+            lastRide = (Date(), "no_exit")
             event("no exit", ["rise": rise])
             store(["outcome": "no_exit", "rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": during, "steps_before": before], at: at)
         case let .unlock(rise, rideSeconds, during, before, stepsAfter):
+            lastRide = (Date(), "unlocked")
             guard elevatorOn else {
                 event("unlock skipped: elevator off", ["rise": rise, "steps": stepsAfter])
                 store(["outcome": "disabled", "rise_m": rise, "ride_s": rideSeconds, "steps_in_ride": during,
@@ -293,7 +298,8 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
                     } else { Self.error("lobby approach: the hub's lobby_tuning did not decode: \(th)") }
                 }
                 guard !doors.isEmpty else { self.approach = nil; return }
-                self.approach = EntranceApproach(doors: doors, blocks: blocks, leadS: lead, tuning: tuning)
+                self.approach = EntranceApproach(doors: doors, blocks: blocks, leadS: lead,
+                                                 leads: (j["leads"] as? [String: Double]) ?? [:], tuning: tuning)
                 self.event("lobby approach ready", ["doors": doors.count, "lead_s": lead, "live": j["live"] as? Bool ?? false])
             } catch {
                 Self.error("lobby approach: reading the setup failed: \(error.localizedDescription)")
@@ -306,20 +312,21 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
     /// Feeds a fix to the approach; each door it fires is sent to the hub, which opens it or, in the dry
     /// run, only records it.
     private func approached(_ l: CLLocation) {
-        guard let s = started, var a = approach else { return }
+        guard started != nil, var a = approach else { return }
         let fires = a.fix(.init(lat: l.coordinate.latitude, lng: l.coordinate.longitude), accuracy: l.horizontalAccuracy,
-                          t: l.timestamp.timeIntervalSince(s), walking: walking)
+                          t: l.timestamp.timeIntervalSinceReferenceDate, walking: walking)
         approach = a
-        for f in fires { sendApproach(f, at: l.timestamp, lead: a.leadS, fix: l) }
+        for f in fires { sendApproach(f, at: l.timestamp, lead: a.leads[f.door] ?? a.leadS, fix: l) }
     }
 
-    /// Feeds a barometer reading to the approach: climbing the entrance steps fires that door again.
+    /// Feeds a barometer reading to the approach: a walk carried on since the last fix may have come due, and
+    /// climbing the entrance steps fires that door again.
     private func climbed(_ alt: Double) {
-        guard let s = started, var a = approach else { return }
+        guard started != nil, var a = approach else { return }
         let now = Date()
-        let fires = a.altitude(alt, t: now.timeIntervalSince(s), walking: walking)
+        let fires = a.altitude(alt, t: now.timeIntervalSinceReferenceDate, walking: walking)
         approach = a
-        for f in fires { sendApproach(f, at: now, lead: a.leadS, fix: lastFix) }
+        for f in fires { sendApproach(f, at: now, lead: a.leads[f.door] ?? a.leadS, fix: lastFix) }
     }
 
     private func sendApproach(_ f: EntranceApproach.Fire, at: Date, lead: Double, fix l: CLLocation?) {
@@ -327,6 +334,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
         var body: [String: Any] = ["at": ISO8601DateFormatter().string(from: at), "door": f.door, "trigger": f.trigger,
                                    "distance_m": f.distance, "speed_mps": f.speed, "eta_s": f.eta, "lead_s": lead]
         if let l { body["accuracy_m"] = l.horizontalAccuracy; body["lat"] = l.coordinate.latitude; body["lng"] = l.coordinate.longitude }
+        if let r = lastRide { body["last_ride"] = ["at": ISO8601DateFormatter().string(from: r.at), "outcome": r.outcome] }
         guard let req = Self.request("/api/lobby/approaches", "POST", body) else { Self.error("lobby approach: no hub token"); return }
         URLSession.shared.dataTask(with: req) { _, resp, err in
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0

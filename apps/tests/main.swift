@@ -165,6 +165,28 @@ if let d = wa.distances(ll(mainXY.x + 20, mainXY.y + 20)), let m = d["main"] { c
 let wm = walk([(mainXY.x + 80, mainXY.y - 40), (mainXY.x + 6, mainXY.y - 10), (mainXY.x + 6, mainXY.y), (mainXY.x + 1, mainXY.y)], blocks: [walkway])
 check(wm.fires.map(\.f.door) == ["main"], "with the walkway block, walking in to the main door fires main")
 
+// A lead time per door, and a walk carried on after its fixes stop. Straight in to the main door at 1.4 m/s,
+// the fixes ending `blindAt` metres out (beside the building they go bad), the barometer still ticking.
+func blind(_ blindAt: Double, leads: [String: Double], ticks: Int = 30, away: Bool = false) -> [(d: Double, f: EA.Fire)] {
+    var a = EA(doors: ["main": doorPins["main"]!], blocks: [walkway], leadS: 0, leads: leads)
+    var out: [(d: Double, f: EA.Fire)] = []
+    var t = 0.0, d = 40.0
+    while d > blindAt { out += a.fix(ll(mainXY.x + d, mainXY.y), accuracy: 4, t: t, walking: true).map { (d, $0) }; t += 1; d -= 1.4 }
+    if away { for _ in 0..<8 { d += 1.4; out += a.fix(ll(mainXY.x + d, mainXY.y), accuracy: 4, t: t, walking: true).map { (d, $0) }; t += 1 } }
+    for _ in 0..<ticks { out += a.altitude(0, t: t, walking: true).map { (d, $0) }; t += 1; d -= 1.4 }
+    return out
+}
+let bl = blind(16, leads: ["main": 5])
+check(bl.count == 1 && bl.first?.f.trigger == "gps", "a walk whose fixes stop 16 m out still fires, once")
+if let b = bl.first { check(abs(b.d - 7) < 2.5, "5 s before he is there (\(b.d) m out)") }
+if let b = blind(16, leads: ["main": 15]).first { check(abs(b.d - 21) < 2.5, "a longer lead for the door fires further out (\(b.d) m)") }
+check(blind(38, leads: ["main": 5]).isEmpty, "with no speed read before the fixes stop, nothing fires")
+check(blind(35, leads: ["main": 5]).isEmpty, "a walk carried on past its limit is dropped")
+check(blind(12, leads: ["main": 3], ticks: 12, away: true).isEmpty, "turning back before the lead time ends it")
+if let raw = wa.distances(ll(mainXY.x + 4, mainXY.y + 5), accuracy: 6), let m = raw["main"] { check(m < 12, "a fix just inside the block's edge counts as the edge (\(Int(m)) m)") } else { check(false, "a fix just inside the block's edge counts as the edge") }
+check(wa.distances(ll(mainXY.x + 4, mainXY.y + 5), accuracy: 0) == nil, "unless the fix is too good to be that wrong")
+check(wa.distances(ll(0, 0), accuracy: 20) == nil, "deep inside the building is indoors, however poor the fix")
+
 // The entrance steps (EntranceApproach.altitude), on real barometer readings from home_trace: a fix 4 m
 // from the main pin, then a second of altitude at a time.
 func climb(_ alts: [Double], fixAt: (Double, Double) = (mainXY.x + 4, mainXY.y), walking: Bool = true, fixAge: Double = 2) -> [(t: Double, f: EA.Fire)] {

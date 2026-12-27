@@ -12,7 +12,11 @@ import Foundation
 ///   left (distance / speed) is at most `leadS`. Every door fires on its own, so walking past the north
 ///   door to the main one fires both. A door fires again only after he has been `rearmDistance` from it,
 ///   or `rearmAfter` seconds have passed.
-/// - Fixes worse than `maxAccuracy`, and fixes inside a block (he is indoors), are ignored.
+/// - `leadS` is per door (`leads`): the main pin is at the foot of its steps, the others are at their doors.
+/// - Beside the building the fixes stop short of the door. The walk is then carried on at its last speed for
+///   up to `maxCoast` seconds, checked on every barometer reading, so a short lead still fires.
+/// - Fixes worse than `maxAccuracy`, and fixes inside a block (he is indoors) by more than they can be wrong,
+///   are ignored.
 /// - THE STEPS (`altitude`): the entrance steps are a barometer climb of 1.4-1.9 m over 8-12 s, walking,
 ///   ending at the door, never faster than about 0.25 m/s. A climb of `stepsRise` within `stepsWindow`
 ///   seconds, under `stepsMaxRise` and rising no faster than `stepsMaxRate` m/s over the last 2 s (the
@@ -26,6 +30,8 @@ struct EntranceApproach {
         var minSpeed = 0.4
         var maxSpeed = 2.5
         var maxDistance = 80.0
+        var maxCoast: TimeInterval = 12
+        var maxSnap = 8.0
         var rearmDistance = 100.0
         var rearmAfter: TimeInterval = 600
         var stepsRise = 0.8
@@ -44,6 +50,8 @@ struct EntranceApproach {
             minSpeed = try c.decodeIfPresent(Double.self, forKey: .minSpeed) ?? d.minSpeed
             maxSpeed = try c.decodeIfPresent(Double.self, forKey: .maxSpeed) ?? d.maxSpeed
             maxDistance = try c.decodeIfPresent(Double.self, forKey: .maxDistance) ?? d.maxDistance
+            maxCoast = try c.decodeIfPresent(TimeInterval.self, forKey: .maxCoast) ?? d.maxCoast
+            maxSnap = try c.decodeIfPresent(Double.self, forKey: .maxSnap) ?? d.maxSnap
             rearmDistance = try c.decodeIfPresent(Double.self, forKey: .rearmDistance) ?? d.rearmDistance
             rearmAfter = try c.decodeIfPresent(TimeInterval.self, forKey: .rearmAfter) ?? d.rearmAfter
             stepsRise = try c.decodeIfPresent(Double.self, forKey: .stepsRise) ?? d.stepsRise
@@ -68,25 +76,30 @@ struct EntranceApproach {
     }
 
     var tuning: Tuning
+    /// The lead time for each door; `leadS` for one the hub gave none.
     let leadS: Double
+    let leads: [String: Double]
     private let origin: LatLng
     private let doors: [String: P]
     private let blocks: [[P]]
     /// The blocks' convex corners pushed half a metre out (`bends`), the points a path may bend at.
     private let corners: [P]
     private var history: [String: [(t: TimeInterval, d: Double)]] = [:]
+    /// The latest good read of the walk to each door: when it was, how far he was and how fast he closed.
+    private var walks: [String: (t: TimeInterval, d: Double, v: Double)] = [:]
     private var fired: [String: TimeInterval] = [:]
     private var stepsFired: [String: TimeInterval] = [:]
     /// The last good fix's distance to each door, and when it was taken: where the steps are.
     private var lastDistances: (t: TimeInterval, ds: [String: Double])?
     private var alts: [(t: TimeInterval, a: Double)] = []
 
-    init(doors: [String: LatLng], blocks: [[LatLng]], leadS: Double, tuning: Tuning = Tuning()) {
+    init(doors: [String: LatLng], blocks: [[LatLng]], leadS: Double, leads: [String: Double] = [:], tuning: Tuning = Tuning()) {
         let all = Array(doors.values) + blocks.flatMap { $0 }
         let o = all.isEmpty ? LatLng(lat: 0, lng: 0)
             : LatLng(lat: all.map(\.lat).reduce(0, +) / Double(all.count), lng: all.map(\.lng).reduce(0, +) / Double(all.count))
         origin = o
         self.leadS = leadS
+        self.leads = leads
         self.tuning = tuning
         let proj = { (p: LatLng) in Self.project(p, o) }
         self.doors = doors.mapValues(proj)
@@ -175,11 +188,31 @@ struct EntranceApproach {
         return dist[nodes.count - 1]
     }
 
-    /// The walking distance from a position to each door, or nil when the position is inside a block.
-    func distances(_ at: LatLng) -> [String: Double]? {
-        let p = Self.project(at, origin)
-        if blocks.contains(where: { Self.inside(p, $0) }) { return nil }
+    /// The walking distance from a position to each door, or nil when he is indoors: inside a block, further
+    /// from its edge than the fix can be wrong (`accuracy`, at most `maxSnap`). A fix that is inside by less
+    /// than that is taken as the nearest point outside.
+    func distances(_ at: LatLng, accuracy: Double = 0) -> [String: Double]? {
+        var p = Self.project(at, origin)
+        if let poly = blocks.first(where: { Self.inside(p, $0) }) {
+            let e = Self.nearestEdge(p, poly), off = hypot(e.x - p.x, e.y - p.y)
+            guard off > 0, off <= min(accuracy, tuning.maxSnap) else { return nil }
+            p = P(x: e.x + (e.x - p.x) / off * 0.1, y: e.y + (e.y - p.y) / off * 0.1)
+            if blocks.contains(where: { Self.inside(p, $0) }) { return nil }
+        }
         return doors.mapValues { walking(p, $0) }
+    }
+
+    /// The point on `poly`'s outline nearest to `p`.
+    static func nearestEdge(_ p: P, _ poly: [P]) -> P {
+        var best = P(x: .infinity, y: .infinity), least = Double.infinity
+        for i in poly.indices {
+            let a = poly[i], b = poly[(i + 1) % poly.count]
+            let dx = b.x - a.x, dy = b.y - a.y, l2 = max(dx * dx + dy * dy, 1e-9)
+            let u = min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0), 1)
+            let q = P(x: a.x + u * dx, y: a.y + u * dy), d = hypot(q.x - p.x, q.y - p.y)
+            if d < least { least = d; best = q }
+        }
+        return best
     }
 
     // MARK: Deciding
@@ -198,27 +231,46 @@ struct EntranceApproach {
     /// A fix at `t` seconds; `walking` is whether the step counter has counted steps recently. Answers
     /// the doors to open now.
     mutating func fix(_ at: LatLng, accuracy: Double, t: TimeInterval, walking: Bool) -> [Fire] {
-        guard accuracy >= 0, accuracy <= tuning.maxAccuracy, let ds = distances(at) else { return [] }
-        lastDistances = (t, ds)
-        var out: [Fire] = []
-        for (door, d) in ds.sorted(by: { $0.key < $1.key }) {
+        guard accuracy >= 0, accuracy <= tuning.maxAccuracy, let ds = distances(at, accuracy: accuracy) else {
+            return due(t: t, walking: walking)
+        }
+        // The steps use only a fix that is outdoors as it stands: one moved out of the block may be him indoors.
+        if let outdoors = distances(at) { lastDistances = (t, outdoors) }
+        for (door, d) in ds {
             var h = (history[door] ?? []) + [(t, d)]
             h.removeAll { $0.t < t - tuning.window }
             history[door] = h
             if let f = fired[door], d > tuning.rearmDistance || t - f > tuning.rearmAfter { fired[door] = nil }
-            guard walking, fired[door] == nil, d <= tuning.maxDistance,
-                  let v = Self.closing(h), v >= tuning.minSpeed, v <= tuning.maxSpeed else { continue }
-            let eta = d / v
-            guard eta <= leadS else { continue }
+            if let v = Self.closing(h) {
+                // A good read that is not an approach (walking away, driving) ends the one before it.
+                let closing = v >= tuning.minSpeed && v <= tuning.maxSpeed && d <= tuning.maxDistance
+                walks[door] = closing ? (t, d, v) : nil
+            }
+        }
+        return due(t: t, walking: walking)
+    }
+
+    /// The doors he reaches within their lead time at `t`, carrying each walk on at its own speed since its
+    /// last good fix (at most `maxCoast` ago): beside the building the fixes stop before he is at the door.
+    private mutating func due(t: TimeInterval, walking: Bool) -> [Fire] {
+        guard walking else { return [] }
+        var out: [Fire] = []
+        for (door, w) in walks.sorted(by: { $0.key < $1.key }) where fired[door] == nil && t - w.t <= tuning.maxCoast {
+            let eta = max(0, w.d / w.v - (t - w.t))
+            guard eta <= leads[door] ?? leadS else { continue }
             fired[door] = t
-            out.append(Fire(door: door, distance: d, speed: v, eta: eta))
+            out.append(Fire(door: door, distance: w.d, speed: w.v, eta: eta))
         }
         return out
     }
 
-    /// A barometer reading at `t` seconds (relative altitude, m). Answers the doors whose entrance steps he
-    /// is climbing, at most one: the nearest.
+    /// A barometer reading at `t` seconds (relative altitude, m), about one a second. Answers the doors an
+    /// approach has come due for since the last fix, and the door whose entrance steps he is climbing.
     mutating func altitude(_ a: Double, t: TimeInterval, walking: Bool) -> [Fire] {
+        due(t: t, walking: walking) + steps(a, t: t, walking: walking)
+    }
+
+    private mutating func steps(_ a: Double, t: TimeInterval, walking: Bool) -> [Fire] {
         alts.append((t, a))
         alts.removeAll { $0.t < t - tuning.stepsWindow }
         for (door, f) in stepsFired where t - f > tuning.rearmAfter || (lastDistances?.ds[door] ?? 0) > tuning.rearmDistance {

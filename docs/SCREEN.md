@@ -5,8 +5,9 @@ One of the capabilities in the shared `~/CLAUDE.md` § What each machine can do 
 The whole Mac display streamed to the phone's session view and driven from it: a tap clicks, a long
 press right-clicks, two fingers moving together scroll, typing goes straight to the Mac. It is a
 session tab (`cards/repos.js`, kind `screen`), opened by the monitor button in the session bar or by a
-`mac-screen` / `mac-chrome` handoff's push (docs/HANDOFFS.md). It is the only view of the Mac, and a
-handoff adds nothing to it: no framing, no Done or Cancel, nothing that limits where he taps. The session
+`mac-screen` / `mac-chrome` handoff's push (docs/HANDOFFS.md). It is the only view of the Mac. Opening
+it from a handoff, or from a session with one waiting, puts that handoff's app or tab in front on the Mac
+(docs/HANDOFFS.md); a handoff adds nothing else to it: no framing, no Done or Cancel, nothing that limits where he taps. The session
 sees his input pause (data-layer `shareInput` counts it against the open ask and nudges the session) and
 closes the ask itself.
 

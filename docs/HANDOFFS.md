@@ -1,4 +1,4 @@
-# Handoffs: a session hands Jared the screen it is stuck on
+# Handoffs: a session asks Jared to do a step on a screen
 
 One of the capabilities in the shared `~/CLAUDE.md` § What each machine can do (claude-config `shared/CLAUDE.md`), which lists the rest.
 
@@ -8,8 +8,9 @@ rows and agents, pushed to his phone so he can watch, but nothing is asked of hi
 (`driver` cleared) and pushed again, so one screen is one handoff on his phone.
 
 A session blocked on something only Jared can do (a sign-in, a 2FA code, a captcha, a choice that is
-his) calls the data MCP's `request_handoff(target, note)`. He gets the screenshot on his phone and
-watch; where he taps is clicked on the real screen, what he types is typed there, and a fresh
+his) calls the data MCP's `request_handoff(target, note)`. On the Mac that puts an app or a Chrome tab in front on
+the Mac's screen, and he goes to the live view of the Mac; opening it from the ask puts the same thing in front
+again (`POST /api/handoffs/show`, below). For the Pi's browser, and on the watch, he gets a screenshot; where he taps is clicked on the real screen, what he types is typed there, and a fresh
 screenshot follows each action until he presses Done or Cancel. The tool call returns as soon as the
 screenshot is up; when he finishes, the session is sent a follow-up saying how it ended, which starts its
 next turn. Nothing waits on him in between. The data side (tables, targets, the agents, the Mac's grants) is
@@ -28,6 +29,11 @@ data-layer `docs/HANDOFFS.md`.
      before a screen the session drives, then the newest by creation (never by `updated_at`, which every
      screenshot bumps). A Mac handoff is no tab on the phone (below), so it never opens a second
      live view, which would be a second screen share from one device.
+   A Mac ask: tapping its link or push, or the session's Mac button, opens the Mac view and posts
+   `/api/handoffs/show` (`bringUp` in `cards/repos.js`; `{id}`, or `{session}` for that session's newest ask, open or
+   queued). It inserts a `show` action and the Mac puts the ask back in front (data-layer `docs/HANDOFFS.md`). The view
+   opens without waiting on it. Going back to a Mac tab already open sends it `soft`. A row that turns `open` because he
+   opened it is not pushed to him.
 4. He taps or types: `POST /api/handoffs/:id/act` inserts a `handoff_actions` row; the agent acts on the
    screen, clears any typed text, screenshots, and bumps `seq`.
 5. Each client holds `GET /api/handoffs/:id?after=<seq>&wait=40` open; the hub answers it the moment the
@@ -39,7 +45,7 @@ data-layer `docs/HANDOFFS.md`.
    it is now.
 
 **One at a time on a screen.** A second session's ask on the Mac's screen waits as `queued` until the
-open one ends; the hub shows and pushes it only when it turns `open`, titled with its session's name like
+open one ends, or until he opens its link; the hub shows and pushes it only when it turns `open`, titled with its session's name like
 any other (data-layer `docs/HANDOFFS.md`).
 
 ## Where he sees it
@@ -48,7 +54,7 @@ any other (data-layer `docs/HANDOFFS.md`).
 |---|---|
 | phone, session view | a Mac handoff is no tab: he works it on the Mac view (below). A `pi-browser` one is a **Handoff tab**, beside the conversation (`cards/repos.js`, session tabs): it comes to the front when the handoff arrives while the session is open, but opening the session lands on the conversation (only the notification opens it on the handoff); he can switch to the Session tab to read something (a number to type) and back without losing either; a Handoff tab closes itself once the handoff ends |
 | phone, notification | the banner opens the handoff's session on its Mac view, or its Handoff tab for the Pi (`Push.swift` → `PageLaunch.handoff` → `window.__openHandoff` → `__openHandoffTab`) |
-| phone, Mac targets | `mac-screen` and `mac-chrome` open the session's **Mac** view, the same live whole screen as the session bar's monitor button (`public/screen.js`, docs/SCREEN.md). The handoff adds nothing to it: no framing, no Done or Cancel, no limit on where he taps. His input there counts against the open ask (data-layer `shareInput`), which nudges the session to look, and the session closes the ask itself |
+| phone, Mac targets | `mac-screen` and `mac-chrome` open the session's **Mac** view, the same live whole screen as the session bar's monitor button (`public/screen.js`, docs/SCREEN.md). Opening it from the ask puts the ask's app or tab in front on the Mac; the handoff adds nothing else to it: no framing, no Done or Cancel, no limit on where he taps. His input there counts against the open ask (data-layer `shareInput`), which nudges the session to look, and the session closes the ask itself |
 | phone, tap screen | `public/handoff.js`, drawn inside the tab: the whole screen, framed at first on the part that matters; one finger pans, never past the screenshot's edges, two pinch to zoom, a tap that did not move clicks there; the box and Type to type; Enter, Tab, Refresh, Cancel, Done |
 | browser | `/handoff/:id`, the same tap screen as a page; with no sessions pane (the kiosk) a notification draws it over everything |
 | watch | the session page's card (`handoffCard` in `SessionsView.swift`; the notification opens the session); full screen in `HandoffView.swift`: tap to click, the crown zooms, a drag pans, a double tap fits, buttons for keyboard, Enter, Refresh, Cancel, Done |

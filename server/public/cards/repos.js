@@ -351,6 +351,15 @@ function paintTabs() {
   paintStrip(at);
 }
 
+// He is going to the Mac for an ask: the Mac puts that ask's app or tab back in front, since anything may have
+// come up there between the asking and now (data-layer handoffAgent `showAsk`). `soft`: he came back to a Mac
+// view already open, where a step he has started is left as it is.
+function bringUp(what) {
+  fetch('/api/handoffs/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(what) })
+    .then((r) => { if (!r.ok) throw new Error(`answered ${r.status}`); })
+    .catch((e) => console.error('[sessions] the ask was not put in front on the Mac:', e.message));
+}
+
 // The Mac's screen: opened beside the conversation, or brought forward when it is already open.
 function openScreenTab(at, sv) {
   if (at.tabs.has('screen')) showTab(at, 'screen');
@@ -404,7 +413,7 @@ function paintStrip(at) {
 }
 
 // A handoff notification tapped (shared.js `__openHandoff`): its session, on the Mac view for a Mac
-// handoff, or its handoff tab for the Pi's browser. A handoff
+// handoff (which the Mac puts back in front), or its handoff tab for the Pi's browser. A handoff
 // with no session, or one the hub no longer has, is drawn over everything as before.
 window.__openHandoffTab = async (id) => {
   let session = null, mac = false;
@@ -413,6 +422,7 @@ window.__openHandoffTab = async (id) => {
     if (r.ok) { const v = await r.json(); session = v.session || null; mac = /^mac-/.test(v.target || ''); }
   } catch (_) {}
   if (!session || !document.getElementById('repospane')) { openHandoff(id); return; }
+  if (mac) bringUp({ id });
   pendingTab = mac ? 'screen' : 'handoff:' + id;
   await window.__showSession(session);
 };
@@ -1017,10 +1027,15 @@ function mountView(el, at) {
     }
     paintTray(el);
   });
-  el.querySelector('.sv-screen').addEventListener('click', () => openScreenTab(at, el.querySelector('.sv')));
+  el.querySelector('.sv-screen').addEventListener('click', () => {
+    openScreenTab(at, el.querySelector('.sv'));
+    if (!at.orch) bringUp({ session: at.id });
+  });
   el.querySelector('.sv-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('.sv-tab');
-    if (b) showTab(at, b.dataset.tab);
+    if (!b) return;
+    if (b.dataset.tab === 'screen' && at.tab !== 'screen' && !at.orch) bringUp({ session: at.id, soft: true });
+    showTab(at, b.dataset.tab);
   });
   el.querySelector('.sv-ask').addEventListener('click', (e) => {
     const b = e.target.closest('[data-decide]');

@@ -15,6 +15,9 @@ const { pushRetried } = require('../lib/pushretry');
 //                                                 whole screen with `full`), text, a
 //                                                 key, refresh, view (crop ⇄ whole), done or cancel →
 //                                                 a handoff_actions row
+//   POST /api/handoffs/show                    he opened the Mac's live view from an ask ({id}) or from a session
+//                                                 ({session}): the Mac puts that ask's app or tab back in front.
+//                                                 `soft`: he came back to a view already open
 //   GET  /handoff/:id                             the tap page, for a browser or a notification tap
 //
 // An open handoff is also ON ITS SESSION (`openFor`, in the session payload), so the phone's and the
@@ -33,11 +36,14 @@ const view = (r) => r && {
   typing_into: r.typing_into || null,
 };
 const KINDS = ['tap', 'text', 'key', 'refresh', 'view', 'done', 'cancel'];
+/** How long after he opens an ask its row may turn `open` because of that. */
+const OPENING_MS = 30_000;
 const KEYS = ['enter', 'tab', 'backspace', 'escape'];
 
 module.exports = function ({ gated, pushAll, pushSessions, sb, sbInsert }) {
   const open = new Map();      // id -> row, for every handoff not yet ended
   const waiters = new Map();   // id -> Set<fn>
+  const opening = new Map();   // id -> when he opened it: its row turning `open` is then his doing, not news to push
 
   const wake = (id) => {
     const ws = waiters.get(id);
@@ -85,7 +91,9 @@ module.exports = function ({ gated, pushAll, pushSessions, sb, sbInsert }) {
     const reopened = before && before.status === 'queued';
     const key = handedOver ? `handoff-${row.id}-handover-${row.updated_at}`
       : reopened ? `handoff-${row.id}-reopen-${row.updated_at}` : `handoff-${row.id}`;
-    if (row.status === 'open' && (!before || before.status !== 'open' || handedOver)) {
+    const his = Date.now() - (opening.get(row.id) || 0) < OPENING_MS;
+    if (row.status === 'open') opening.delete(row.id);
+    if (row.status === 'open' && !his && (!before || before.status !== 'open' || handedOver)) {
       // Retried while the handoff is still open (lib/pushretry.js): the session is stalled until he acts.
       sessionName(row.session).then((name) => pushRetried(pushAll, `[handoff] push for ${row.id}:`, ['handoff', name || 'Handoff', row.note || row.target,
         key, { payload: { handoff_id: row.id, ...(row.session ? { session_id: row.session } : {}) } }],
@@ -135,6 +143,35 @@ module.exports = function ({ gated, pushAll, pushSessions, sb, sbInsert }) {
     } catch (e) {
       console.error(`[handoff] read ${id} failed: ${e.message || e}`);
       logged(res).status(502).json({ error: 'could not read handoff' });
+    }
+  });
+
+  // The session's waiting ask on the Mac, in front or queued: the newest.
+  function macAskOf(session) {
+    let best = null;
+    for (const r of open.values()) {
+      if (r.session !== session || r.driver || !/^mac-/.test(r.target) || !['open', 'queued'].includes(r.status)) continue;
+      if (!best || String(r.created_at) > String(best.created_at)) best = r;
+    }
+    return best;
+  }
+
+  gated.post('/api/handoffs/show', express.json({ limit: '4kb' }), async (req, res) => {
+    const b = req.body || {};
+    if (b.id != null && !uuidOk(String(b.id))) return res.status(400).json({ error: 'bad id' });
+    if (b.id == null && typeof b.session !== 'string') return res.status(400).json({ error: 'id or session required' });
+    try {
+      const h = b.id != null ? await read(String(b.id)) : macAskOf(b.session);
+      if (b.id != null && !h) return res.status(404).json({ error: 'no such handoff' });
+      if (!h || h.driver || !/^mac-/.test(h.target)) return res.json({ ok: true, showing: null });
+      if (h.status !== 'open' && !b.soft) opening.set(h.id, Date.now());
+      const row = { handoff: h.id, target: h.target, seq: h.seq, kind: 'show', params: { soft: b.soft === true },
+        source: String(req.get('user-agent') || '').slice(0, 200) || null };
+      if (!(await sbInsert('handoff_actions', row))) throw new Error('insert into handoff_actions failed');
+      res.json({ ok: true, showing: h.id });
+    } catch (e) {
+      console.error(`[handoff] could not put ${b.id || `session ${b.session}'s ask`} back in front: ${e.message || e}`);
+      logged(res).status(502).json({ error: 'could not record it' });
     }
   });
 

@@ -83,7 +83,9 @@ module.exports = function (ctx) {
   async function workoutDay(date) {
       const hit = workoutDayCache.get(date);
       if (hit && Date.now() - hit.at < WORKOUTDAY_BACKSTOP_MS) return hit.body;
-      const rows = await sbRange(`sets?occurred_at=gte.${date}T00:00:00&occurred_at=lte.${date}T23:59:59&select=id,occurred_at,exercise,weight_lbs,reps&order=occurred_at`);
+      // The day runs 4am to 4am, as it does for the map cell this detail opens from.
+      const next = new Date(Date.parse(`${date}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+      const rows = await sbRange(`sets?occurred_at=gte.${date}T04:00:00&occurred_at=lt.${next}T04:00:00&select=id,occurred_at,exercise,weight_lbs,reps&order=occurred_at`);
       const order = [], byEx = {}, lastAt = {};
       for (const r of rows) {
         if (!byEx[r.exercise]) { byEx[r.exercise] = []; order.push(r.exercise); }

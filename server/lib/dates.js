@@ -31,10 +31,13 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 function localDate(d = new Date()) {
   return d.toLocaleDateString('en-CA', { timeZone: TZ }); // YYYY-MM-DD (TZ is read live, not captured)
 }
+// Today, by the 4am boundary. Read off the wall clock, never by taking four hours from the instant: on the
+// two days a year the clocks change, 4am is three or five hours after midnight.
+const today4am = () => dayBucketOf(etNowString());
 // [start, end) occurred_at bounds for the nutrition day currently in progress.
 function nutritionWindow() {
   const hh = String(DAY_START_HOUR).padStart(2, '0');
-  const dayStart = localDate(new Date(Date.now() - DAY_START_HOUR * 3600000)); // pre-4am → prior day
+  const dayStart = today4am(); // pre-4am → prior day
   const dayEnd = localDate(new Date(Date.parse(dayStart + 'T12:00:00Z') + 86400000));
   return { day: dayStart, start: `${dayStart}T${hh}:00:00`, end: `${dayEnd}T${hh}:00:00` };
 }
@@ -43,7 +46,7 @@ function nutritionWindow() {
 // still counts toward the day that just ended, and "today"/"tomorrow" stay intuitive after midnight
 // (the day after a 1am moment is still "today", not "tomorrow"). YYYY-MM-DD, oldest first.
 function lastNTrainingDays(n) {
-  const today = localDate(new Date(Date.now() - DAY_START_HOUR * 3600000)); // 4am-day (pre-4am → prior day)
+  const today = today4am();
   const anchor = new Date(today + 'T12:00:00Z'); // noon-UTC anchor avoids day flips
   const out = [];
   for (let i = n - 1; i >= 0; i--) {
@@ -56,9 +59,7 @@ function lastNTrainingDays(n) {
 function dayBucketOf(ts) {
   const m = String(ts).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
   if (!m) return String(ts).slice(0, 10);
-  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4] - DAY_START_HOUR, +m[5], +(m[6] || 0));
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - DAY_START_HOUR, +m[5], +(m[6] || 0))).toISOString().slice(0, 10);
 }
 
 // "now" as a naive-local wall-clock timestamp in the display TZ → "YYYY-MM-DDTHH:MM:SS"
@@ -85,5 +86,5 @@ function etStringAt(d) {
 }
 const etNowString = () => etStringAt(new Date());
 
-module.exports = { getTZ, setTZ, DAY_START_HOUR, MON, localDate, nutritionWindow, lastNTrainingDays, dayBucketOf, nowNaiveLocal,
+module.exports = { today4am, getTZ, setTZ, DAY_START_HOUR, MON, localDate, nutritionWindow, lastNTrainingDays, dayBucketOf, nowNaiveLocal,
                    etStringAt, etNowString };

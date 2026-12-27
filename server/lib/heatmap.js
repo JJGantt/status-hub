@@ -2,9 +2,9 @@
 // Workout volume heatmap: per-day set counts laid out as week-columns (GitHub style).
 // Days bucket on the DAY_START_HOUR 4am boundary (same convention as nutrition), so both the
 // "today" cell and the counts roll over at 4am, not calendar midnight.
-const { MON, localDate, dayBucketOf, DAY_START_HOUR } = require('./dates');
+const { MON, today4am, dayBucketOf } = require('./dates');
 
-function buildWorkoutHeatmap(rows, weeks = 18, today = localDate(new Date(Date.now() - DAY_START_HOUR * 3600000))) {
+function buildWorkoutHeatmap(rows, weeks = 18, today = today4am()) {
   const counts = {};
   for (const r of rows || []) { const d = dayBucketOf(r.occurred_at); counts[d] = (counts[d] || 0) + 1; }
   const anchor = new Date(today + 'T12:00:00Z');

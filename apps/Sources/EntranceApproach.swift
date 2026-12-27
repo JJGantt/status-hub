@@ -301,7 +301,7 @@ struct EntranceApproach {
 
     /// Every fix since he parked, however rough and wherever it lands, moves the walk left toward what it says,
     /// weighted by how accurate it claims to be against how sure the estimate already is (a Kalman filter in one
-    /// dimension). A block never throws one out: the garage is under the building.
+    /// dimension). A block never throws one out: he is in the lot outside, and the fix is wrong.
     private mutating func located(_ at: LatLng, accuracy: Double, t: TimeInterval, steps: Int, driving: Bool) {
         guard accuracy > 0, let door = doors[tuning.carDoor], driving || car != nil else { return }
         let p = Self.project(at, origin), wrong = accuracy * accuracy
@@ -368,7 +368,7 @@ struct EntranceApproach {
     }
 
     /// He rode the elevator down at `t`, known only once the ride is over: what the GPS said before it, upstairs,
-    /// is not a trip out. The car is kept: driving down into the garage can read as a ride.
+    /// is not a trip out. The car is kept: the barometer can read driving in as a ride down.
     mutating func rodeDown(at t: TimeInterval) {
         turn = turn.filter { $0.value.t > t }
         back = back.filter { turn[$0] != nil }

@@ -230,7 +230,7 @@ module.exports = function (ctx) {
   });
 
   // The phone decided he reaches `door` within the lead time (`trigger` gps, or car: the
-  // walk from the garage, timed by his steps), or he is climbing its entrance
+  // walk from where he parked), or he is climbing its entrance
   // steps (`trigger` steps, a second race in case the first missed). With door_unlock_modes.lobby on, a race
   // starts for that door; off, it is only recorded (the dry run). Each is a lobby_approaches row.
   gated.post('/api/lobby/approaches', express.json(), async (req, res) => {

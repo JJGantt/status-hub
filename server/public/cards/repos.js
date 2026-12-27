@@ -14,6 +14,7 @@ import { openScreen } from '../screen.js';
 import { mountContent, mountLive } from '../sessiontabs.js';
 import { placeholderStore } from '../placeholders.js';
 import { hidingStore } from '../hiding.js';
+import { readMarks, newestReply } from '../readmarks.js';
 import { mergeList, markOrchRead } from '../sessionlist.js';
 import { orchThread } from '../orchthread.js';
 import { placeAt, checkOrder } from '../threadorder.js';
@@ -112,6 +113,8 @@ function adoptFrame(payload) {
 
 // Rows hidden with the × stay out of every paint until the hub's list drops them (public/hiding.js).
 const hiding = hidingStore();
+// Replies shown in the session view stay read in every paint (public/readmarks.js).
+const marks = readMarks();
 
 // The orchestrator row's working sweep: set by the hub thread's activity frames, cleared by the run's end.
 // A run that never reports an end must not sweep for ever, the same five minutes the conversation box allows.
@@ -155,7 +158,7 @@ function paintList() {
   if (!el || !last || cur) return;
   if (touching) { owed = true; return; }
   owed = false;
-  const s = hiding.filter(last.sessions);
+  const s = marks.filter(hiding.filter(last.sessions));
   if (!s || (!(s.resident || []).length && !(s.evicted || []).length && !s.orchestrator)) {
     if (drawn !== '') { el.innerHTML = ''; drawn = ''; }
     return;
@@ -249,6 +252,8 @@ function keep(payload) {
   cur.head.prompt = now.prompt || null;
   cur.head.handoff = now.handoff || null;
   cur.head.tabs = now.tabs || [];
+  cur.head.reply_at = now.reply_at || cur.head.reply_at;
+  readOpen();
   paintAsk();
   paintTabs();
   const bg = now.background || null;
@@ -619,6 +624,7 @@ function paintBody() {
       '</div></div>' });
   }
   cur.scroll.change(() => syncKeyed(body, items));
+  readOpen();
 }
 
 // The user's words into the open conversation. The text stays in the box until the hub has taken it, and a
@@ -861,11 +867,21 @@ function shotsHtml(names) {
     : '';
 }
 
-// Opening one reads its reply — see `unread` in buildSessions. Fire and forget: the list re-renders
-// off the push the hub sends back, and a failed stamp only means the mark stays up.
-function markSeen(id) {
-  fetch('/api/sessions/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id }) }).catch(() => {});
+// The open session's newest reply is read once it is on screen (`unread` in buildSessions): run on every
+// paint of the thread, so a reply landing while the view is open is read as it lands, and again when the pane
+// or the app comes into view, since a session left open behind another pane is not being read. The hub is told
+// which reply, and once per reply.
+function readOpen() {
+  const at = cur, el = document.getElementById('repospane');
+  if (!at || at.orch || !el || document.visibilityState !== 'visible') return;
+  const box = el.getBoundingClientRect(), mid = window.innerWidth / 2;
+  if (!(box.left < mid && box.right > mid)) return;
+  const reply = newestReply(at.events, at.head && at.head.reply_at);
+  if (!marks.note(at.key, reply)) return;
+  fetch('/api/sessions/seen', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: at.id, at: new Date(reply).toISOString() }) })
+    .then((r) => { if (!r.ok) throw new Error('answered ' + r.status); })
+    .catch((e) => { marks.undo(at.key, reply); paintList(); console.error('sessions: marking a session read failed', e); });
 }
 
 const SPEAK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M19 5a10 10 0 0 1 0 14"></path></svg>';
@@ -883,7 +899,6 @@ async function openSession(id) {
   const tapped = rows.find((r) => r.id === id);
   const live = tapped && rows.find((r) => r.status === 'resident' && keyOfRow(r) === keyOfRow(tapped));
   const rowId = (live || tapped || { id }).id;
-  markSeen(rowId);
   const ticket = ++opening;
   let d;
   try {
@@ -1236,6 +1251,7 @@ function mount() {
   let paneSeen = true;
   if (pane && 'IntersectionObserver' in window) {
     new IntersectionObserver((es) => {
+      readOpen();
       const seen = es[es.length - 1].intersectionRatio > 0.5;
       if (seen === paneSeen) return;
       paneSeen = seen;

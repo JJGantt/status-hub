@@ -82,7 +82,7 @@ records alone learns of a mid-turn prompt minutes late or never — which is the
 most needs it. `sessionWatch` sends its `said` frame off the `enqueue` record and remembers the text,
 so the user record that follows does not say it twice.
 
-| `seen_at` | when the last reply was READ. A row is unread while `reply_at` is newer (or `seen_at` is null), which is what every session list flags. On the row rather than per device: the phone, the wall and the Mac share one list, so reading an answer on any of them has read it. Two things stamp it — opening the session in the hub (`POST /api/sessions/seen`), and its Terminal tab coming frontmost on the Mac (Hammerspoon `session-read.lua` → the orchestrator's `markTtyRead`) |
+| `seen_at` | when the last reply was READ. A row is unread while `reply_at` is newer (or `seen_at` is null), which is what every session list flags. On the row rather than per device: the phone, the wall and the Mac share one list, so reading an answer on any of them has read it. Two things stamp it — the reply being on screen in a session view, at the opening or when it lands while the view is open (`POST /api/sessions/seen`; the phone sends the reply's own time as `at` and that is the stamp, the watch sends none and is stamped now), and its Terminal tab coming frontmost on the Mac (Hammerspoon `session-read.lua` → the orchestrator's `markTtyRead`) |
 | `mirror_offset` / `mirror_at` | how much of the transcript is in the `transcripts` bucket |
 | `command_id` | the dispatch or resume that created it — how a follow-up resolves its target |
 

@@ -696,8 +696,8 @@ it says between calls; `done` with the whole reply and its prompt. **Each become
 conversation's list** — `logFrame` — and goes out as an `ev` frame with its seq; see the event log
 below) ·
 `/api/sessions` (live desk sessions + the follow-up `focus`; `?brief=1`, the watch's, drops every row's `last_reply`; each row carries
-`unread`, a finished reply nobody has opened) · `/api/sessions/seen` (opening one stamps
-`desk_sessions.seen_at`, which is what clears it on every surface) ·
+`unread`, a finished reply nobody has opened) · `/api/sessions/seen` (a reply on screen in a session view stamps
+`desk_sessions.seen_at` with that reply's time, `at`, never backwards, which is what clears it on every surface) ·
 `/api/session-stream` (SSE: `ev` — one event of a conversation's list, with its seq and the hub's
 epoch; `sessions`, the whole `/api/sessions` payload, pushed whenever `desk_sessions`/
 `desk_pins` change — see SESSIONS.md §10; and, until the

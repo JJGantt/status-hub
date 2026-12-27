@@ -741,13 +741,16 @@ user pinned — pins are a set, and they head every list, most recently pinned f
 session (the most recently pinned, else the most recently active running one), framed white only on the
 walls, because they show its answer below the list; the phone and the watch do not mark it.
 `unread` is a finished answer nobody has opened: `buildSessions` sets it from `reply_at` being newer
-than `seen_at`, so tool calls and thoughts never raise it and only a completed reply does. Opening
-the session stamps `seen_at` (`POST /api/sessions/seen`), on the row rather than per device — and the newest
+than `seen_at`, so tool calls and thoughts never raise it and only a completed reply does. A reply
+ON SCREEN in the session view is read, whether it was there at the opening or landed while the view was open
+(`readOpen` in cards/repos.js, run on every paint of the thread and when the pane or the app comes into view;
+`public/readmarks.js` keeps it read in the list while the hub catches up). That
+stamps `seen_at` with the reply's own time (`POST /api/sessions/seen`), on the row rather than per device — and the newest
 stamp on ANY row of the conversation counts, because every resume and every move writes a new row
 carrying the old reply with no `seen_at`, which otherwise shows a read reply as unread again (`hidden_at`
 likewise) — because
 the phone and the wall are looking at one list and reading an answer on either means it has been
-read. Two things stamp it: opening the session in the hub, and — on the Mac — its Terminal tab being
+read. Two things stamp it: the reply shown in the hub's session view, and — on the Mac — its Terminal tab being
 frontmost, which Hammerspoon reports the moment it changes (`~/.hammerspoon/session-read.lua` → the
 orchestrator's `POST /session-read` → `markTtyRead`). The terminal's own BELL
 cannot be read or cleared: Terminal.app sets it from a BEL character and clears it when the tab is

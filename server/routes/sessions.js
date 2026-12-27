@@ -251,6 +251,7 @@ module.exports = function (ctx) {
       // session that is actually owed attention. Decided here rather than in the cards because three
       // surfaces draw these rows, and a rule they each re-derive is one they will disagree about.
       unread: !!s.reply_at && Date.parse(s.reply_at) > seenOf(s),
+      reply_at: s.reply_at,      // which reply that is, so a page that has shown it knows it has (public/readmarks.js)
       incident: isIncident(s),
       codex: isCodex(s),
       // Which machine holds it, as the colour of the thin bar on the right of every row. Decided here so
@@ -319,9 +320,11 @@ module.exports = function (ctx) {
     };
   }
 
-  // Opening a session's conversation is what reads its reply. Stamped from whichever surface opened it,
+  // A reply shown in a session's conversation has been read. Stamped from whichever surface showed it,
   // because the list is one list — reading an answer on the phone means it has been read, and the wall
-  // should stop flagging it.
+  // should stop flagging it. `at` is the reply that was shown, and the stamp is exactly that: a newer reply
+  // the surface had not drawn stays unread, and a host's clock running ahead of the hub's cannot leave a
+  // read one unread. It only moves forward. Without `at` (the watch) everything up to now is read.
   gated.post('/api/sessions/seen', express.json(), async (req, res) => {
     try {
       const id = String((req.body && req.body.id) || '');
@@ -333,7 +336,9 @@ module.exports = function (ctx) {
         res.json({ ok: true });
         return pushSessions();
       }
-      await sbWrite(`desk_sessions?id=eq.${encodeURIComponent(id)}`, 'PATCH', { seen_at: new Date().toISOString() });
+      const shown = Date.parse(req.body.at);
+      const stamp = new Date(Number.isFinite(shown) ? shown : Date.now()).toISOString();
+      await sbWrite(`desk_sessions?id=eq.${encodeURIComponent(id)}&or=${encodeURIComponent(`(seen_at.is.null,seen_at.lt."${stamp}")`)}`, 'PATCH', { seen_at: stamp });
       res.json({ ok: true });
       pushSessions();   // the mark clears on every open list, not just the one that read it
     } catch (e) { fail(res, e); }

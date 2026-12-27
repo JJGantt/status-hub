@@ -60,7 +60,10 @@ async function open(hub, inject) {
   await cdp('Network.setCookie', { name: 'hub', value: h.DEVICE_TOKEN, url: hub.base });
   if (inject) { await cdp('Page.enable'); await cdp('Page.addScriptToEvaluateOnNewDocument', { source: inject }); }
   await cdp('Page.navigate', { url: hub.base + '/' });
-  for (let i = 0; i < 100 && !(await js('!!window.__showPane').catch(() => false)); i++) await sleep(50);
+  const up = () => js('!!window.__showPane').catch(() => false);
+  for (let i = 0; i < 600; i++) { if (await up()) return; await sleep(50); }
+  throw new Error('the page never started in 30 s: ' + await js(`JSON.stringify({ url: location.href, state: document.readyState,
+    scripts: performance.getEntriesByType('resource').filter((r) => r.initiatorType === 'script').map((r) => [r.name, r.responseStatus]) })`));
 }
 async function close() {
   if (ws) ws.close();

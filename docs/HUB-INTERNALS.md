@@ -174,6 +174,8 @@ not how a module gets loaded any more.
 
 The bundle is built inside the Docker image, not committed, so what a machine serves cannot be stale
 against the source it was built from. Locally, `npm run build` before `npm start`.
+`build.js` renames each finished file into `public/dist` rather than emptying the folder first: the browser tests
+run in parallel and each one builds, so a page can be loading its script while another build runs.
 
 One bundle PER PAGE, never one per entry module. Several pages share `core.js`, `shared.js` and
 `voiceagent.js`, and those hold state that must exist exactly once on a page — the activity-popup

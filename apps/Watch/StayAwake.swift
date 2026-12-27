@@ -91,7 +91,10 @@ final class StayAwake {
             if !holding { hold += 1; cutOffArmed = false; Hub.log("stay-awake", ["on": true]) }
             holding = true
         } catch {
+            // Nothing is held any more, so the next start puts the tap back rather than running without one.
             engine.inputNode.removeTap(onBus: 0)
+            holding = false
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
             Hub.log("stay-awake-failed", ["error": String(describing: error).prefix(120).description])
         }
     }

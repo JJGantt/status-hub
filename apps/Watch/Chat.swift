@@ -530,10 +530,17 @@ final class Chat: ObservableObject {
 
     /// The inbox's "Mark all read": every unread answer cleared here at once, and on the hub.
     func markAllRead() {
-        readHere.formUnion(unread.map(\.id))
+        let ids = unread.map(\.id)
+        readHere.formUnion(ids)
         Hub.log("read-all")
         Task {
-            do { try await Hub.readAll() } catch { Hub.log("read-all-failed", ["error": "\(error)"]) }
+            let trips = Hub.requestMark()
+            do { try await Hub.readAll() } catch {
+                Hub.log("read-all-failed", ["error": "\(error)"])
+                // Each is owed on its own, as a single read is, and goes when the app is next in front.
+                let away = Hub.backgrounded(error, since: trips)
+                for id in ids where owedReads.failed(id, backgrounded: away, inFront: Hub.foreground.withLock({ $0 })) { sendRead(id) }
+            }
         }
     }
 

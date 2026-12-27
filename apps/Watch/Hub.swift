@@ -797,7 +797,8 @@ enum Hub {
     /// **Every batch carries the battery**, which is how the walls' battery hairline learns it (server
     /// lib/watchbattery.js). watchOS gives an app no battery-change event and nothing can ask the watch,
     /// so the moments the app is already talking to the hub are the moments it is read.
-    fileprivate static func sendLog(_ lines: [String]) async -> Bool {
+    /// `refused` is the hub answering that it will never take these lines; anything else unsent is tried again.
+    fileprivate static func sendLog(_ lines: [String]) async -> LogAnswer {
         let objects = lines.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
         let battery = await MainActor.run { () -> [String: Any] in
             let device = WKInterfaceDevice.current()
@@ -805,7 +806,12 @@ enum Hub {
             return ["level": Double(device.batteryLevel),
                     "charging": device.batteryState == .charging || device.batteryState == .full]
         }
-        return (try? await call("/api/clientlog", method: "POST", body: ["lines": objects, "battery": battery], timeout: 20)) != nil
+        do {
+            _ = try await call("/api/clientlog", method: "POST", body: ["lines": objects, "battery": battery], timeout: 20)
+            return .taken
+        } catch HubError.status(let code) where (400..<500).contains(code) && ![401, 403, 408, 429].contains(code) {
+            return .refused(code)
+        } catch { return .unsent }
     }
 
     /// A gesture capture (`GestureLab`), stored by the hub in the gesture-captures bucket. Answers with
@@ -976,6 +982,9 @@ enum Hub {
 /// The log lines the hub has not acknowledged yet, oldest first, kept in UserDefaults so they survive
 /// the app being closed. Sent in batches; a batch leaves only once the hub has answered for it. Capped,
 /// oldest dropped: a watch offline for days must not grow this without end.
+/// What became of a batch of log lines handed to the hub.
+enum LogAnswer { case taken, refused(Int), unsent }
+
 actor LogOutbox {
     static let shared = LogOutbox()
     private static let key = "log_outbox"
@@ -995,14 +1004,33 @@ actor LogOutbox {
         guard !flushing else { return }
         flushing = true
         defer { flushing = false }
+        // Lines still to go one at a time, because the batch they were in was refused.
+        var singly = 0
         while true {
             let lines = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
             guard !lines.isEmpty else { return }
-            let sending = Array(lines.prefix(Self.batch))
-            guard await Hub.sendLog(sending) else { return }
-            // Lines added while the batch was in the air are behind it, so only its own count goes.
-            let now = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
-            UserDefaults.standard.set(Array(now.dropFirst(min(sending.count, now.count))), forKey: Self.key)
+            let sending = Array(lines.prefix(singly > 0 ? 1 : Self.batch))
+            switch await Hub.sendLog(sending) {
+            case .unsent: return
+            case .taken: drop(sending)
+            case .refused(let code):
+                // One line the hub will not take must not hold back every line behind it: the batch is sent
+                // line by line, and only the refused line goes, leaving a line that says so.
+                if sending.count > 1 { singly = sending.count; continue }
+                drop(sending)
+                if !sending[0].contains(Self.failedEvent) { Hub.log(Self.failedEvent, ["status": code, "bytes": sending[0].utf8.count]) }
+            }
+            if singly > 0 { singly -= 1 }
         }
+    }
+    private static let failedEvent = "log-line-failed"
+
+    /// Takes sent lines off the front. Lines added meanwhile are behind them, and at the cap those additions
+    /// pushed some of the sent ones off already, so only what is still there of them goes.
+    private func drop(_ sent: [String]) {
+        let now = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
+        var n = min(sent.count, now.count)
+        while n > 0, !now.prefix(n).elementsEqual(sent.suffix(n)) { n -= 1 }
+        UserDefaults.standard.set(Array(now.dropFirst(n)), forKey: Self.key)
     }
 }

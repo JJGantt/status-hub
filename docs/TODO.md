@@ -153,7 +153,6 @@ changing anything. File and line are as of that day.
 - Several fallbacks still log with `console.log`.
 
 **Lists and push**
-- A surf alarm whose item PATCH fails makes a second item on the next decision.
 - A snooze across the fall-back hour. `opensContext` (routes/voicemessages.js) takes four hours from the
   instant, so on a clock-change day a conversation context turns over an hour off; the worker's
   `recent_context` has to change with it.
@@ -161,10 +160,7 @@ changing anything. File and line are as of that day.
 - Decision for Jared: a timer or alarm put on a scored list earns points when the hub ends it.
 
 **Phone page**
-- cards/sessions.js:85 rebuilds the list's `innerHTML` on every frame, which can swallow a tap in progress.
-- Showing a session waits on the network before anything is drawn (repos.js:204, :832).
 - Two EventSources on `/api/session-stream` (cards/sessions.js:230, cards/repos.js:512).
-- A page error raised offline is lost: the beacon has no outbox (shared.js:18, :29, :353).
 - `trace()` in voiceagent.js:338 and `/api/tapdebug` (settings.js:102) are debugging left in.
 
 **Cards and walls**
@@ -175,15 +171,12 @@ changing anything. File and line are as of that day.
   cards/dayline.js:467 uses the device's date, not the server's.
 
 **Watch app**
-- Hub.swift `LogOutbox` (:979-1001): a 4xx answer blocks the queue for good, and `dropFirst(count)` after
-  an await can drop lines added meanwhile.
-- Chat.swift:532-538: a failed mark-all-read is not retried. StayAwake.swift:93-96: a failed start leaves
-  `holding` set. Remote.swift:127: play/pause waits on the hub.
+- Remote.swift:127: play/pause shows nothing until the hub answers.
 - Sources/WatchWorkout.swift:31-43 posts with `URLSession.shared`, outside the failure reporting.
 - No outbox survives the app being killed; `hubPatience` is defined twice; WorkoutHold builds dates in
   the device's zone.
-- The alarm and stream fixes of 2026-12-27 (Alarm.swift, Hub.swift `listen`) are in the source and reach
-  the watch with the next build.
+- The fixes of 2026-12-27 (Alarm.swift, Hub.swift `listen` and `LogOutbox`, Chat.swift, StayAwake.swift)
+  are in the source and reach the watch with the next build.
 
 **iPhone app**
 - StatusHubApp.swift: the script message handlers check neither frame nor origin, capture permission is

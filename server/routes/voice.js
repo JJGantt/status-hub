@@ -387,14 +387,21 @@ module.exports = function (ctx) {
   // Uploads in the air, which a restart would cut off: `deploy.sh` waits for this to reach zero
   // (GET /api/voice-inflight) after the microphones are free, since a clip is still uploading after
   // its recording has ended and released `voice_muted`.
+  // A clip is still being stored after its upload has been answered (`keepClip`), so that counts too.
   let voiceInflight = 0;
+  const ALT_WAIT_MS = Number(process.env.ALT_WAIT_MS) || 3000;
+  // `p`, or null once `ms` have passed without it (`late` is told).
+  const within = (p, ms, late) => {
+    let t;
+    return Promise.race([p, new Promise((r) => { t = setTimeout(() => { late(); r(null); }, ms); })]).finally(() => clearTimeout(t));
+  };
   const inflight = (req, res, next) => {
     voiceInflight++;
     let done = false;
     res.on('close', () => { if (!done) { done = true; voiceInflight--; } });
     next();
   };
-  gated.get('/api/voice-inflight', (req, res) => res.json({ inflight: voiceInflight }));
+  gated.get('/api/voice-inflight', (req, res) => res.json({ inflight: voiceInflight + clipUploads.size }));
   gated.post('/api/voice-command', inflight, async (req, res) => {
     const tmp = path.join(os.tmpdir(), 'voice-' + crypto.randomUUID());
     let short = null;   // the pause-shortened copy of a locked clip, removed with tmp
@@ -541,7 +548,10 @@ module.exports = function (ctx) {
           .catch((e) => { console.warn(`[voice-command] second transcriber failed: ${e.message || e}`); return null; });
         ({ transcript, segments } = await transcribe(file, type, GROQ_API_KEY, { model: whisperModel }));
         timing.stt_ms = since(tStt);
-        let other = second && (await second);
+        // Its answer comes with the first's (1.3 s behind at the very worst of 164 commands), so past ALT_WAIT_MS
+        // it is stuck, and a command that has its words does not wait out its 30 s timeout.
+        let other = second && await (transcript ? within(second, ALT_WAIT_MS, () =>
+          console.warn(`[voice-command] second transcriber still silent ${ALT_WAIT_MS / 1000}s after the first; the command goes without it`)) : second);
         timing.stt_both_ms = since(tStt);
         // NO WORDS FROM THE FIRST MODEL IS NOT YET NO WORDS. Turbo can return nothing for a clip full of
         // speech, once, and the same clip sent again comes back whole: a 19.7s dictation at -19 dB was lost

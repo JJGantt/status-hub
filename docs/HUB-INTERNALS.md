@@ -2329,7 +2329,7 @@ Fly keeps minutes of them. Writers merge keys with `rpc/voice_timing` (or, for t
 | `hub_end` | hub | the hub ended the recording itself because the TV was holding it open: `why` (`quiet` or `model`), `at_s` (seconds of audio), `quiet_s` (since the last word), `checks`, `told` (watches listening) |
 | `audio_in_ms` | hub | from arrival until the audio was all on disk |
 | `probe_ms` | hub | measuring how much audio the file holds (the damaged-capture check): counted from the frames for streamed audio, read from the MP4's boxes for an upload (ffmpeg for any other format) |
-| `stt_ms`, `stt_alt_ms`, `stt_both_ms` | hub | the primary Whisper, the second opinion, and both (the enqueue waits for both) |
+| `stt_ms`, `stt_alt_ms`, `stt_both_ms` | hub | the primary Whisper, the second opinion, and both (the enqueue waits for both, the second at most 3 s past the first) |
 | `verify_ms` | hub | the voiceprint check, listeners only |
 | `hub_enqueued`, `hub_ms`, `bytes`, `clip_s` | hub | the row was written; total hub time; audio size; clip length in seconds, when the recorder sent it |
 | `watch_sent`, `watch_sent_ms` | watch, via `/api/clientlog` | the watch had the request id; `ms` from the end of recording |

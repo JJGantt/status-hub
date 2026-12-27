@@ -3,7 +3,8 @@
 **Switched off for now:** `routes/ci.js` passes no `startSessions`, so a failure is recorded in `ci_runs`
 (`routed = held:sessions off`), logged, and starts no session at all. The failure still reaches the ops
 responder through GitHub's run-failed email: gmail-watcher's triage skips that mail only for a run whose
-`routed` names a session, so a held one is reported as is and opens an incident. Passing `startSessions: true`
+`routed` names a session, so a held one is reported as is and opens an incident. A failed run started by hand
+(`workflow_dispatch`) is left to whoever started it: its mail is counted as an occurrence, not raised. Passing `startSessions: true`
 turns on what the rest of this page describes.
 
 GitHub Actions runs each repo's tests on every push to `main`. A failed run starts one new session in the
@@ -62,6 +63,7 @@ GitHub Actions run ──workflow_run webhook──▶ POST /api/ci/github ─�
   which reading a private repo's runs needs). If it is ever replaced, the new one needs `repo` (a
   fine-grained token: Actions read, Contents read): `fly secrets set GH_TOKEN="$(gh auth token)" -a jared-status-hub`.
 - **The webhook, per repo:** `bin/ci-webhooks` adds it to every JJGantt repo that has workflows, and
-  updates one already there. Run it again after giving a repo its first workflow.
+  updates one already there. Run it again after giving a repo its first workflow. Until
+  then the hub records none of its runs, and a failure's mail says the hub has no record of it.
 
 The tables `ci_pushes` and `ci_dispatches` are inert: nothing writes or reads them any more.

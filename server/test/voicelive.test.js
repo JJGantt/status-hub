@@ -81,11 +81,21 @@ test('a broken stream whose watch sends the recording within the grace is not re
   const id = crypto.randomUUID();
   await stream(id, [frame('A', Buffer.from('xx')), frame('A', Buffer.from('yy'))], { cut: true });
   await settled(id);
-  await fromLive(id);
+  await hub.req(`/api/voice-command?live=${id}&dur=1&client_msg_id=${crypto.randomUUID()}&source=watch-cmd`,
+    { method: 'POST', headers: { 'X-Hub-Token': h.DEVICE_TOKEN, 'Content-Type': 'audio/mp4' }, body: Buffer.from('clip') });
   await pause(GRACE_MS * 3);
   assert.ok(hub.output().includes(`[voice-live] ${id} lost: the watch sent the recording itself`));
   assert.ok(!hub.output().includes(`[voice-live] ${id} lost: no recording from the watch`));
   assert.equal(lostRows(id).length, 0);
+});
+
+test('a broken stream is still recovered when the watch was asked for the clip and it never came', async () => {
+  const id = crypto.randomUUID();
+  await stream(id, [frame('A', Buffer.from('xx')), frame('A', Buffer.from('yy'))], { cut: true });
+  await settled(id);
+  assert.equal((await fromLive(id)).status, 409);
+  for (let i = 0; i < 60 && !lostRows(id).length; i++) await pause(50);
+  assert.equal(lostRows(id).length, 1);
 });
 
 test('a broken stream the watch never follows up is reported once the grace has passed', async () => {

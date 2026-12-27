@@ -111,7 +111,7 @@ module.exports = function (ctx) {
       // 16k mono, which is what ECAPA is fed everywhere else in the pipeline.
       await new Promise((resolve, reject) => {
         execFile('ffmpeg', ['-v', 'error', '-y', '-i', file, '-ac', '1', '-ar', '16000', wav],
-          (e) => (e ? reject(e) : resolve()));
+          { timeout: 60 * 1000, killSignal: 'SIGKILL' }, (e) => (e ? reject(e) : resolve()));
       });
       const put = await fetch(`${SUPABASE_URL}/storage/v1/object/${object}`, {
         method: 'POST',
@@ -408,6 +408,7 @@ module.exports = function (ctx) {
     // A watch command names the stream it was recorded through. Noted first, before anything can answer
     // early: it is what tells a broken stream's grace that the watch delivered the recording itself.
     const liveRef = String(req.query.live || '');
+    let inHand = false;   // the hub holds this command's audio, or already ran the command
     if (LIVE_ID.test(liveRef)) {
       const recovered = brokenStreams.sent(liveRef);
       if (recovered) timing.supersedes = recovered;
@@ -419,7 +420,7 @@ module.exports = function (ctx) {
       const dry = String(req.query.dry || '') === '1';
       const msgId = String(req.query.client_msg_id || '').slice(0, 64);
       release = await claimMsgId(dry ? '' : msgId);
-      if (!release) { req.resume(); return res.json({ enqueued: true, duplicate: true, id: seenMsgIds.get(msgId) }); }
+      if (!release) { inHand = true; req.resume(); return res.json({ enqueued: true, duplicate: true, id: seenMsgIds.get(msgId) }); }
       // The navbar mic sends ?quick=1, which tags the request's source `web-quick`.
       const quick = String(req.query.quick || '') === '1';
       // A listener names itself, so a new device is a label rather than a code change here. Unknown or
@@ -444,7 +445,7 @@ module.exports = function (ctx) {
       // streamed — makes this upload a duplicate, unless the upload holds clearly more than the stream did.
       const streamIds = String(req.query.streams || '').split(',').filter((v) => LIVE_ID.test(v)).slice(0, 16);
       const used = await consumeStreams(streamIds, dur);
-      if (used && !dry) { req.resume(); return res.json({ enqueued: true, duplicate: true, id: used }); }
+      if (used && !dry) { inHand = true; req.resume(); return res.json({ enqueued: true, duplicate: true, id: used }); }
       let ct = String(req.headers['content-type'] || 'audio/webm');
       if (fromLive) {
         req.resume();
@@ -475,6 +476,7 @@ module.exports = function (ctx) {
       timing.audio_in_ms = since(t0);
       const { size } = await fs.promises.stat(tmp);
       if (!size) return res.status(400).json({ error: 'no audio' });
+      inHand = true;
       // A CLIP THAT HOLDS A FRACTION OF WHAT WAS RECORDED IS STILL A COMMAND. The phone's capture can drop
       // most of its frames while still producing a valid file: 36.7s of talking came up as 4.2s of chopped
       // fragments, one frame kept in about nine. Only the device knows how long it recorded, so the check
@@ -495,6 +497,7 @@ module.exports = function (ctx) {
         if (heldS == null) return false;
         if (fromLive && heldS < dur - LIVE_SHORT_S) {
           console.log(`[voice-command] live audio holds ${heldS.toFixed(2)}s of ${dur.toFixed(1)}s; asking for the clip`);
+          inHand = false;
           res.status(409).json({ upload: true, why: 'short', held_s: +heldS.toFixed(2), dur });
           return true;
         }
@@ -589,7 +592,9 @@ module.exports = function (ctx) {
       try { prefix = decodeURIComponent(String(req.headers['x-voice-prefix'] || '')).trim().slice(0, 8000); } catch (e) {
         console.error(`[voice] ${source} command: the words said before its interruption are lost, their header did not decode:`, e);
       }
-      if (prefix && !untranscribed) {
+      // An untranscribed clip's row carries them as its transcript, and the Mac's Whisper adds the clip's
+      // own words after them (voice-pipeline transcribe_local).
+      if (prefix) {
         transcript = transcript ? `${prefix} ${transcript}` : prefix;
         if (alt) alt = `${prefix} ${alt}`;
       }
@@ -672,7 +677,7 @@ module.exports = function (ctx) {
         // The Mac needs the clip before it can do anything, so it is kept BEFORE the answer here, and the
         // row only becomes claimable for it once `audio` is on it.
         await keepClip(id, tmp, ct, size, dur);
-        return res.json({ transcript: '', enqueued: true, id, untranscribed: true });
+        return res.json({ transcript, enqueued: true, id, untranscribed: true });
       }
       res.json({ transcript, enqueued: true, id, ...(damaged ? { capture: 'damaged', ...damaged } : {}) });
       await keepClip(id, tmp, ct, size, dur);   // before the finally below deletes the temp file
@@ -684,6 +689,7 @@ module.exports = function (ctx) {
       // the Mac's Whisper writes its words, and its update reaches every screen as a `request` frame.
       if (id) heardEnd(id, null);
       if (release) release();
+      if (!inHand && LIVE_ID.test(liveRef)) brokenStreams.unsent(liveRef);
       fs.promises.unlink(tmp).catch(() => {});
       if (short) fs.promises.unlink(short.file).catch(() => {});
     }
@@ -1041,7 +1047,7 @@ module.exports = function (ctx) {
       if (e.type === 'aac') {
         await fs.promises.writeFile(`${base}.aac`, audio);
         await new Promise((resolve, reject) => execFile('ffmpeg', ['-v', 'error', '-y', '-f', 'aac', '-i', `${base}.aac`, '-c', 'copy', '-f', 'mp4', file],
-          (err) => (err ? reject(err) : resolve())));
+          { timeout: 60 * 1000, killSignal: 'SIGKILL' }, (err) => (err ? reject(err) : resolve())));
       } else await fs.promises.writeFile(file, e.type === 'wav' ? chunked.sealWav(audio) : audio);
       const object = `lost/${e.id}.${ext}`;
       const put = await fetch(`${SUPABASE_URL}/storage/v1/object/${CLIP_BUCKET}/${object}`, {
@@ -1111,7 +1117,7 @@ module.exports = function (ctx) {
   async function aacToM4a(audio, base) {
     await fs.promises.writeFile(`${base}.aac`, audio);
     await new Promise((resolve, reject) => execFile('ffmpeg', ['-v', 'error', '-y', '-f', 'aac', '-i', `${base}.aac`, '-c', 'copy',
-      '-f', 'mp4', `${base}.m4a`], (e) => (e ? reject(e) : resolve())));
+      '-f', 'mp4', `${base}.m4a`], { timeout: 60 * 1000, killSignal: 'SIGKILL' }, (e) => (e ? reject(e) : resolve())));
   }
   const endDeps = {
     now: () => Date.now(),
@@ -1128,7 +1134,7 @@ module.exports = function (ctx) {
     async levels(audio) {
       const pcm = await new Promise((resolve, reject) => {
         const p = execFile('ffmpeg', ['-v', 'error', '-f', 'aac', '-i', 'pipe:0', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'],
-          { encoding: 'buffer', maxBuffer: 64 << 20 }, (e, out) => (e ? reject(e) : resolve(out)));
+          { encoding: 'buffer', maxBuffer: 64 << 20, timeout: 60 * 1000, killSignal: 'SIGKILL' }, (e, out) => (e ? reject(e) : resolve(out)));
         p.stdin.end(audio);
       });
       const n = Math.floor(pcm.length / 2);
@@ -1207,7 +1213,7 @@ module.exports = function (ctx) {
     try {
       await fs.promises.writeFile(raw, end.audio);
       await new Promise((resolve, reject) => execFile('ffmpeg', ['-v', 'error', '-y', '-f', 'aac', '-i', raw, '-c', 'copy', '-f', 'mp4', file],
-        (e) => (e ? reject(e) : resolve())));
+        { timeout: 60 * 1000, killSignal: 'SIGKILL' }, (e) => (e ? reject(e) : resolve())));
       return { ok: true, heldS: adtsSeconds(end.audio), endWaitMs, remuxMs: Date.now() - t - endWaitMs, settledVsAsk,
         lastByteVsAsk: s.lastByteAt ? s.lastByteAt - t : null };
     } catch (e) {
@@ -1321,7 +1327,7 @@ module.exports = function (ctx) {
       try {
         await fs.promises.writeFile(raw, audio);
         await new Promise((resolve, reject) => execFile('ffmpeg', ['-v', 'error', '-y', '-f', 'aac', '-i', raw, '-c', 'copy', m4a],
-          (e) => (e ? reject(e) : resolve())));
+          { timeout: 60 * 1000, killSignal: 'SIGKILL' }, (e) => (e ? reject(e) : resolve())));
         const object = `lost/${meta.id}.m4a`;
         const put = await fetch(`${SUPABASE_URL}/storage/v1/object/${CLIP_BUCKET}/${object}`, {
           method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'audio/mp4' },
@@ -1392,15 +1398,16 @@ module.exports = function (ctx) {
         headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ prefix: '', limit: 1000, sortBy: { column: 'created_at', order: 'asc' } }),
       });
-      if (!r.ok) return;
+      if (!r.ok) throw new Error(`list -> ${r.status}`);
       const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
       const old = (await r.json()).filter((o) => o.name && Date.parse(o.created_at) < cutoff).map((o) => o.name);
       if (!old.length) return;
-      await fetch(`${SUPABASE_URL}/storage/v1/object/${ATT_BUCKET}`, {
+      const d = await fetch(`${SUPABASE_URL}/storage/v1/object/${ATT_BUCKET}`, {
         method: 'DELETE',
         headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ prefixes: old }),
       });
+      if (!d.ok) throw new Error(`delete -> ${d.status}`);
       console.log(`attachment sweep: deleted ${old.length} object(s) older than 7 days`);
     } catch (e) { console.error('attachment sweep failed:', e.message || e); }
   }

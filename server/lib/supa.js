@@ -4,6 +4,10 @@
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL } = ctx;
   const READ_RETRY_MS = ctx.READ_RETRY_MS ?? 300;
+  // Every request here ends: one Supabase never answers fails after this long, and is handled like any other
+  // failure, instead of holding its caller (and whatever waits on that) for good.
+  const TIMEOUT_MS = ctx.SUPA_TIMEOUT_MS ?? 30000;
+  const fetch = (url, init) => globalThis.fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
 
   // A READ is retried once, after READ_RETRY_MS, when Supabase answers 5xx or 409, or the request gets
   // no answer: its gateway throws the odd single 5xx (555 among them), and the odd 409 on a plain GET,

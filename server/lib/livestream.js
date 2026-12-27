@@ -126,6 +126,9 @@ class BrokenStreams {
     this._expire(() => this.sentIds.delete(id));
     return this.recoveredAs.get(id) || null;
   }
+  // That command came to nothing: the audio never reached the hub (it answered 409 for the clip, or the
+  // upload died on the way). The stream is again all there is, until a command names it with the audio.
+  unsent(id) { this.sentIds.delete(id); }
   // The stream broke. `recover()` runs after the grace unless a command names the stream first; it
   // resolves to the recovered request's id (or null when nothing was enqueued). `skipped()` runs instead
   // when the watch sent the recording itself.

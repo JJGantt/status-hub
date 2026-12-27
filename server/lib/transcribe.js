@@ -27,13 +27,15 @@ function extFor(ct) {
     : ct.includes('ogg') ? 'ogg' : 'webm';
 }
 
+// How long one ffmpeg may run before it is killed and its caller told it failed.
+const FFMPEG_MS = 120 * 1000;
 function run(cmd, args) {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: FFMPEG_MS, killSignal: 'SIGKILL' });
     let err = '';
     p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
     p.on('error', reject);
-    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}: ${err.trim()}`))));
+    p.on('close', (code, sig) => (code === 0 ? resolve() : reject(new Error(`${cmd} ${sig ? 'was killed by ' + sig : 'exited ' + code}: ${err.trim()}`))));
   });
 }
 
@@ -90,11 +92,12 @@ async function clipSeconds(file) {
 function ffmpegSeconds(file) {
   return new Promise((resolve) => {
     const p = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-map', '0:a:0', '-c', 'copy', '-f', 'null', '-'],
-      { stdio: ['ignore', 'ignore', 'pipe'] });
+      { stdio: ['ignore', 'ignore', 'pipe'], timeout: 30 * 1000, killSignal: 'SIGKILL' });
     let err = '';
     p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
     p.on('error', () => resolve(null));
-    p.on('close', () => {
+    p.on('close', (code, sig) => {
+      if (sig) { console.error(`[transcribe] measuring a clip was killed by ${sig}`); return resolve(null); }
       const m = [...err.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].pop();
       resolve(m ? +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3]) : null);
     });

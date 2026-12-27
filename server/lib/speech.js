@@ -100,7 +100,7 @@ async function shape(wav, speed, surface) {
     await fs.writeFile(a, wav);
     await new Promise((ok, no) => execFile('ffmpeg',
       ['-hide_banner', '-loglevel', 'error', '-i', a, '-filter:a', filters.filter(Boolean).join(','),
-        '-c:a', 'pcm_s16le', '-y', b],
+        '-c:a', 'pcm_s16le', '-y', b], { timeout: 30 * 1000, killSignal: 'SIGKILL' },
       (err) => (err ? no(err) : ok())));
     return await fs.readFile(b);
   } finally {
@@ -126,6 +126,7 @@ async function render(input, key, voice) {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: MODEL, voice: VOICE, input, response_format: 'wav' }),
+      signal: AbortSignal.timeout(30 * 1000),
     });
     if (r.status !== 429 || attempt >= 6) break;
     const body = await r.text();

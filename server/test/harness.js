@@ -43,7 +43,8 @@ function fakeSupabase() {
       if (!m) { res.statusCode = 404; return res.end('{}'); }
       const rows = (tables[m[1]] = tables[m[1]] || []);
       if (api.failWrites && req.method !== 'GET') { res.statusCode = 500; return res.end('{}'); }
-      // `slowReads[table]` holds a read back that long, so a test can land a write inside it.
+      // `failReads` names tables whose reads are refused; `slowReads[table]` holds a read back that long, so a test can land a write inside it.
+      if (req.method === 'GET' && api.failReads.has(m[1])) { res.statusCode = 503; return res.end('{}'); }
       if (req.method === 'GET') {
         api.reads.push(u.pathname.slice(9) + u.search);
         // A plain column list is honoured, so a route that reads a column it did not select gets nothing.
@@ -75,7 +76,7 @@ function fakeSupabase() {
     muscle_volume: () => ({ window: [], bouts: [], days: [], targets: { _default: 14 } }),
     desk_sessions_state: () => ({ numbers: {}, focus: { session_id: null, pinned: false, pending: false } }),
   };
-  api = { tables, rpc, failWrites: false, slowReads: {}, reads: [], close: () => server.close() };
+  api = { tables, rpc, failWrites: false, failReads: new Set(), slowReads: {}, reads: [], close: () => server.close() };
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
     api.url = `http://127.0.0.1:${server.address().port}`;
     resolve(api);

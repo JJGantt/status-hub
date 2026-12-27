@@ -251,6 +251,24 @@ describe('a session thread (/api/sessions/:id)', () => {
       [`prompt:${PROMPT}`, 'tool:Bash: ls', 'tool:Bash: pwd']);
   });
 
+  test('a turn end the hub cannot file is refused, and filed after the saved events when it is sent again', async () => {
+    const conv = 'aaaa0010-0000-0000-0000-000000000000';
+    launched('s-thread10', conv);
+    supa.tables.session_events = supa.tables.session_events || [];
+    supa.tables.session_events.push({ conversation: conv, id: 'p-10', seq: 41, kind: 'prompt', text: PROMPT, seen: true, turn: 't10', n: 1 });
+    const done = { session: 's-thread10', state: 'done', turn: 't10', text: 'Fed.', reply: 'Fed.', at: '2026-11-26T15:00:00.000Z',
+      events: [{ n: 1, state: 'said', id: 'p-10', text: PROMPT }] };
+    for (const table of ['desk_sessions', 'session_events']) {
+      supa.failReads.add(table);
+      const r = await json(h.DEVICE_TOKEN, 'POST', '/api/session-activity', done);
+      supa.failReads.delete(table);
+      assert.ok(r.status >= 500, `${table}: answered ${r.status}`);
+    }
+    assert.equal((await json(h.DEVICE_TOKEN, 'POST', '/api/session-activity', done)).status, 200);
+    const got = (await json(h.DEVICE_TOKEN, 'GET', '/api/sessions/s-thread10')).json.events;
+    assert.deepEqual(got.map((e) => [e.seq, e.kind]), [[41, 'prompt'], [42, 'reply']]);
+  });
+
   test('matched by text when the host sent no command id', async () => {
     launched('s-thread03', 'aaaa0003-0000-0000-0000-000000000000');
     await json(h.DEVICE_TOKEN, 'GET', '/api/sessions/s-thread03');

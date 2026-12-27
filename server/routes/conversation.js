@@ -4,6 +4,7 @@ const express = require('express');
 // The most of one prompt, reply or thought a session's thread keeps. An hour of dictation is about 50,000
 // characters, so this is a guard against a runaway frame, never a length anyone reaches by talking.
 const TEXT_MAX = 200000;
+const { fail } = require('../lib/httpfail');
 const { echoesLaunch } = require('../lib/outcomes');
 const { retrying, delivered } = require('../lib/pushretry');
 
@@ -50,7 +51,10 @@ module.exports = function (ctx) {
     try {
       const rows = await sb(`desk_sessions?id=eq.${encodeURIComponent(rowId)}&select=id,claude_session_id`);
       if (rows && rows[0]) conv = rows[0].claude_session_id || rows[0].id;
-    } catch (e) { console.error(`[conversation] reading ${rowId}'s conversation failed, the row id stands in:`, e); }
+    } catch (e) {
+      // Never remembered: the row id kept as the conversation would file everything after it apart from the thread.
+      throw new Error(`reading ${rowId}'s conversation failed: ${e.message || e}`, { cause: e });
+    }
     rowConv.set(rowId, conv);
     return conv;
   }
@@ -67,13 +71,16 @@ module.exports = function (ctx) {
   // EVERY CALLER WAITS FOR THE ONE SEED. The log is in the map before its seed query returns, so a second
   // caller would otherwise get it empty and append to it: a turn appended and stored meanwhile is then read
   // back by the seed and appended again, and the thread shows that prompt and reply twice.
+  // A SEED THAT CANNOT BE READ IS NOT A LOG. It throws and is forgotten, so the next caller reads again: a log
+  // rebuilt without the saved rows numbers its events from 1, over the numbers those rows already have.
   async function ensureLog(conv) {
     let log = sessionLog.get(conv);
     if (log) { log.touched = Date.now(); await log.seeded; return log; }
     log = { seq: 0, events: [], touched: Date.now() };
     sessionLog.set(conv, log);
     log.seeded = seedLog(conv, log);
-    await log.seeded;
+    try { await log.seeded; }
+    catch (e) { if (sessionLog.get(conv) === log) sessionLog.delete(conv); throw e; }
     return log;
   }
 
@@ -117,10 +124,7 @@ module.exports = function (ctx) {
   }
 
   async function seedLog(conv, log) {
-    try {
-      if (await seedSaved(conv, log)) { sweepLogs(); return; }
-    } catch (e) { console.error('[sessions] reading saved events:', e.message); }
-    try {
+    if (!await seedSaved(conv, log)) {
       const turns = ((await sb(`desk_turns?conversation=eq.${encodeURIComponent(conv)}` +
         `&select=at,prompt,reply,events&order=at.desc&limit=${SESSION_TURNS}`)) || []).reverse();
       for (const t of turns) {
@@ -135,7 +139,7 @@ module.exports = function (ctx) {
         if (t.reply) log.events.push({ seq: ++log.seq, id: replyId(t.at), kind: 'reply', text: cleanSaid(t.reply), at: t.at });
       }
       for (const ev of log.events) persist(conv, ev);
-    } catch (e) { console.error('[sessions] seed:', e.message); }
+    }
     sweepLogs();
   }
 
@@ -319,7 +323,9 @@ module.exports = function (ctx) {
     }
     let answer = {};
     try { answer = await logFrame(session, b, state, text, at); }
-    catch (e) { console.error('[sessions] log:', e.message); }
+    // Refused rather than answered: the host sends a turn's `done` again until the hub takes it, and any other
+    // frame comes back in the replay the next one asks for.
+    catch (e) { return fail(res, e); }
     if (done && text && b.summary_coming !== true) notifySessionReply(session, text, at);
     res.json(answer);
   });

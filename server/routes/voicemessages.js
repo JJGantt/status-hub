@@ -2,7 +2,7 @@
 // The hub conversation's history as the surfaces load it, the requests still in flight, the read mark,
 // and where a context begins.
 const express = require('express');
-const { DAY_START_HOUR, localDate } = require('../lib/dates');
+const { dayBucketOf, etStringAt } = require('../lib/dates');
 const { hearing } = require('../lib/streams');
 const { fail } = require('../lib/httpfail');
 const { olderRows } = require('../lib/olderrows');
@@ -16,8 +16,7 @@ module.exports = function (ctx) {
   // a manual reset (voice_reset_at) in between. An idle
   // gap does NOT: drawing a break at an hour of quiet hid a thread the model could still see.
   // The one rule behind both the history endpoint and the live stream.
-  const DAY_MS = DAY_START_HOUR * 3600 * 1000;
-  const dayOf = (t) => localDate(new Date(t - DAY_MS));
+  const dayOf = (t) => dayBucketOf(etStringAt(new Date(t)));
   function opensContext(prev, at, s) {
     const resetAt = Date.parse((s || {}).voice_reset_at || '');
     return dayOf(prev) !== dayOf(at)

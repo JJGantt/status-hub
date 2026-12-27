@@ -211,7 +211,7 @@ func walkOut(rode: Bool) -> [EA.Fire] {
     var a = EA(doors: doorPins, blocks: [walkway], leadS: 18, leads: ["main": 10])
     var out: [EA.Fire] = []
     _ = a.fix(ll(mainXY.x + 34, mainXY.y), accuracy: 5, t: 0, walking: true, steps: 1)
-    if rode { a.rodeDown() }
+    if rode { a.rodeDown(at: 1) }
     for i in 0..<12 { out += a.fix(ll(mainXY.x + 15 - Double(i), mainXY.y), accuracy: 5, t: 30 + Double(i), walking: true, steps: 10 + i * 2) }
     return out
 }
@@ -240,6 +240,53 @@ check(climb(dec20, fixAt: (mainXY.x + 40, mainXY.y)).isEmpty, "a climb 40 m from
 check(climb(dec20, fixAge: 30).isEmpty, "a climb with no recent fix fires nothing")
 check(climb(dec20.reversed()).isEmpty, "walking DOWN the steps (leaving) fires nothing")
 check(climb(dec20 + dec20.map { $0 + 1.6 }).count == 1, "once fired, more climbing does not fire again")
+
+// Every recorded walk (tests/recorded-walks.txt: metres from the main pin, seconds from the top of the steps, or
+// from the ride down): the 15 arrivals at the main door, 11 departures and one arrival at the side door. A door
+// opens about 17 s after a fire and stays open about 8, so a main arrival has to fire 14 to 25 s before the top.
+struct Walk { var name: String; var fires: [(t: Double, f: EA.Fire)] }
+func recorded() -> [Walk] {
+    let file = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("tests/recorded-walks.txt")
+    guard let text = try? String(contentsOf: file, encoding: .utf8) else { check(false, "recorded walks are readable"); return [] }
+    var pins: [String: EA.LatLng] = [:], outlines: [[EA.LatLng]] = [], out: [Walk] = []
+    var a: EA?, steps = 0, stepAt = -1e9
+    for line in text.split(separator: "\n") {
+        let p = line.split(separator: " ").map(String.init)
+        switch p[0] {
+        case "door": pins[p[1]] = ll(Double(p[2])!, Double(p[3])!)
+        case "block": outlines.append(stride(from: 1, to: p.count, by: 2).map { ll(Double(p[$0])!, Double(p[$0 + 1])!) })
+        case "arrival", "departure", "side":
+            out.append(Walk(name: line.description, fires: []))
+            a = EA(doors: pins, blocks: outlines, leadS: 18, leads: ["main": 10]); steps = 0; stepAt = -1e9
+        default:
+            let t = Double(p[0])!, walking = t - stepAt <= 20
+            var fires: [EA.Fire] = []
+            switch p[1] {
+            case "s": let n = Int(p[2])!; if n > steps { stepAt = t }; steps = n
+            case "a": fires = a!.altitude(Double(p[2])!, t: t, walking: walking)
+            case "d": a!.rodeDown(at: t)
+            default: fires = a!.fix(ll(Double(p[2])!, Double(p[3])!), accuracy: Double(p[4])!, t: t, walking: walking, steps: steps, speed: Double(p[5])!)
+            }
+            out[out.count - 1].fires += fires.map { (t, $0) }
+        }
+    }
+    return out
+}
+let walks = recorded()
+check(walks.count == 27, "27 recorded walks (\(walks.count))")
+for w in walks {
+    let home = w.fires.filter { $0.f.door == "main" && $0.f.returning }
+    if w.name.hasPrefix("arrival") {
+        // On arrival 13 he stood still for 8 s before the steps, so it fires early; the climb fires it again.
+        let most = w.name == "arrival 13" ? 33.0 : 26.0
+        let before = home.first.map { -$0.t } ?? -99
+        check(before >= 13.5 && before <= most, "\(w.name): fires \(before) s before the top of the steps")
+        if w.name == "arrival 13" { check(w.fires.contains { $0.f.trigger == "steps" && $0.f.door == "main" }, "\(w.name): the climb fires too") }
+    } else {
+        check(home.isEmpty, "\(w.name): the main door is not opened")
+        if w.name.hasPrefix("side") { check(w.fires.contains { $0.f.door == "north" }, "\(w.name): the side door is") }
+    }
+}
 
 // How a failed near-home trace upload is reported (Sources/TracePolicy.swift, TraceUploadReport).
 typealias TUR = TraceUploadReport

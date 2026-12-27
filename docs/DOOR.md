@@ -220,13 +220,20 @@ geofence; tested in `apps/tests/main.swift`).
   fixes land inside the building's block for the last 13 m or so, and a rule that waits for the next good fix
   never fires on a short lead. Every number is
   `EntranceApproach.Tuning`, overridden key by key by `app_settings.lobby_tuning`.
+- **The car** (`EntranceApproach.fromCar`, `trigger` `car`, main door only): he usually parks in the garage beside
+  the main steps, where fixes are 20 to 30 m wrong and often inside the building's block, so no rule on position can
+  time that walk. His steps can: it is about 50 from the car to the top of the steps. The rule counts them from
+  the last time he drove (`carFixes`, 3 fixes in a row at `carSpeed`, 4 m/s, each good to 10 m) and fires at
+  `carSteps` (23), or at the first `carCloseSteps` (6) when a fix already puts him within `carClose` (15 m). It
+  applies only when the GPS was worse than `carGarage` (10 m) after he stopped driving; parked where the GPS is
+  good, the ordinary rule times the walk, to whichever door it leads. A block never stops it.
 - **The steps** (`EntranceApproach.steps`, fed every barometer reading): climbing `stepsRise` (0.8 m) within
   `stepsWindow` (8 s), no faster than `stepsMaxRate` (0.4 m/s over the last 2 s, which the elevator's 0.5-1 m/s
   exceeds as it starts) and under `stepsMaxRise` (3 m), while walking, with the last good fix (at most
   `stepsFixAge`, 15 s old) within `stepsNear` (15 m) of a door, fires the nearest such door with `trigger`
   `steps`: a second race, in case the GPS one opened too early or not at all. It rearms like the GPS fire but
   on its own. Walking down the steps (leaving) never fires it. Cases from real arrivals are in `apps/tests`.
-- **Live or dry run**: each fire is `POST /api/lobby/approaches` (`trigger` `gps` or `steps`, data-layer 00370), a `lobby_approaches` row (data-layer
+- **Live or dry run**: each fire is `POST /api/lobby/approaches` (`trigger` `gps`, `car` or `steps`, data-layer 00370 and `lobby_car_trigger`), a `lobby_approaches` row (data-layer
   00238). With `door_unlock_modes.lobby` on (the Lobby switch in the elevator pane) the hub starts a race
   for that door (`reason` `approach`, or `steps`); off, it only records it. `GET /api/lobby/approaches` reads them.
 - **Not when leaving** (`lib/lobby.js` `leavingHome`): walking out to the car passes the lobby doors
@@ -254,30 +261,29 @@ geofence; tested in `apps/tests/main.swift`).
 - **A miss is reported.** A ride up after a trip out of 10 minutes or more, with no approach recorded in the 10
   minutes before it, is an error (`missedApproach`, checked as each ride is stored in `routes/switchbot.js`).
 
-### What the arrivals show (measured 2026-12-20)
+### What the arrivals show (measured 2026-12-27)
 
-From `home_trace` around every live main-door race (Dec 6, 18, 19, 20), with `scratchpad`-style
-resampling of altitude, steps and distance to the pins:
+The target is the door opening as he reaches the top of the steps, which the barometer dates exactly. **Every
+recorded walk is a test** (`apps/tests/recorded-walks.txt`, run by `apps/tests/main.swift`): the 15 arrivals at the
+main door since Nov 30, 11 departures and the one arrival at the side door. Any change to the rule has to pass them all;
+add new arrivals, above all one that went wrong.
 
+- **When the rule fires on each arrival**, in seconds before the top of the steps: 25, 20, 19, 21, 15, 18, 17, 22,
+  14, 19, 20, 20, 32, 18, 23. The 32 is a walk on which he stood still for 8 s before the steps; the climb fires
+  it again. No departure fires main as a return, and the side-door arrival fires only north.
+- **The unlock delay is the weak number.** 17 s comes from one arrival (Dec 26, north), and a test race from
+  upstairs reported in 14 to 22 s. If the door proves early or late, `carSteps` moves the garage walk (about 2
+  steps a second) and the lead times move the others.
 - **The entrance steps are a clear barometer signature.** Every arrival climbs 1.4 to 1.9 m of relative
   altitude over 8 to 12 s while walking, starting within about 5 m of the `main` pin, and ends with him
   STANDING STILL at the door (the step count flat) for 7 to 16 s before walking in and riding up. The climb is
   separate from the parking-garage drive (a 4-8 m drop while `automotive`) and from the elevator (10 m+ in
   about 15 s with no steps).
-- **Where the approach fired, relative to reaching the top of the steps:** 27 s before (Dec 20, parked 38 m
-  out), about 17 s before (Dec 19), about 10 s before (Dec 18), at the top (Dec 6). Parking close leaves too
-  little walk for the GPS rule to fire on time; parking far fires it a full lead time out.
-- **What the old single lead time did at the main door** (race start to the top of the steps, against a door open
-  from about 17 to 25 s): Dec 6, 0 s; Dec 16, he was already there; Dec 18, 17 s; Dec 19, 17 s; Dec 21, 28 s;
-  Dec 22, 5 s. So four of six were mistimed, and the two that were on time each sent both messages.
-- **The new rule replayed on the same traces** fires main 20, 15, 18, 12, 13, 21, 27 and 22 s before the top of
-  the steps (Dec 12, 14, 18, 19, 20, 21, 22, 27 UTC). It is late on Dec 6 and Dec 16, where the walk is too short
-  or the fixes too poor, and finds nothing on Dec 19 at 02:25 UTC.
 - **Both automations do run.** On Dec 20 his phone showed both "Auto Door Messages" and "Auto Door Email"
   notifications ("Received a message containing…"), iOS's banner for a personal automation starting. No race
   has a `started` report, so that step is not in either automation (the open todo "Finish auto door unlock").
 - **Firing on the steps alone** would mean standing at the door for the whole unlock delay (likely 15-25 s),
-  since the steps end at the door. So it is the second race, behind the GPS one, not a replacement.
+  since the steps end at the door. So it is the second race, behind the other two, not a replacement.
 
 The steps trigger is in the app (`EntranceApproach.steps`); the lead times are the hub's.
 

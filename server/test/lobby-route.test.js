@@ -72,7 +72,7 @@ test('a run out to the car and back opens the door on the walk up, minutes after
   const h = await hub({ rides: [{ started_at: ago(2700), outcome: 'unlocked' }], opens: [ago(140)] });
   const last_ride = { at: ago(60), outcome: 'down' };
   assert.equal((await h.approach({ last_ride, returning: false })).live, false);
-  assert.equal((await h.approach({ last_ride, returning: true })).live, true);
+  assert.equal((await h.approach({ last_ride, returning: true, trigger: 'car', eta_s: 0, speed_mps: 0 })).live, true);
   assert.equal(h.mails.length, 1);
   await h.close();
 });

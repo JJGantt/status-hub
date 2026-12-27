@@ -157,7 +157,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
             store(["outcome": "not_ride", "rise_m": rise, "steps_in_ride": during, "steps_before": before], at: at)
         case let .down(drop):
             lastRide = (Date(), "down")
-            approach?.rodeDown()
+            approach?.rodeDown(at: Date().timeIntervalSinceReferenceDate - 20)
             event("down", ["drop": drop])
             store(["outcome": "down", "rise_m": -drop], at: at)
         case let .noExit(rise, rideSeconds, during, before):
@@ -315,7 +315,7 @@ final class ElevatorUnlock: NSObject, CLLocationManagerDelegate {
     private func approached(_ l: CLLocation) {
         guard started != nil, var a = approach else { return }
         let fires = a.fix(.init(lat: l.coordinate.latitude, lng: l.coordinate.longitude), accuracy: l.horizontalAccuracy,
-                          t: l.timestamp.timeIntervalSinceReferenceDate, walking: walking, steps: lastSteps)
+                          t: l.timestamp.timeIntervalSinceReferenceDate, walking: walking, steps: lastSteps, speed: l.speed)
         approach = a
         for f in fires { sendApproach(f, at: l.timestamp, lead: a.leads[f.door] ?? a.leadS, fix: l) }
     }

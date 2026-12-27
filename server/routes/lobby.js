@@ -16,7 +16,7 @@ const gmail = require('../lib/gmail');
 // messages went out and the door did not open (or the shortcut never reported).
 const NO_ARRIVAL_MS = 90e3;
 // What fired an approach: the GPS walk toward the door, or the climb up its entrance steps.
-const TRIGGERS = ['gps', 'steps'];
+const TRIGGERS = ['gps', 'car', 'steps'];
 
 const { verifyRowToken } = require('../lib/rowsign');
 module.exports = function (ctx) {
@@ -229,7 +229,8 @@ module.exports = function (ctx) {
     } catch (e) { console.error('[lobby] saving blocks failed:', e); res.status(502).json({ error: 'failed' }); }
   });
 
-  // The phone decided he reaches `door` within the lead time (`trigger` gps), or he is climbing its entrance
+  // The phone decided he reaches `door` within the lead time (`trigger` gps, or car: the
+  // walk from the garage, timed by his steps), or he is climbing its entrance
   // steps (`trigger` steps, a second race in case the first missed). With door_unlock_modes.lobby on, a race
   // starts for that door; off, it is only recorded (the dry run). Each is a lobby_approaches row.
   gated.post('/api/lobby/approaches', express.json(), async (req, res) => {

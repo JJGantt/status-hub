@@ -366,14 +366,17 @@ conversation and something mirrored, marks it `transferred` (written only while 
 `resident`, so two evacuations never both take one), and resumes it on the machine that claimed the
 command from the mirror. A session that was mid-turn is resumed with a note saying its machine stopped
 mid-session and to check what state the work is in before carrying on (`MOVED_DEAD_MARKER` in
-`route.js`); an idle one gets no prompt. Codex sessions and ones with nothing mirrored cannot move, and
+`route.js`); an idle one gets no prompt. Messages the stopped machine had accepted that never reached the
+mirror are sent with the resume, once, whether the row read `working` or not (`undelivered.js`,
+voice-pipeline CLAUDE.md § A machine that stops answering). Codex sessions and ones with nothing mirrored cannot move, and
 are named in a console.error and left. The answer is `evacuated N session(s) from <machine>: …; could
 not move: …`.
 
 **A machine that comes back does not keep what was moved.** Its reconcile tick closes any live session
 whose row is `transferred`, or whose conversation is resident under another worker, and does not write
 the row back to `resident`; each is logged once as a console.error ("… was moved to … while this machine
-was away"). After a restart, a row still `resident` whose process is gone and which was mid-turn is not
+was away"), and so is each message found only in the closed copy ("… never reached the conversation that
+carried on"). After a restart, a row still `resident` whose process is gone and which was mid-turn is not
 quietly parked: unless another machine already took it, it is resumed there with a note that the
 machine restarted mid-turn, and reported.
 

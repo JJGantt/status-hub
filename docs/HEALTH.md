@@ -119,6 +119,7 @@ browser signed in to Withings, and Allow.
 ## What the trend counts
 
 `weight_log` keeps every reading. The trend, the maintenance estimate and the macro split read the view
-`weight_trend` (data-layer migration 00251): one weigh-in per day, the first of the day, and a scale
-reading only when taken before 2pm. Manual entries are exempt from the 2pm cut because their
+`weight_trend` (data-layer migration 00414): one weigh-in per day, the first of the day, and a scale
+reading only when taken from 4am to 2pm; after midnight it is still the evening's weight. Manual entries
+are exempt from those hours because their
 `logged_at` is when the number was said, not when he stepped on the scale.

@@ -101,11 +101,17 @@ function addDaysStr(dateStr, n) {
 // blurrier endpoint still beats dropping the whole estimate back to the cold-start anchor, which is
 // what a hard +/-3 would do after any week you didn't step on the scale much. `half` is reported so
 // callers can see how blurred it had to get.
+//
+// `at` is the average day of those readings, counted from the date asked for. It is seldom 0: at the last
+// weigh-in every reading is on or before it. The rate is taken between the two `at`s; over the window's full
+// length it would spread a change measured across 11 days over 14, understating it, and a cut would be told
+// to eat too little (a bulk too much).
 function levelAt(weighDays, dateStr) {
   for (const half of [LEVEL_HALF_DAYS, 5, 7]) {
     const near = weighDays.filter((w) => Math.abs(dayIndex(w.date, dateStr)) <= half);
     if (near.length >= MIN_LEVEL_READS) {
-      return { weight: near.reduce((s, w) => s + w.weight, 0) / near.length, n: near.length, half };
+      const mean = (f) => near.reduce((s, w) => s + f(w), 0) / near.length;
+      return { weight: mean((w) => w.weight), at: mean((w) => dayIndex(w.date, dateStr)), n: near.length, half };
     }
   }
   return null;
@@ -213,7 +219,10 @@ function estimateMaintenance({ weights = [], intakeByDay = [], today, surplus = 
     if (solidEnds && avg != null) {
       avgIntake = avg;
       currentWeight = lvlB.weight;                      // the level at B, not one morning's reading
-      slope = (lvlB.weight - lvlA.weight) / windowLen;   // lb/day across the window
+      // Days between the two levels, not between the two dates. Never under half the window: sparse weigh-ins
+      // can put both levels close together, and a rate over a few days is mostly noise.
+      const span = windowLen + lvlB.at - lvlA.at;
+      slope = (lvlB.weight - lvlA.weight) / Math.max(span, windowLen / 2);   // lb/day
       // Energy balance: intake - maintenance = stored-energy change (slope * kcal-per-lb).
       // So maintenance = intake - slope*kcalPerLb. Gaining (slope>0) => maintenance below intake;
       // losing (slope<0) => the double-negative pushes maintenance above intake.

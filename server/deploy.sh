@@ -36,7 +36,8 @@ git -C .. archive HEAD server | tar -x -C "$BUILD" || { echo "could not export $
 IMAGE="registry.fly.io/jared-status-hub:$SHA"
 DL=$( [ -d "$HOME/repos/data-layer/supabase" ] && echo "$HOME/repos/data-layer" || echo "$HOME/data-layer" )
 recording() {
-  (cd "$DL" 2>/dev/null && supabase db query --linked \
+  # --read-only: a CLI run by an agent refuses any other statement, which reads here as "not recording".
+  (cd "$DL" 2>/dev/null && supabase db query --linked --read-only \
     "select value from app_settings where key = 'voice_muted'" 2>/dev/null) | grep -q '"value": "1"'
 }
 uploading() {

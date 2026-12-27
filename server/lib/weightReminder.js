@@ -13,6 +13,7 @@
 // today. Dedupe/log via the notifications table (unique dedupe_key 'weight_reminder:<YYYY-MM-DD>'),
 // so a server restart can't double-send.
 const pace = require('./pace');
+const { PERMANENT } = require('./pushretry');
 const { localDate, nutritionWindow, getTZ } = require('./dates');
 
 const TITLE = '⚖️ Log your weight';
@@ -43,13 +44,15 @@ async function targetTime(sb, settings) {
 // the notifications dedupe row remains the restart-safe source of truth; this just avoids re-asking
 // it every minute. The dynamic target (a 40-day nutrition read) is computed once per day too.
 let claimedDay = null;
+const RETRY_MS = 5 * 60000;
+let retryAt = 0;
 let cachedTarget = { day: null, hm: null };
 
 async function tick(ctx) {
-  const { sb, supaInsert, apns, log, settingsAll } = ctx;
+  const { sb, supaInsert, pushAll, log, settingsAll } = ctx;
 
   const today = localDate();
-  if (claimedDay === today) return;                   // handled — quiet until the day rolls over
+  if (claimedDay === today || Date.now() < retryAt) return;                   // handled — quiet until the day rolls over
 
   let settings = {};
   try {
@@ -93,36 +96,13 @@ async function tick(ctx) {
     return;
   }
 
-  let tokens;
-  // A failed read retries on the next tick: the day is not claimed and no dedupe row is written.
-  try { tokens = await sb('device_tokens?platform=eq.ios&select=token,environment'); } catch (e) {
-    console.error('[weight-reminder] device token read failed:', e);
-    return;
-  }
-  if (!tokens.length) {
-    console.error('[weight-reminder] no iOS device tokens, the reminder is not pushed');
-    await supaInsert('notifications', { kind: 'weight_reminder', dedupe_key: dedupe, ok: false, detail: 'no device tokens' });
-    return;
-  }
-  if (!apns.configured()) {
-    await supaInsert('notifications', { kind: 'weight_reminder', dedupe_key: dedupe, ok: false, detail: 'apns not configured' });
-    console.error('[weight-reminder] apns not configured — set APNS_KEY_* secrets');
-    return;
-  }
-
-  let okAny = false; const details = [];
-  for (const { token, environment } of tokens) {
-    const r = await apns.send(token, { title: TITLE, body: BODY, environment });
-    okAny = okAny || r.ok;
-    details.push(`${token.slice(0, 8)}=${r.status}${r.ok ? '' : '(' + (r.detail || '').slice(0, 60) + ')'}`);
-  }
-  if (!okAny) console.error(`[weight-reminder] reached no device: ${details.join(' ')}`);
-  await supaInsert('notifications', {
-    kind: 'weight_reminder', dedupe_key: dedupe, title: TITLE, body: BODY,
-    sent_at: new Date().toISOString(), ok: okAny, detail: details.join(' '),
-  });
+  // pushAll writes the dedupe key only once a device took it, and reports a failure itself. A push that
+  // reached no device leaves the day open and is tried again after RETRY_MS; one that cannot be delivered
+  // at all (PERMANENT) settles it.
+  const r = await pushAll('weight_reminder', TITLE, BODY, dedupe);
+  if (r && !r.ok && !PERMANENT.has(r.detail)) { retryAt = Date.now() + RETRY_MS; return; }
   claimedDay = today;
-  if (log) log(`sent (ok=${okAny}) ${details.join(' ')}`);
+  if (log) log(`sent (ok=${!!(r && r.ok)}) ${(r && r.detail) || ''}`);
 }
 
 module.exports = { tick, nowHM, minutesSince4amToHM };

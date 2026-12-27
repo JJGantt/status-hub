@@ -4,7 +4,7 @@ const express = require('express');
 
 module.exports = function (ctx) {
   const {
-    TV_TOKEN, auth, etNowString, gated, lateMoment, sb, sbInsert,
+    TV_TOKEN, auth, devices, etNowString, gated, lateMoment, sb, sbInsert,
   } = ctx;
 
   // Native push to the user's phone (APNs), ad-hoc text. The voice worker POSTs its failure alerts here;
@@ -63,8 +63,23 @@ module.exports = function (ctx) {
   // A push that reached no device is an error, and its ledger row carries NO dedupe key: the key is what
   // marks an occurrence delivered, so writing it on a failure would keep a reminder from ever being
   // tried again (dueTick retries on its next tick while the push answers ok:false).
+  // Delivered, but its ledger row did not write. Without the row the caller still reads the push as unsent
+  // and asks again, so the key is held here: the next ask writes the row instead of buzzing him twice.
+  const unrecorded = new Map();
+  async function record(key, row) {
+    if (await sbInsert('notifications', row)) { unrecorded.delete(key); return; }
+    if (!key) return;
+    unrecorded.set(key, row);
+    if (unrecorded.size > 500) unrecorded.delete(unrecorded.keys().next().value);
+  }
+
   // `quiet`: the caller reports a failure itself (lib/pushretry.js, which retries it first).
   async function pushAll(kind, title, body, dedupe_key, extra = {}, { quiet = false } = {}) {
+    if (dedupe_key && unrecorded.has(dedupe_key)) {
+      const row = unrecorded.get(dedupe_key);
+      await record(dedupe_key, row);
+      return { ok: true, detail: row.detail };
+    }
     const err = quiet ? () => {} : console.error;
     const base = { kind, title, body };
     const delivered = dedupe_key ? { dedupe_key } : {};
@@ -74,7 +89,7 @@ module.exports = function (ctx) {
     if (Number.isInteger(badge)) style.badge = badge;
     if (!apns.configured()) { err(`[notify] apns not configured, "${String(title).slice(0, 60)}" not pushed`); await sbInsert('notifications', { ...base, ok: false, detail: 'apns not configured' }); return { ok: false, detail: 'apns not configured' }; }
     let tokens;
-    try { tokens = await sb('device_tokens?platform=eq.ios&select=token,environment'); } catch (e) {
+    try { tokens = await devices.list(); } catch (e) {
       err(`[notify] device token read failed, "${String(title).slice(0, 60)}" not pushed:`, e);
       await sbInsert('notifications', { ...base, ok: false, detail: `device token read failed: ${e.message}` });
       return { ok: false, detail: 'device token read failed' };
@@ -84,15 +99,12 @@ module.exports = function (ctx) {
       await sbInsert('notifications', { ...base, ok: false, detail: 'no device tokens' });
       return { ok: false, detail: 'no device tokens' };
     }
-    const details = []; let anyOk = false;
-    for (const { token, environment } of tokens) {
-      const r = await apns.send(token, { title, body, environment, ...style });
-      if (r.ok) anyOk = true;
-      details.push(`${token.slice(0, 8)}=${r.status}${r.ok ? '' : '(' + (r.detail || '').slice(0, 60) + ')'}`);
-    }
-    if (!anyOk) err(`[notify] "${String(title).slice(0, 60)}" reached no device: ${details.join(' ')}`);
-    await sbInsert('notifications', { ...base, ...(anyOk ? delivered : {}), ok: anyOk, detail: details.join(' ') });
-    return { ok: anyOk, detail: details.join(' ') };
+    const sent = await devices.sendTo(tokens, { title, body, ...style });
+    const anyOk = sent.some((s) => s.ok), detail = sent.map((s) => s.line).join(' ');
+    if (!anyOk) err(`[notify] "${String(title).slice(0, 60)}" reached no device: ${detail}`);
+    if (anyOk) await record(dedupe_key, { ...base, ...delivered, ok: true, detail });
+    else await sbInsert('notifications', { ...base, ok: false, detail });
+    return { ok: anyOk, detail };
   }
 
   gated.post('/api/notify', express.json(), async (req, res) => {

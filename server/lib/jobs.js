@@ -294,7 +294,7 @@ function createJobs(ctx) {
   function start() {
     // ---- daily weight-logging push reminder (APNs). Checks each minute; fires once/day at the
     // configured time unless weight or food is already logged (see lib/weightReminder.js). ----
-    const reminderCtx = { sb, supaInsert: sbInsert, apns, settingsAll, log: (m) => console.log('[weight-reminder]', m) };
+    const reminderCtx = { sb, supaInsert: sbInsert, pushAll, settingsAll, log: (m) => console.log('[weight-reminder]', m) };
     setInterval(() => weightReminder.tick(reminderCtx).catch((e) => console.error('[weight-reminder] error', e.message)), 60000);
     weightReminder.tick(reminderCtx).catch((e) => console.error('[weight-reminder]', e.message || e));  // also evaluate once on boot
     console.log(`[weight-reminder] armed (apns: ${apns.configured() ? 'configured, ' + apns.ENV : 'NOT configured'})`);

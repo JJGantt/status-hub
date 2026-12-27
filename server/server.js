@@ -26,6 +26,7 @@ const { createAlarmLog } = require('./lib/alarmlog');
 const { createRowCache } = require('./lib/rowcache');
 const { createDashboard } = require('./lib/dashboard');
 const { createBadge } = require('./lib/badge');
+const { createDevices } = require('./lib/devices');
 const { createJobs } = require('./lib/jobs');
 const { createRealtime } = require('./lib/realtime');
 const { errorHandler, reportFailures } = require('./lib/httpfail');
@@ -175,11 +176,12 @@ const { cleanSaid, markSeen, seenMsgIds, settleReply } = require('./routes/voice
   deliverDictation: (id, opts) => deliverDictation(id, opts),
 });
 
+const devices = createDevices({ apns, sb, sbWrite });
 const { overdueCount, pushAll } = require('./routes/notify')({
-  TV_TOKEN, auth, etNowString, gated, lateMoment, sb, sbInsert,
+  TV_TOKEN, auth, devices, etNowString, gated, lateMoment, sb, sbInsert,
 });
 
-const { syncBadge } = createBadge({ apns, overdueCount, sb });
+const { syncBadge } = createBadge({ apns, devices, overdueCount });
 
 const { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, rowReplied, seedLaunch } = require('./routes/conversation')({
   cleanSaid, gated, pushAll, pushVoice, sb, sbUpsert, sbWrite, sessionClients, settingsAll,

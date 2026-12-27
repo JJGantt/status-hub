@@ -397,6 +397,7 @@ machine restarted mid-turn, and reported.
 | `PI_DESK_SESSION_BUDGET_MB` | 800 | Pi only: what admission reserves for one session |
 | `PI_DESK_SESSION_HIGH_MB` / `_MAX_MB` | 1000 / 1200 | Pi only: a session's `memory.high` (the event that triggers the heavy-work check) and `memory.max` |
 | `PI_DESK_COMMAND_BUDGET_MB` | 300 | Pi only: what a session's commands may hold before it is heavy work and moves to the Mac |
+| `PI_DESK_SESSIONS_CPU_PCT` | 100 | Pi only: processor time all sessions share, in percent of one core (400 is the whole Pi) |
 | `PI_DESK_RESERVE_MB` / `MAX_SWAP_PCT` | 300 / 70 | Pi only: free memory kept beyond every session's budget, and the swap ceiling, for admission |
 | retention | 7 / 14 / 30 / 7 days | closed sessions / parked / command log / raw captures |
 
@@ -449,6 +450,25 @@ command it runs are charged there.
   the command budget above where the session stands, so a command that later grows that far still
   crosses it. The cgroup total cannot be the test: judged on it, sessions running `sed` and `grep`
   cross any line low enough to mean anything.
+- **All sessions together get one core's worth of processor time** (`pi-desk/cpucap.js`): `cpu.max` on `s/`,
+  the parent of every session's cgroup, set at each pi-desk start, so the kernel holds everything sessions
+  start (tests, browsers, tool servers) under it. The daemon, the voice worker and every other service are
+  outside it; so is the shared automation browser (`pi-browser.service`), even while a session drives it.
+  The level comes from heat: the Pi has no fan, idles at about 70 °C and slows itself from 80. Four busy node
+  processes, 2026-12-27, runs of a minute stopped at 80 °C:
+
+  | cap | temperature | work done |
+  |---|---|---|
+  | 100% | flat at 74 °C, peak 77 | 23% |
+  | 125% | 78 °C and rising, peak 79.8 | 33% |
+  | 150% | 80 °C in 47 s | 38% |
+  | 200% | 80 °C in 11 s | 53% |
+  | none | 80 °C in 3 s | 100% |
+
+  A single-threaded command loses nothing while it runs alone; the orchestrator's test suite takes 29 s
+  instead of 16 s. Each session's own process is checked once at its launch, and again at every pi-desk
+  start: one outside `s/`, or a cap that does not read back as set, is the error
+  `[cpucap] <name> runs without the processor cap: <why>`.
 - **A kill takes the command, not the session.** `tool.sh` is `CLAUDE_CODE_SHELL_PREFIX`: every Bash
   command and tool server runs at `oom_score_adj` 1000, above claude's 800 and the kiosk's -500, so at
   a session's `memory.max` or a machine-wide OOM the kernel picks the command.

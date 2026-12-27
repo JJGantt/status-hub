@@ -43,6 +43,7 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
   (`statusEpoch`); `broadcast()` always builds its own (`composeStatus`), because a `device_status`
   change reaches it without invalidating any cache. Each feed logs its duration:
   `fly logs -a jared-status-hub | grep timing` (the broadcast logs only a build over 500ms).
+  At most two frame builds run at once (`lib/atmost.js`); writes past that share the next one.
 - **Realtime:** the server subscribes to Supabase realtime on the tables that must invalidate the
   cached payload (nutrition, sets, app_settings, voice_*), so a voice/MCP write reflects in seconds
   rather than waiting for the tick. It also subscribes to `desk_sessions` / `desk_pins`, `desk_commands`

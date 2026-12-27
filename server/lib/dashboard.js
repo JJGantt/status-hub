@@ -29,6 +29,8 @@ const HOME_HEAT_WEEKS = 15;
 const HEAT_WEEKS = 20;
 const MON_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const { atMost } = require('./atmost');
+
 function createDashboard(ctx) {
   const {
     buildSurf, claudeUsageRow, buildUsage, etNowString, fetchDeskFocus, groupRows, liveBuoy, liveWind,
@@ -466,7 +468,9 @@ function createDashboard(ctx) {
   // heals itself by the next frame. It warns; only a streak of failures lasting 5 minutes is an error,
   // raised once per streak, so the responder hears about an outage and not about a hiccup.
   let buildFailingSince = 0, buildFailReported = false;
-  async function broadcast() {
+  // Two at once: a write during a build starts its own straight away, and a burst shares the one after.
+  const broadcast = atMost(2, buildAndSend);
+  async function buildAndSend() {
     const seq = ++frameSeq;
     let frame;
     const t0 = Date.now();

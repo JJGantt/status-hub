@@ -29,6 +29,9 @@ touches the server. `fly.toml` lives in `server/`, which is also the build conte
 
 Deploy every push that changes anything under `server/`, a comment included: the Pi's drift check compares
 `server/` at the live commit with origin/main, and one left undeployed opens an incident.
+**Finish a run of commits, then deploy once.** Each deploy restarts the hub, and a start costs about 60 s of CPU
+out of a small shared-CPU credit: five in 35 minutes emptied it, and the hub was held to 1/16 of a core
+for two minutes with `/healthz` at 6 s (health WATCHLIST, "Status hub CPU throttled").
 
 `Dockerfile` copies all of `server/` except what `.dockerignore` lists (dependencies, the generated
 bundle, tests, dev tools, deploy files). Anything that must not ship goes there.

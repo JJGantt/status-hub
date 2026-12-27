@@ -51,10 +51,23 @@ on a bundle older than `safeReload`.
 Every route is on `gated` (behind the auth gate) or `pub` (anyone), and nothing else decides it.
 Public: `/healthz`, `/login`, `/privacy`, `/terms`, the Search Console verification file named by
 `GSC_VERIFICATION`, the restaurant watch app's `/api/cg/*` routes (which check their own owner
-token), the surf app's page, assets and `/api/surf/live|stream|history`, and GitHub's CI webhook
-`/api/ci/github` (authenticated by its HMAC signature, `docs/CI.md`). Putting a route on `pub`
-fails `npm test` until its path is added to the public list in `test/auth.test.js`, which is the
-point: it has to be a decision.
+token), the surf app's page, assets and `/api/surf/live|stream|history`, GitHub's CI webhook
+`/api/ci/github` (authenticated by its HMAC signature, `docs/CI.md`), the webhooks authenticated by a
+secret path segment (`/api/switchbot/:token`, `/api/gmail/push/:token`, `/api/withings/notify/:token`,
+`/api/lobby/opened|started/:nonce/:path`), Withings' OAuth redirect `/api/withings/callback` (checked by
+its signed state) and a report shared by link, `/shared/:token`. The list in `test/auth.test.js` is the
+one that cannot go stale. Putting a route on `pub` fails `npm test` until its path is added to the
+public list in `test/auth.test.js`, which is the point: it has to be a decision.
+
+A WebSocket upgrade never reaches a router, so each one checks the caller itself with
+`auth.upgradeRefusal(req)` before accepting (`lib/livemic.js`, `/api/live/view` in `routes/tabs.js`): the
+same answer the gate gives, wrong guesses counted against the same budget.
+
+**A write that rides the cookie must come from the hub's own pages.** The gate answers 403 to any
+request other than GET/HEAD/OPTIONS that is authenticated by the cookie and says it comes from another
+site (`Sec-Fetch-Site: cross-site`, or an `Origin` whose host is not the hub's). A caller with
+`X-Hub-Token` is not a browser and is let through. Form bodies are parsed only on `POST /login`, so an
+HTML form posted to a JSON route carries no fields.
 
 The legal pages and the verification file are deliberately public: Google fetches them as an
 anonymous crawler while verifying the domain and reviewing the OAuth app, and behind the gate it
@@ -201,8 +214,9 @@ phone's ringer: a push to a sleeping phone is rationed and refused.
 
 **On the hub's own page, not a page of its own.** A standalone `/alarm` was the obvious build and the
 wrong one: the iOS app loads `/`, so a separate URL is a thing to remember to open on exactly the
-night it matters. `public/alarm.html` still serves at `/alarm` as the same clock standalone, for a
-spare device.
+night it matters. `public/alarm.html` at `/alarm` is NOT that clock: it is a separate page with its
+own code, which synthesises its tone (silent inside Guided Access) and whose STOP only quiets that page.
+Nothing to leave a spare device on until it runs `alarmclock.js` (docs/TODO.md).
 
 These are load-bearing rather than decoration, and each is a way it quietly stops being an
 alarm:
@@ -447,7 +461,8 @@ It also beats app.css's `body.tv.wallportrait` block on equal specificity, by lo
   loaded (`nutday`) and `cards/nutrition.js` draws it; today is announced too, which is what returns
   the rings to the live clock. A finished day is `frac = 1` — the whole goal was expected, so the arc
   is what was eaten against it, the same math the live tick reaches at the end of the eating window
-  rather than a second way of drawing a ring. The mini produce rings move with them, because
+  rather than a second way of drawing a ring. A map showing today follows the 4am rollover onto the
+  new day (`public/dayfollow.js`, both maps); a day picked on purpose stays picked. The mini produce rings move with them, because
   `/api/nutrition-day` rolls that day's own produce; without it three of the seven would report today
   beside a day in August.
 - **THE SETS TALLY FOLLOWS THE SELECTED DAY too.** The clock strip's right-hand figure is today's

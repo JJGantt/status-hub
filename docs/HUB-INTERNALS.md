@@ -28,7 +28,8 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
 
 - **Push model:** `/api/stream` is a Server-Sent-Events stream. `core.js` subscribes once; every
   ~30s (and on realtime-invalidated change) the server rebuilds the payload and pushes a `status`
-  frame; `core.js` calls each card's `render(s)`.
+  frame; `core.js` calls each card's `render(s)`, each on its own: a card that throws is reported once
+  per message and the cards after it still paint.
 - **`buildStatus()` is assembled from PIECES, and a feed that draws one card asks for that piece
   alone.** `nutritionCore()` (the day's rows, the goal settings, maintenance), `paceOf()` (the totals
   and rings at this instant — the only clock-driven piece, so computed per call), `trainingCore()`
@@ -64,7 +65,7 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
   `FRESH_PROBE_MS` checks **function instead of liveness**: every two minutes it asks the database
   for a fingerprint — a row count per write-active table plus the newest `completed_at` — and if that
   moved while realtime announced nothing about those same tables, realtime dropped something. It
-  refetches, recycles the socket (a miss is evidence the channel is lying), and **logs**. The probe costs ~147 bytes and ~340ms per run, about one extra heavy
+  refetches, recycles the socket (a miss is evidence the channel is lying), and reports it as an error (a net that caught what the subscription should have delivered). The probe costs ~147 bytes and ~340ms per run, about one extra heavy
   fetch a day, so it closes the window without undoing the caching it protects.
 - **What "realtime announced nothing" is measured against is `rtEvents`, not the row cache's state.**
   Whether the cache is dirty looks like the right question and is not: `broadcast()` refetches, which
@@ -82,9 +83,10 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
   the `lists` frame and on nothing else but a transition minute they computed in advance, which can
   be hours out — so whenever the probe is the path that reconciles a `list_items` write rather than
   the subscription, every chip stays drawn from before it until that minute arrives — a completed
-  task stays red on every screen while `/api/calendar` answers `done`. The recovery branch therefore repeats the whole
-  `list_items` handler — `pushLists()`, `dirtyDue()`, `syncBadge()` — on top of the refetch and the
-  socket recycle. A subscription that PUSHES rather than invalidating a cache needs its push added
+  task stays red on every screen while `/api/calendar` answers `done`. The recovery (`reread` in lib/realtime.js, run by the probe AND by the
+  silence watchdog's recycle) therefore repeats the whole `list_items` handler — `pushLists()`,
+  `dirtyDue()`, `syncBadge()` — on top of dirtying every cache, the status frame, the session list
+  (`pushSessions()`) and the socket recycle. A subscription that PUSHES rather than invalidating a cache needs its push added
   here as well, or that surface goes stale in exactly the case the probe exists to catch.
 - **The row cache is per GROUP, and a write dirties only the groups its table feeds**
   (`ROW_GROUPS`: intake, weigh-ins, targets, sets, the exercise catalog, surf, dated items).
@@ -359,7 +361,10 @@ deleted only when the server confirms it: the command enqueued (from then on its
 `voice_requests` is the durable copy), or a dictation's transcript handed back. A clip whose upload
 fails stays on the phone and resends on the photo outbox's triggers — boot, return to the foreground,
 `online`, `pageshow`. The resend carries the capture-time `client_now` and the clip's id as
-`client_msg_id`, which the server de-dupes, so a send whose answer was lost is not enqueued twice.
+`client_msg_id`, which the server de-dupes, so a send whose answer was lost is not enqueued twice: a
+copy arriving after the first was handled is answered `duplicate` with the first's id, and one arriving
+while the first is still being transcribed waits for it and is answered the same (`claimMsgId` in
+routes/voice.js; a first copy that failed lets the resend through).
 
 Clips go oldest first. A network failure ends the pass, because everything behind it would fail the
 same way and must not overtake it. A server refusal keeps the clip but lets later clips through, so one
@@ -704,7 +709,8 @@ character per hour; `defaultT0` marks the window the card lands on before it is 
 **Widget feeds** (compact, one per widget — §9b): `/api/rings` (a timeline of per-minute pace frames,
 not a snapshot; the watch reads it too) · `/api/workout-now` (the watch's workout page: the rest-clock
 inputs, `sets_today`, and every exercise today — newest first by its last set — each with its muscles'
-weekly sets and volume colour) · `/api/due-widget` (every dated item across every list) · `/api/repos-widget` (the
+weekly sets and volume colour) · `/api/due-widget` (the dated items across every list, soonest first: the first twelve, plus every alarm
+beyond them, since the page's alarm clock, the watch and the TV ring from this feed) · `/api/repos-widget` (the
 Mac's projects + desk presence). `/api/list-widget` returns one list's item titles and is the
 per-list feed `/api/due-widget` replaced; nothing reads it.
 
@@ -782,7 +788,8 @@ Every comparison is constant-time (`safeEqual`). The server refuses to start wit
 **Guessing is limited per client address** (`guessLimit` in lib/auth.js). The password and the
 password-derived token are only as strong as the password, so every way to try one draws on one
 budget: a wrong password at `POST /login`, and a password-shaped value (anything not `s.…` or `d.…`)
-in `X-Hub-Token`, `Authorization: Bearer` or the cookie that matches nothing. 5 DISTINCT wrong values
+in `X-Hub-Token`, `Authorization: Bearer` or the cookie that matches nothing, on a request or on a
+WebSocket upgrade. 5 DISTINCT wrong values
 in 15 minutes and that address gets 429 for any password or password-derived credential until the
 oldest ages out; a correct one does not reset the count, since the app on the same address would
 otherwise reset an attacker's. The address is `Fly-Client-IP` (set by Fly's edge, not the client),
@@ -843,9 +850,24 @@ Every route is registered on one of two routers, and that is its auth: **`gated`
 `createGate` in lib/auth.js, static assets included) or **`pub`**. Both are mounted once, in server.js, so where a route
 is defined does not matter. Public: `/healthz`, `/login`, `/privacy`, `/terms`, the Search Console
 verification file named by `GSC_VERIFICATION`, `/api/cg/*` (gated by their own owner check, above),
-and the surf app's page with its bundle and stylesheets and `/api/surf/live`, `/stream`, `/history`.
-`test/auth.test.js` reads every registration from the source: the public set must equal its list, and
-every gated route must refuse a signed-out request. The legal pages
+the surf app's page with its bundle and stylesheets and `/api/surf/live`, `/stream`, `/history`,
+GitHub's CI webhook, the webhooks authenticated by a secret path segment (SwitchBot, Gmail push, Withings,
+the lobby shortcut's two callbacks), Withings' OAuth redirect and a report shared by link (`/shared/:token`).
+`test/auth.test.js` reads every registration from the source (`get`, `post`, `all`, `use` and the rest, a
+regex path included): the public set must equal its list, and every gated route must refuse a signed-out
+request.
+
+**A WebSocket upgrade is checked where it is accepted**, since it never reaches a router:
+`auth.upgradeRefusal(req)` (the live microphone in lib/livemic.js, `/api/live/view` in routes/tabs.js)
+answers what the gate would (401, 429 while the address is locked, 503 before a password is set), counts a
+wrong guess against the same budget, and refuses a cookie-authenticated upgrade from another site.
+
+**A cookie-authenticated write from another site is refused** (403, `crossSite` in lib/auth.js): any
+method but GET/HEAD/OPTIONS whose `Sec-Fetch-Site` is `cross-site` or whose `Origin` names another host
+(`null` included). `SameSite=Lax` on the server's own cookie already keeps it off such requests; the cookie
+the native app seeds into its web view carries no such attribute, so the gate checks. A request carrying
+`X-Hub-Token` is a machine client and is not checked. `express.urlencoded` is mounted on `POST /login`
+alone, so a form posted to a JSON route parses to an empty body. The legal pages
 and the verification file have to be anonymous — Google fetches them as an unauthenticated
 crawler, and behind the gate it would get the login page and fail every check.
 
@@ -1949,7 +1971,7 @@ callers; only the HTTP response is filtered.
 | `phone_activity_hold_s` | The same, off the kiosk (phone, Mac app panel). Default 8. |
 | `wakefree_enabled` | Always-on (wake-free) voice on/off. |
 | `voice_inject_mode` | Mac-mic speech injected into the focused window (ESP off). |
-| `voice_muted` | Global mute — silences Mac mic + ESP while any command is being captured. Derived: the hub recomputes it from the `voice_mute_<holder>` keys (each the instant that holder took it, empty when given back, ignored after 15 min), which every capture path sets through `POST /api/voice-mute` `{holder, on}` (the Mac's listener writes its own key directly). |
+| `voice_muted` | Global mute — silences Mac mic + ESP while any command is being captured. Derived: the hub recomputes it from the `voice_mute_<holder>` keys (each the instant that holder took it, empty when given back; one older than 15 min was never given back, so the hub wakes at that moment, empties it, releases the mics and reports it as an error), which every capture path sets through `POST /api/voice-mute` `{holder, on}` (the Mac's listener writes its own key directly). |
 | `voice_speak_replies` | Read the reply aloud. |
 | `voiceid_threshold` / `voiceprint` | Wake-free speaker-ID — the owner-match bar and the exemplar bank. |
 | `wakefree_pause_s` | ESP only, and only until its voiceprint loads. Wake-free endpoints on the owner's verified presence, with a pause tolerance that scales with utterance length — neither mic consults this. |

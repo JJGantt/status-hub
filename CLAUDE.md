@@ -126,9 +126,7 @@ machine `mac`) and runs the script there as above; the move restarts its turn on
 conversation. Over plain SSH the archive compiles and then fails at CodeSign with
 `errSecInternalComponent`, because an SSH login cannot use the login keychain; do not drive Terminal
 over SSH to get round it. **`ios-testflight.yml` is the fallback, for when the Mac is unavailable** —
-macOS runners bill at a 10x multiplier, and an exhausted allowance stops the workflow with "recent
-account payments have failed or your spending limit needs to be increased". It builds on
-GitHub's `xcode-27` image (the only one with the iOS 27 SDK); this Mac's Xcode 26.6 builds with the iOS 26.5 SDK, which
+macOS runners bill at a 10x multiplier. It builds on GitHub's `xcode-27` image (the only one with the iOS 27 SDK); this Mac's Xcode 26.6 builds with the iOS 26.5 SDK, which
 App Store Connect accepts with a warning mail (ITMS-90725) until April 2027 and refuses after, so the Mac needs Xcode 27
 by then.
 
@@ -214,9 +212,8 @@ phone's ringer: a push to a sleeping phone is rationed and refused.
 
 **On the hub's own page, not a page of its own.** A standalone `/alarm` was the obvious build and the
 wrong one: the iOS app loads `/`, so a separate URL is a thing to remember to open on exactly the
-night it matters. `public/alarm.html` at `/alarm` is NOT that clock: it is a separate page with its
-own code, which synthesises its tone (silent inside Guided Access) and whose STOP only quiets that page.
-Nothing to leave a spare device on until it runs `alarmclock.js` (docs/TODO.md).
+night it matters. `/alarm` (`public/alarm.html`, `alarmpage.js`) is for a spare device left open: a large
+clock, the next alarm and a countdown around the same `alarmclock.js`, so its sound, STOP and SNOOZE are this one's.
 
 These are load-bearing rather than decoration, and each is a way it quietly stops being an
 alarm:
@@ -266,7 +263,7 @@ alone — a notification that re-fires every minute is a second alarm nobody ask
 
 ## Widget drawing files stay WidgetKit-free
 
-`Controls/RingsView.swift`, `TodoView.swift` and `ReposView.swift` import no WidgetKit, so
+`Controls/RingsView.swift`, `TodoView.swift` and `ReposView.swift` import no WidgetKit into their drawing (`TodoView` uses it only to nudge a redraw), so
 `apps/tools/render-*.swift` compiles them standalone and writes PNGs at real device point sizes.
 Importing WidgetKit there costs the whole iterate-without-a-device loop.
 
@@ -346,7 +343,7 @@ and read as the label for the point above it.
 
 It also has no height of its own to spend — the column is exactly full — so the plot's 68px comes
 off the heat maps. A cell takes its height from its WIDTH, so squaring them again meant
-narrowing the grid by the same proportion: `.hw-heatstack` is a fixed 359px, and the sum behind that
+narrowing the grid by the same proportion: `.hw-heatstack` is a fixed 403px, and the sum behind that
 number is in `tv-home.css`. The 65px it frees goes to the muscle column, which is why those figures
 are drawn `preserveAspectRatio="none"` — at that width a 36:93 figure no longer fills its box, and
 `meet` leaves the other half of the artwork showing beside it.
@@ -581,9 +578,7 @@ It also beats app.css's `body.tv.wallportrait` block on equal specificity, by lo
   screen and everything either side is a drag away — and a trim cannot carry the archive anyway:
   `/api/heat-history` returns the weeks OLDER than the frame's own window, so prefixing it to an
   eleven-week trim drops weeks 12-20 out of the middle of the picture, silently and in the right
-  colours. The cell is 12px, so the map is 90px tall whatever its width; `PHONE_HEAT_WEEKS` survives
-  only as the count the weigh-in plot is built on, which has to be the number of columns the FOOD map
-  shows at rest, because the plot does not scroll with the map under it.
+  colours. The cell is 12px, so the map is 90px tall whatever its width.
 - **The maps land on the newest week and stay there**, held by an observer rather than pinned once:
   the cards rebuild the grids on every frame and `paintScrolled` carries the position across, so a
   single pin at the wrong moment is a wrong position that persists all day. It stops the moment the
@@ -848,12 +843,12 @@ one drops a lane. When every lane is busy, the chip already sitting in the lane 
 CUT SHORT rather than overlapped — a title losing its tail is still readable, two titles on top of
 each other are not.
 
-**`hourW` is the number to be careful with, and it is 26px.** A chip is about three hours wide at
+**`hourW` is the number to be careful with, and it is 36px.** A chip is about three hours wide at
 that scale, which is a duration — so two things at the same end of an afternoon share a lane and only
 a real collision drops one. Narrow it and a titled chip spans five to ten HOURS, blocking its lane for
 the rest of the day: four items an hour apart then take four lanes, one chip each, and the x of every
-one of them says nothing the little `4p` written on it does not. The visible window is about fourteen
-hours, most of a waking day.
+one of them says nothing the little `4p` written on it does not. The visible window is about ten
+hours.
 
 **Its height comes from the DAY, not from the space available.** Three lanes always, which is the
 room a collision needs; a fourth only when the day wants one; nothing beyond. It must not measure its

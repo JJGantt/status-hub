@@ -166,7 +166,7 @@ them into `veg_g` / `dark_green_g` / `fruit_g` (dark green ⊂ veg).
 ## 4. Surfaces (all share the web hub codebase)
 
 - **Web hub** — `status-hub/server/public/` (`core.js`, `cards/*`, `app.css`). Desktop `/page` =
-  scrolling rows; phone = swipe panes on `/` (**sessions** · **home** · **guide**, the bedroom TV's TV Guide), where the home
+  scrolling rows; phone = swipe panes on `/` (**sessions** · **home** · **guide**, the bedroom TV's TV Guide · **music** · **elevator**), where the home
   pane is `phone-home.html` — everything the TV's home wall carries in
   ONE SCREEN, laid out in portrait at the phone's own scale rather than as a scaled-down wall. The
   hub conversation is on the home pane, so the phone has no chat pane; the walls still do. All off
@@ -327,7 +327,7 @@ handed the day's thread from state every worker holds, so it gains nothing from 
   open hub page from its moment until stopped. `dueTick` notifies for it as well, once. See §3's
   `list_items` note and status-hub's `docs/ALARMS.md`.
 - **Reminder firing:** a 60s tick also app-pushes any user reminder whose local `due` has
-  passed (deduped via a `notifications` row keyed `reminder:<id>`; date-only dues fire 9am). Shares the
+  passed (deduped via a `notifications` row keyed `reminder:<id>:<due>`; date-only dues fire 9am). Shares the
   `pushAll()` fan-out with `/api/notify`.
 - **APNs key** lives in Fly secrets on `jared-status-hub` (`APNS_KEY_ID`, `APNS_KEY_P8`,
   `APNS_ENV`) — **not** in Supabase.
@@ -360,8 +360,8 @@ handed the day's thread from state every worker holds, so it gains nothing from 
 > **[docs/SESSIONS.md](docs/SESSIONS.md)**. This section is the summary.
 
 
-The hub's repo picker (and the Projects widget) starts a Claude session from anywhere: tap a project
-→ a session opens there running `claude --remote-control <name>` → it waits in the Claude app, which
+A session is started by voice (the data MCP's `start_session`) from anywhere
+→ it opens in that project running `claude --remote-control <name>` → it waits in the Claude app, which
 is where the work actually happens. The hub only *starts* it.
 
 **Two consumers, one queue.** The Mac's orchestrator opens a Terminal tab; the Pi's `pi-desk` runs
@@ -418,7 +418,7 @@ is the bus; the daemon on each machine owns everything local:
   the transcript stays on disk and resumes by id. Dead letters are exempt.
 - **Nothing dispatched waits on a machine that cannot run it.** A command written for a machine
   that is asleep is claimed by nobody, while the caller would already have been told a session
-  started. So every entry point — the MCP, the repo picker, the sessions panel — sends work to a
+  started. So every entry point — the MCP, `/api/repos/open`, the sessions panel — sends work to a
   machine that is beating and signed in, waits for its verdict, and when that machine refuses or stays
   silent takes the command back and sends it to the next: the other home machine, then Fly, which is
   woken on demand (docs/SESSIONS.md § 5). Only when Fly too fails is it kept whole in

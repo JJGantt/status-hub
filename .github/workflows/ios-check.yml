@@ -63,7 +63,7 @@ jobs:
           swiftc -O tools/render-rings.swift Controls/RingsView.swift \
             -o /tmp/render-rings && /tmp/render-rings /tmp/shots
           swiftc -O tools/render-todo.swift Controls/TodoView.swift Controls/RingsView.swift \
-            Shared/Auth.swift Shared/OpenTodoItem.swift \
+            Shared/Auth.swift Shared/ClientLog.swift Shared/OpenTodoItem.swift \
             -o /tmp/render-todo && /tmp/render-todo /tmp/shots
           swiftc -O tools/render-repos.swift Controls/ReposView.swift Controls/RingsView.swift \
             Shared/Auth.swift Shared/OpenTodoItem.swift \

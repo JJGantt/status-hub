@@ -737,7 +737,7 @@ order.
 A command, on home or in a session, ends itself once speech has been heard and then stopped: both pass
 `onSilence`.
 
-`Endpointer` (in `Capture.swift`) is the phone's always-on rule (`makeListener` in `voiceagent.js`):
+`Endpointer` (in `Capture.swift`) decides when an utterance is over:
 the floor is the quietest buffer so far (exact zeros, the microphone still opening, are not the
 room), and once speech has been heard, `watch_silence_s` below the speech line ends it exactly as a press
 would. **The speech line has three modes, a switch in Settings (Watch: speech line):** `fixed`, the default,

@@ -684,8 +684,7 @@ final class Capture: ObservableObject {
     }
 }
 
-/// When an utterance is over, decided the way the phone's always-on listener decides it (`makeListener`
-/// in voiceagent.js): the room's floor is the quietest buffer so far, speech is anything 2.5× above it
+/// When an utterance is over: the room's floor is the quietest buffer so far, speech is anything 2.5× above it
 /// (and above `minimum` whatever the floor), and once speech has been heard, `hang` seconds below that line
 /// end it. Before any speech nothing ends — that is the leeway at the start — so a recording whose
 /// speech never crossed the line is not cut short or thrown away; it waits for a press, or for the cap

@@ -261,7 +261,7 @@ state of the box — it reads `READY` through a queued clean, a phantom weight, 
 and a watcher that stopped reporting an hour ago. `buildLitter` folds that `status` together with
 the driver state the watcher publishes in `device_status.data` (`sleeping`, `clean_pending`,
 `clean_due_at`, `locked_out`, `scale_stuck`, `last_visit_at`, …) and the row's own age, worst-first,
-into one `state` + `label` + `color` the card, the walls and the iOS `LitterCard` all just paint.
+into one `state` + `label` + `color` the card and the walls all just paint.
 A row older than 25 minutes (the watcher refreshes every 10) is `STALE`, because a dead watcher and
 an idle robot otherwise look identical. `SELF_CYCLING` means the robot left sleep mode: it is
 cycling on its own and nothing here is driving it.
@@ -319,8 +319,7 @@ with no `pointerdown` in front of it and `detail === 0`, which is a keyboard Ent
 ### Every press-to-talk button is press to start, press to send — only a press and hold drops a clip
 
 `makeRecorder` has no voice-activity detection and no timer. Every caller — the navbar button, the
-chat sheet (`cardRec`), the session view (`at.rec`), the new-session dictation (`beginDictation`) and
-the `/mic` page — records until the second press and then sends whatever it recorded, unless that
+chat sheet (`cardRec`), the session view (`at.rec`) and the `/mic` page — records until the second press and then sends whatever it recorded, unless that
 press is held for 0.6s, which throws the recording away (`bindMic`; docs/VOICE-ON-THE-PHONE.md). A clip with any
 bytes in it always goes up; the hub's transcript is the only judge of whether it held words, and an
 empty one comes back as the "Didn't catch that" status rather than as silence. **Do not add a VAD to
@@ -716,8 +715,7 @@ not a snapshot; the watch reads it too) · `/api/workout-now` (the watch's worko
 inputs, `sets_today`, and every exercise today — newest first by its last set — each with its muscles'
 weekly sets and volume colour) · `/api/due-widget` (the dated items across every list, soonest first: the first twelve, plus every alarm
 beyond them, since the page's alarm clock, the watch and the TV ring from this feed) · `/api/repos-widget` (the
-Mac's projects + desk presence). `/api/list-widget` returns one list's item titles and is the
-per-list feed `/api/due-widget` replaced; nothing reads it.
+Mac's projects + desk presence).
 
 **Write:** `/api/settings` (GET/POST) · `/api/log-set` · `/api/log-entry` (POST/DELETE) ·
 `/api/commit-staged` · `/api/feed` · `/api/todos/{add,clear,snooze}` · `/api/repos/open` ·
@@ -1487,7 +1485,7 @@ and whether it is read; `GET /api/voice-inbox/:id` returns one with its whole qu
 `/api/voice-command` (`?about=`) and `/api/voice-text`
 (`about`) store that id on the request.
 
-The payload's `session_id` is what a tap opens: `SessionLaunch` → `window.__showSession` opens that
+The payload's `session_id` is what a tap opens: `window.__showSession` opens that
 session on the repos pane (§ One session, open on the phone), or lands on the list when the row is
 gone. It is a web-side function, so what a tap does changes with a deploy, not an app build. The `SESSION_REPLY`
 category gives the watch an Open button (`WATCH.md`).

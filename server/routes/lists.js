@@ -127,21 +127,6 @@ module.exports = function (ctx) {
     } catch (e) { fail(res, e); }
   });
 
-  gated.get('/api/list-widget', async (req, res) => {
-    try {
-      const name = String(req.query.list || 'todo');
-      const rows = await sb(`list_items?deleted=eq.false&completed_at=is.null&list_name=eq.${encodeURIComponent(name)}` +
-                            `&select=id,text,title,due&order=created.asc&limit=${LIST_WIDGET_MAX}`);
-      const nowET = etNowString();
-      res.json({ list: name, items: (rows || []).map((r) => ({
-        id: r.id,
-        title: itemTitle(r),
-        // Dated items live on ordinary lists now, so the widget marks the ones that have come due.
-        overdue: !!r.due && lateMoment(r.due) <= nowET,
-      })) });
-    } catch (e) { fail(res, e); }
-  });
-
   // ---- calendar: a month of dated items as a finished grid, for /calendar and the calendar wall ----
   //
   // The whole grid is computed HERE — week rows, day cells, per-item chip colors, time labels — and the

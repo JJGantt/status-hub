@@ -141,32 +141,21 @@ Each is a reading of the code that has not been checked line by line; check it a
 changing anything. File and line are as of that day.
 
 **Voice (routes/voice.js)**
-- A stream recovered after its recorder went silent keeps growing `e.held` (:968, :1004), so the later
-  upload is compared against more audio than the recovery used.
 - Recovery state lives ten minutes in memory, so a deploy mid-recording loses it.
 - The second transcriber is awaited for up to its 30 s timeout before a command is enqueued (:522-528).
   Bounding it shortens the path; lengthening anything there needs his approval first.
-- routes/conversation.js `seedLog`: when the saved events cannot be read, the thread is rebuilt from
-  `desk_turns` and saved again numbered from 1, over the numbers the saved rows already have.
-- lib/speech.js:68 caps its cache by entries, not bytes. `heldSeconds` re-concatenates every chunk.
-- `/api/voice-reset` order of writes (:1486); `/api/voice-inflight` is decremented before `keepClip` ends.
+- `heldSeconds` re-concatenates every chunk. `/api/voice-reset` order of writes; `/api/voice-inflight` is
+  decremented before `keepClip` ends.
 - Several fallbacks still log with `console.log`.
 
 **Lists and push**
-- A snooze across the fall-back hour. `opensContext` (routes/voicemessages.js) takes four hours from the
-  instant, so on a clock-change day a conversation context turns over an hour off; the worker's
-  `recent_context` has to change with it.
-- `/api/list-widget` (routes/lists.js:128-141) has no reader.
+- A snooze across the fall-back hour.
 - Decision for Jared: a timer or alarm put on a scored list earns points when the hub ends it.
 
 **Phone page**
-- Two EventSources on `/api/session-stream` (cards/sessions.js:230, cards/repos.js:512).
 - `trace()` in voiceagent.js:338 and `/api/tapdebug` (settings.js:102) are debugging left in.
 
 **Cards and walls**
-- `/alarm` (public/alarm.html) is a separate clock that synthesises its tone and whose STOP completes
-  nothing; it should run `alarmclock.js`.
-- wallmode.js:17 holds a second `/api/stream`.
 - The day detail is refetched on every status frame; cards/nutrition.js:35 computes pace in the client;
   cards/dayline.js:467 uses the device's date, not the server's.
 
@@ -186,25 +175,9 @@ changing anything. File and line are as of that day.
 
 **Server, smaller**
 - `/api/surf/stream` is public with no cap on the number of connections.
-- Sessions routes: findings 5-9 and 11 of the audit were not carried into this list before the session
-  ended; a fresh read of routes/sessions.js for start-without-end and unbounded maps is the way back in.
-
-**Docs that no longer match the code**
-- README.md:86 and `.github/workflows/ios-check.yml`:65-67: the render-todo command needs
-  `Shared/ClientLog.swift`. CLAUDE.md § Checking the Swift compiles: the watchOS widget typecheck needs
-  `Shared/Auth.swift`; `TodoView.swift` imports WidgetKit.
-- `beginDictation` (VOICE-ON-THE-PHONE.md:17, :29; HUB-INTERNALS:317), the Projects widget
-  (HUB-INTERNALS:2143-2150), the repo picker starting a session (ARCHITECTURE:362, :420; SESSIONS.md:124),
-  the phone listener (LISTENERS.md:3), `makeListener` (WATCH.md:738), `LitterCard` (HUB-INTERNALS:259),
-  `SessionLaunch` (HUB-INTERNALS:1463): none exists in the code.
-- CLAUDE.md: `hourW` is 36 in cards/daystrip.js:67, not 26; `.hw-heatstack` is 403px in tv-home.css:302,
-  not 359; there is no `PHONE_HEAT_WEEKS` constant.
-- Counts: ARCHITECTURE:202 (pages), :169 (panes); WATCH.md:5 (complications), :89; README:76 (widgets).
-  ARCHITECTURE:327 (the dedupe key). NOTICE:3 (bodymap path). WATCH.md:1398, :1348.
-- Files nothing references: `home.png`, `session.png`, `server/public/alarm.wav`, `server/public/pop.wav`.
 
 **Behaviours with no test**: the nutrition entry actions, the chat sheet's Reset and attach tray, the
-music, guide and feeder buttons and the alarm overlay's buttons. `test/controls.test.js` is where they go.
+music, guide and feeder buttons. `test/controls.test.js` is where they go.
 
 ## Not started
 

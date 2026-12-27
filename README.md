@@ -89,7 +89,7 @@ standalone to PNGs:
 cd apps
 swiftc -O tools/render-rings.swift Controls/RingsView.swift -o /tmp/render && /tmp/render /tmp
 swiftc -O tools/render-todo.swift Controls/TodoView.swift Controls/RingsView.swift \
-       Shared/Auth.swift Shared/OpenTodoItem.swift -o /tmp/render-todo && /tmp/render-todo /tmp
+       Shared/Auth.swift Shared/ClientLog.swift Shared/OpenTodoItem.swift -o /tmp/render-todo && /tmp/render-todo /tmp
 swiftc -O tools/render-repos.swift Controls/ReposView.swift Controls/RingsView.swift \
        Shared/Auth.swift Shared/OpenTodoItem.swift -o /tmp/render-repos && /tmp/render-repos /tmp
 ```

@@ -14,7 +14,6 @@ destinations:
 | navbar speaker | the phone home page's bottom bar, left of the navbar mic | a voice command whose replies are read aloud on this phone (below) |
 | chat sheet | `cardRec`, `voiceagent.js` | a voice command, or the text box while pictures are pending |
 | session view | `at.rec`, `cards/repos.js` | that session, as a follow-up; opened on the orchestrator, a voice command, or the text box while pictures are picked |
-| new session | `beginDictation`, `cards/repos.js` — starts from the machine button, sends on a tap of the row | the new session's first message |
 | `/mic` | `mic.js` | a voice command |
 
 The recorder has no voice-activity detection and no timer: a recording ends on the second press and
@@ -26,8 +25,7 @@ That is why there is no `autoStop` option to turn on for one button.
 **Press and hold (0.6s) on a button that is recording throws the recording away** (`bindMic`), the
 same hold as the watch. Because a press on a recording button might become a hold, its send fires
 when the finger lifts rather than on pointerdown; a press that starts a recording still fires on
-pointerdown. A clip already on its way up cannot be thrown away. The new-session dictation is sent by a
-tap on its row, not by a mic button, and has no hold. `docs/HUB-INTERNALS.md` has the
+pointerdown. A clip already on its way up cannot be thrown away. `docs/HUB-INTERNALS.md` has the
 recorder's other guarantees (a recording ended underneath it — a timer, Siri, a call, the page hidden —
 is paused and carried on, never sent half-said or dropped; an upload is bounded;
 `cancel()` is the only way to end one without sending).

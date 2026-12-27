@@ -1,7 +1,7 @@
 # Listeners
 
-An always-on microphone that can enqueue a voice command. The Mac, the ESP and the phone are three of
-them; there is nothing special about any one, and **adding a fourth is satisfying this contract, not
+An always-on microphone that can enqueue a voice command. The Mac and the ESP are two of
+them; there is nothing special about any one, and **adding a third is satisfying this contract, not
 changing code here.**
 
 ## They all listen at once. Nothing mutes anything

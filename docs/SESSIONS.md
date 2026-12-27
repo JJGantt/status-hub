@@ -121,7 +121,7 @@ so the user record that follows does not say it twice.
 
 ## 4. How a session gets here
 
-**Dispatched.** `start_session` (voice) or the repo picker (phone) writes `open_session`. The target
+**Dispatched.** `start_session` (voice, or another session) writes `open_session`. The target
 machine claims it, pulls the repo, launches with `--remote-control`, and publishes the row as the most
 recently active session. The Pi clones from GitHub if it has no checkout; the Mac uses the one it has.
 

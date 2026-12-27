@@ -627,6 +627,8 @@ module.exports = function (ctx) {
           const kept = await keepUnheard(id, tmp, ct);
           console.error(`[voice-command] a ${dur > 0 ? dur.toFixed(1) + 's ' : ''}recording from ${source}${dry ? ' (dictation)' : ''} `
             + `came back with no words (${size} bytes ${ct}${damaged ? `, holds ${damaged.held_s}s` : ''}); clip kept at ${kept || 'nowhere — upload failed'}`);
+        } else if (pressed) {
+          console.warn(`[voice-command] a recording from ${source}${dry ? ' (dictation)' : ''} held too little to transcribe (${size} bytes ${ct}, ${dur > 0 ? dur.toFixed(1) : '?'}s)`);
         }
         return res.json({ transcript: '', enqueued: false, ...(damaged ? { capture: 'damaged', ...damaged } : {}) });
       }

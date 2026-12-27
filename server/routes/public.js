@@ -97,7 +97,7 @@ module.exports = function (ctx) {
       return res.status(401).json({ error: 'unauthorized' });
     }
     if (!GROQ_API_KEY) {
-      console.log('[cg-transcribe] FAILED: GROQ_API_KEY is not set');
+      console.error('[cg-transcribe] FAILED: GROQ_API_KEY is not set');
       req.resume();
       return res.status(503).json({ error: 'transcription not configured' });
     }
@@ -108,7 +108,7 @@ module.exports = function (ctx) {
       uploaded = Date.now();
       const { size } = await fs.promises.stat(tmp);
       if (!size) {
-        console.log('[cg-transcribe] FAILED: empty upload');
+        console.error('[cg-transcribe] FAILED: empty upload');
         cgLog(req, arrived, { error: 'empty upload', output: `upload ${uploaded - arrived}ms` });
         return res.status(400).json({ error: 'no audio' });
       }

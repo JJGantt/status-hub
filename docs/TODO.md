@@ -391,3 +391,15 @@ is declared; the file must be bundled in the app or iOS silently falls back.
   (~12h with the stale period), so it can never be a permanent display; and the target phone (**iPhone 12 Pro Max**)
   **has no Dynamic Island**, so it would be Lock Screen only. Best fit is a countdown *timer*; second
   best is a single "N overdue" card. Needs push-to-start since reminders fire with the app closed.
+
+## Failures the hub does not report yet
+
+- **Stream handlers swallow a parse error and lose that update**: `cards/sessions.js`, `cards/repos.js`,
+  `pages/tv-sidebar.js`, `cards/dayline.js`, `alarmpage.js`. An event cut off by a reset connection breaks the
+  first one after it. One place to cure it: `shared.js` `openStream` opens a new EventSource on such an error, and says so.
+- **A clip the phone kept is never resent when the app is not opened again**, and nothing says one is waiting.
+- **A span of the watch's log that never arrives** leaves no trace. A counter on each line would show the gap.
+- **The restaurant watch app's last failures** (`orders_failed`, `voice_transcribe_failed`) go only to `app_logs`,
+  which nothing reads.
+- **A turn doubled in a session's thread** (`routes/conversation.js`): report a prompt whose `cmd` is already there.
+- **The phone page resting part way off home** (`phone-home.js`): check `scrollLeft` once the scroll settles.

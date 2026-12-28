@@ -197,3 +197,12 @@ test('several parts are described as a sheet, on the photo and on a reference, a
   assert.doesNotMatch(api.imagePrompt('x'), /sheet|part /);
   for (const body of [{ parts: 0 }, { parts: 7 }, { parts: 'two' }, { refs: [ref(1, 7)] }]) assert.equal((await ask({ ...good, ...body })).status, 400);
 });
+
+test('covers are explained to the model, on the photo and on the reference that has them', async () => {
+  await start();
+  await ask({ ...good, covered: true, refs: [{ n: 1, image: good.image, covered: true }, { n: 2, image: good.image }] });
+  const { prompt } = side.rows[0].args;
+  assert.match(prompt, /solid black shapes in the first attached image are covers/);
+  assert.match(prompt, /reference image 1\. The solid black shapes in it are covers[^.]*never copy them\. Attached image 3 is reference image 2\. A reference/);
+  assert.doesNotMatch(api.imagePrompt('x'), /black/);
+});

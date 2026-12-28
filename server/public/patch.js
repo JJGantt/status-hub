@@ -179,16 +179,34 @@ export function colourShift(orig, edit, w, h, depth = null) {
 /** How far in from the selection's edge the edit reaches full strength. */
 export const featherOf = (w, h) => Math.max(3, Math.min(60, Math.round(Math.min(w, h) * 0.04)));
 
+/** Which covers the edit left black, and with them taken out, what of the selection changes (null: all of it). */
+function leftBlack(e, hidden, inside, size) {
+  const all = new Array(256).fill(0), dark = new Array(256).fill(0);
+  for (let j = 0; j < size; j++) if (hidden[j]) { all[hidden[j]]++; if (Math.max(e[j * 4], e[j * 4 + 1], e[j * 4 + 2]) < 28) dark[hidden[j]]++; }
+  const left = all.flatMap((n, i) => (n && dark[i] > 0.85 * n ? [i] : []));
+  if (!left.length) return { left, inside };
+  const out = new Uint8Array(size), is = new Set(left);
+  for (let j = 0; j < size; j++) out[j] = (!inside || inside[j]) && !is.has(hidden[j]) ? 1 : 0;
+  return { left, inside: out };
+}
+
 /** The pixels that replace the selection: the edit, lined up and colour-matched, fading into the original over the
  *  last few pixels inside the edge. `open` names the sides that are the photo's own edge, which need no fade.
- *  `inside` is a drawn shape: only what is in it changes, and it was sent with white round it. */
-export function patch(orig, edit, w, h, open = {}, inside = null) {
-  let sent = orig;
-  if (inside) {
+ *  `inside` is a drawn shape: only what is in it changes, and it was sent with white round it. `hidden` marks what was
+ *  sent blacked out: the number of the cover over each pixel, 0 for none. A cover that is still black in the edit gives
+ *  the photo back; one the model filled in is part of the edit. */
+export function patch(orig, edit, w, h, open = {}, inside = null, hidden = null) {
+  let sent = orig, known = inside;
+  if (inside || hidden) {
     sent = orig.slice();
-    for (let j = 0; j < inside.length; j++) if (!inside[j]) sent.fill(255, j * 4, j * 4 + 4);
+    if (hidden) known = new Uint8Array(w * h);
+    for (let j = 0; j < w * h; j++) {
+      const out = inside && !inside[j], black = hidden && hidden[j];
+      if (out || black) { const v = out ? 255 : 0; sent[j * 4] = sent[j * 4 + 1] = sent[j * 4 + 2] = v; }
+      if (hidden) known[j] = out || black ? 0 : 1;
+    }
   }
-  const depth = inside && depthOf(inside, w, h, open);
+  const seen = known && depthOf(known, w, h, open);
   const { s, dx, dy } = align(sent, edit, w, h);
   const moved = s !== 1 || dx || dy;
   let e = edit;
@@ -207,7 +225,9 @@ export function patch(orig, edit, w, h, open = {}, inside = null) {
       }
     }
   }
-  const shift = colourShift(orig, e, w, h, depth), f = featherOf(w, h);
+  const { left, inside: changes } = hidden ? leftBlack(e, hidden, inside, w * h) : { left: [], inside };
+  const depth = changes === known ? seen : changes && depthOf(changes, w, h, open);
+  const shift = colourShift(orig, e, w, h, seen), f = featherOf(w, h);
   const out = new Uint8ClampedArray(orig.length);
   const fade = (d) => { const t = Math.min(1, d / f); return t * t * (3 - 2 * t); };
   for (let y = 0; y < h; y++) {
@@ -218,5 +238,5 @@ export function patch(orig, edit, w, h, open = {}, inside = null) {
       out[i + 3] = orig[i + 3];
     }
   }
-  return { out, moved: moved ? { s, dx, dy } : null, shift };
+  return { out, moved: moved ? { s, dx, dy } : null, shift, left };
 }

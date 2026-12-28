@@ -11,10 +11,10 @@ const ORDER = 'numbered left to right in each row, rows from top to bottom';
 /** His words, what the other pictures are, and what makes the answer fit back where it came from. `refs` are the reference
  *  photos in the order they are attached: `n`, the number the page shows on it, and `parts`, how many parts of it were
  *  marked (0: it is the whole photo). `parts` is how many parts of the photo are being edited, on one sheet when more than
- *  one, and `lasso` that a part was cut out along a drawn line. */
-function imagePrompt(words, { refs = [], parts = 1, lasso = false } = {}) {
+ *  one, and `lasso` that a part was cut out along a drawn line. `covered`, on either: something in it is blacked out. */
+function imagePrompt(words, { refs = [], parts = 1, lasso = false, covered = false } = {}) {
   const it = refs.length ? 'The first attached image' : 'The attached image', same = refs.length ? 'the first attached image' : 'the attached image';
-  const seen = refs.map((r, i) => `Attached image ${i + 2} is reference image ${r.n}${r.parts > 1 ? `: ${r.parts} parts cut out of one photo, on plain white, ${ORDER}` : r.parts ? ', a part cut out of a photo' : ''}.`).join(' ');
+  const seen = refs.map((r, i) => `Attached image ${i + 2} is reference image ${r.n}${r.parts > 1 ? `: ${r.parts} parts cut out of one photo, on plain white, ${ORDER}` : r.parts ? ', a part cut out of a photo' : ''}.${r.covered ? ' The solid black shapes in it are covers put there on purpose: ignore them, and never copy them.' : ''}`).join(' ');
   const rest = 'Everything else stays as it is, with the same lighting, colours, sharpness and grain';
   let fit = `${it} is a rectangle cut out of a larger photo, and the result is put back in exactly the same place. Keep the framing, the scale and the position of everything the same as in ${same}, and return the whole rectangle in the same shape. Change only what is asked for above. ${rest}, and whatever reaches the edges of the image still meets them at the same points.`;
   if (parts > 1) {
@@ -24,7 +24,9 @@ function imagePrompt(words, { refs = [], parts = 1, lasso = false } = {}) {
   }
   return [words.trim(),
     refs.length && `${it} is the one to edit. ${seen} A reference image is only there to take from what is asked for above: never return it, and never copy its framing or background.`,
-    fit].filter(Boolean).join('\n\n');
+    fit,
+    covered && `The solid black shapes in ${same} are covers put there on purpose, over things you are not being shown. Leave each one solid black, exactly where it is and in its own shape, unless what is asked for above says to fill it in or to put something there.`,
+  ].filter(Boolean).join('\n\n');
 }
 
 /** Width and height of a JPEG, from its frame header. */

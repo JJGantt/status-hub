@@ -32,6 +32,14 @@ closed by itself on lifting; a drag inside it moves it. Boxes and lassos can be 
 round the line with everything outside the line white, and the prompt says so and asks for the outline to stay where it is. Only pixels inside the line
 change.
 
+**Blacking out**: the black square in the header switches what a finger draws from a part to send to a cover, a box or a
+lasso as set beside it. What is under a cover is solid black in what is sent, on the photo or on a reference, and the
+prompt says it is there on purpose. While it is on, a drag takes hold of covers only, and while it is off, of parts only, so a
+cover can be drawn on top of a part. With covers and no part marked, the whole photo is sent. In the answer, a cover
+that is still black (85% of it: `leftBlack`, `public/patch.js`) gets the photo's own pixels back, and one the model filled
+in is kept as part of the edit. Sending a whole photo replaces all of it with an answer of about 1.5 megapixels, so
+a large photo comes back softer everywhere but under the covers.
+
 ## The path of an edit
 
 1. **The page** (`public/imageedit.js`, `image-edit.html`) keeps the photo to itself, on a canvas at full size. That canvas is off
@@ -113,7 +121,7 @@ data-layer README § The home-network jobs says how to give the Pi one.
 
 `test/patch.test.js` (the pixel work), `test/imageedit.test.js` (the route, against a table and bucket in memory),
 `test/imageeditpage.test.js` (the page by touch in headless Chrome with a 12-megapixel photo: only the box is sent,
-nothing outside it or the lasso's line changes, several parts each change in their own place, references go under their numbers, every control answers in 100 ms, the saved file has every pixel). The model's own run is
+nothing outside it or the lasso's line changes, several parts each change in their own place, covers go black and come back as the photo, references go under their numbers, every control answers in 100 ms, the saved file has every pixel). The model's own run is
 data-layer `test/imageEdit.test.mjs`.
 
 A failure seen only on GitHub's runner can be reproduced here: the page test in a `node:20-bookworm` container with

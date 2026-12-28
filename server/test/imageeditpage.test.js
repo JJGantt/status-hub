@@ -40,8 +40,8 @@ before(async () => {
     sent.push(jpegSize(bytes));
     if (!answerWith) return;
     const [w, h] = sent.at(-1), how = answerWith;
-    setTimeout(() => {
-      if (how.ok) side.files[`${id}-out.png`] = { bytes: png(Math.round(w * 0.9), Math.round(h * 0.9), how.rgb), created_at: new Date().toISOString() };
+    setTimeout(async () => {
+      if (how.ok) side.files[`${id}-out.png`] = { bytes: how.make ? await how.make(name) : png(Math.round(w * 0.9), Math.round(h * 0.9), how.rgb), created_at: new Date().toISOString() };
       side.answer(id, how);
     }, 60);
   };
@@ -386,6 +386,100 @@ test('a reference opens on a tap, and with parts marked on it only those are sen
   assert.ok(Math.min(...corner) > 250 && part[0] > 240 && part[1] < 20, JSON.stringify([corner, part]));
   await tap('#undo');
   assert.equal((await changed()).n, 0);
+});
+
+// The fake model: what it was sent, with every pixel that is not black painted `rgb`, and the black left or painted too.
+const model = (rgb, fill) => async (input) => {
+  const b64 = side.files[input].bytes.toString('base64');
+  return Buffer.from(await js(`(async () => {
+    const b = await createImageBitmap(new Blob([Uint8Array.from(atob('${b64}'), (c) => c.charCodeAt(0))]));
+    const c = new OffscreenCanvas(b.width, b.height), x = c.getContext('2d'); x.drawImage(b, 0, 0);
+    const d = x.getImageData(0, 0, b.width, b.height);
+    for (let i = 0; i < d.data.length; i += 4) if (${!!fill} || d.data[i] > 40) d.data.set(${JSON.stringify(rgb)}, i);
+    x.putImageData(d, 0, 0);
+    const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+    let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s);
+  })()`), 'base64');
+};
+const photoAt = () => js(`(() => { const r = document.getElementById('photo').getBoundingClientRect(); return { x: r.x, y: r.y, k: ${W} / r.width }; })()`);
+/** How much of a rectangle on screen, shrunk by `by` photo pixels, still is the photo's own: 0 to 1. */
+const own = async (r, by) => {
+  const p = await photoAt(), [l, t, w, h] = [(r.x - p.x) * p.k + by, (r.y - p.y) * p.k + by, r.w * p.k - 2 * by, r.h * p.k - 2 * by].map(Math.round);
+  return js(`(() => { const d = new Uint32Array(document.getElementById('full').getContext('2d').getImageData(${l}, ${t}, ${w}, ${h}).data.buffer); let n = 0;
+    for (let i = 0; i < d.length; i++) n += d[i] === window.__orig[(${t} + ((i / ${w}) | 0)) * ${W} + ${l} + i % ${w}]; return n / d.length; })()`);
+};
+
+/** Every pixel is the photo's again: a big part is painted back in strips, so not all at once. */
+async function restored() {
+  for (let i = 0; i < 100 && (await changed()).n; i++) await sleep(50);
+  assert.equal((await changed()).n, 0);
+}
+
+test('with only a blackout the whole photo is sent with it black, and what was under it comes back', opts, async () => {
+  while (await box()) await tap('.sel button');
+  assert.equal(await js(`document.getElementById('go').disabled`), true);
+  const on = `document.getElementById('black').getAttribute('aria-pressed')`;
+  quick(await took('#black', `${on} === 'true'`), 'Black out');
+  for (let i = 0; i < 2; i++) await tap('#black');
+  assert.equal(await js(on), 'true');
+  const c = await mid();
+  await drag(c.x - 60, c.y - 50, c.x + 60, c.y + 50);
+  const cover = await box();
+  assert.equal(await js(`document.querySelectorAll('#blacks path').length`), 1);
+  assert.equal(await js(`document.getElementById('go').disabled`), false);
+  sent = []; answerWith = { ok: true, make: model([220, 30, 200, 255]) };
+  await js('window.__long.length = 0');
+  await tap('#go');
+  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place', 600);
+  assert.deepEqual((await js('window.__long')).filter((n) => n > 100), [], 'a whole photo is put in without holding the page');
+  assert.deepEqual(sent.at(-1), [1536, 1152], 'all of it');
+  const { args } = side.rows.at(-1), [under, beside] = await colours(args.input, [[0.5, 0.5], [0.1, 0.1]]);
+  assert.ok(Math.max(...under) < 6 && Math.min(...beside) > 50, JSON.stringify([under, beside]));
+  assert.match(args.prompt, /solid black shapes/);
+  assert.equal(await own(cover, 6), 1, 'every pixel under the cover is the photo\'s');
+  assert.ok(await own({ x: cover.x - 60, y: cover.y, w: 40, h: 60 }, 0) < 0.01, 'the rest is the edit');
+  quick(await took('#undo', `document.getElementById('undo').disabled`), 'Undo');
+  await restored();
+  assert.equal(await js(`document.querySelectorAll('#blacks path').length`), 1, 'it is marked again');
+});
+
+test('a black lasso inside a part goes with that part, and one the model fills in is kept', opts, async () => {
+  await tap('.sel button');
+  await tap('#black');                        // off: a part to send
+  const c = await mid();
+  await drag(c.x - 140, c.y - 90, c.x + 140, c.y + 90);
+  await tap('#black'); await tap('#lasso');   // a black line drawn inside it, without moving it
+  const part = await box(), R = 40, at = (i) => [c.x + R * Math.cos(i * Math.PI / 12), c.y + R * Math.sin(i * Math.PI / 12)];
+  await touch('touchStart', ...at(0));
+  for (let i = 1; i < 24; i++) await touch('touchMove', ...at(i));
+  await sleep(150);
+  await touch('touchEnd');
+  assert.deepEqual(await box(), part, 'the part stayed where it was');
+  assert.deepEqual((await parts()).map((p) => p.n), ['', ''], 'a cover has no number');
+  answerWith = { ok: true, make: model([10, 200, 30, 255], true) };
+  await tap('#go');
+  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
+  const { args } = side.rows.at(-1), [middleOf, inBox, corner] = await colours(args.input, [[0.5, 0.5], [0.5 - 36 / 280, 0.5 - 36 / 180], [0.05, 0.05]]);
+  assert.ok(Math.max(...middleOf) < 6 && Math.min(...inBox) > 40 && Math.min(...corner) > 40, `a round cover: ${JSON.stringify([middleOf, inBox, corner])}`);
+  assert.doesNotMatch(args.prompt, /sheet/);
+  assert.equal(await own({ x: c.x - 25, y: c.y - 25, w: 50, h: 50 }, 0), 0, 'the filling is in the photo');
+  await tap('#undo');
+  await restored();
+});
+
+test('a reference with only a blackout is sent whole, with it black', opts, async () => {
+  await tap('#lasso');
+  await tap('.ref:nth-child(3)');
+  const r = await middle('#refphoto');
+  await drag(r.x - 50, r.y - 40, r.x + 50, r.y + 40);
+  answerWith = { ok: true, rgb: [10, 200, 30] };
+  await tap('#go');
+  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
+  const { args } = side.rows.at(-1), [under, beside] = await colours(args.refs[1], [[0.5, 0.5], [0.1, 0.1]]);
+  assert.ok(Math.max(...under) < 6 && beside[2] > 240, JSON.stringify([under, beside]));
+  assert.match(args.prompt, /reference image 3\. The solid black shapes in it/);
+  await tap('#undo');
+  await restored();
 });
 
 test('nothing on the page failed along the way', opts, () => {

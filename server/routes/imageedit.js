@@ -132,14 +132,15 @@ module.exports = function (ctx) {
 
   // ?prompt=… would put his words in the request log, so everything travels in the body: the part, his words, the
   // reference photos with the numbers the page shows on them, and how many parts of each were marked (the parts of one
-  // photo travel as one picture: public/patch.js layout) and whether any was drawn round with the lasso.
+  // photo travel as one picture: public/patch.js layout), whether any was drawn round with the lasso, and
+  // whether anything in a picture is blacked out.
   gated.post('/api/image-edit', express.json({ limit: '24mb' }), async (req, res) => {
     const b = req.body || {};
     const prompt = String(b.prompt || '').trim();
     const image = Buffer.from(String(b.image || ''), 'base64');
     if (!prompt) return res.status(400).json({ error: 'prompt required' });
     if (!isJpeg(image)) return res.status(400).json({ error: 'image must be a jpeg' });
-    const refs = (Array.isArray(b.refs) ? b.refs : []).map((r) => ({ n: r && r.n, parts: (r && r.parts) || 0, image: Buffer.from(String((r && r.image) || ''), 'base64') }));
+    const refs = (Array.isArray(b.refs) ? b.refs : []).map((r) => ({ n: r && r.n, parts: (r && r.parts) || 0, covered: !!r && r.covered === true, image: Buffer.from(String((r && r.image) || ''), 'base64') }));
     const parts = b.parts === undefined ? 1 : b.parts, count = (n, least) => Number.isInteger(n) && n >= least && n <= MAX_PARTS;
     if (!count(parts, 1) || !refs.every((r) => count(r.parts, 0))) return res.status(400).json({ error: `parts must be a number up to ${MAX_PARTS}` });
     if (refs.length > MAX_REFS || new Set(refs.map((r) => r.n)).size !== refs.length || !refs.every((r) => Number.isInteger(r.n) && r.n >= 1 && r.n <= 9 && isJpeg(r.image))) {
@@ -152,7 +153,7 @@ module.exports = function (ctx) {
       const created = Date.now();
       await sbWrite('home_requests', 'POST', { id, kind: 'image_edit', args: {
         input: `${id}-in.jpg`, ...(refs.length ? { refs: named.map((r) => r.name) } : {}),
-        prompt: api.imagePrompt(prompt, { refs, parts, lasso: b.lasso === true }),
+        prompt: api.imagePrompt(prompt, { refs, parts, lasso: b.lasso === true, covered: b.covered === true }),
       } });
       follow(id, created);
       res.json({ id });

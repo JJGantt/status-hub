@@ -12,20 +12,22 @@ const stage = $('stage'), photo = $('photo'), before = photo.querySelector('img'
 // edit laid on it.
 const canvas = $('full'), far = $('far'), refphoto = $('refphoto');
 const FAR = 2048;
-const marks = $('marks'), loop = $('loop'), lassoB = $('lasso'), refsEl = $('refs'), words = $('words'), go = $('go'), errEl = $('err');
+const marks = $('marks'), loop = $('loop'), lassoB = $('lasso'), blackB = $('black'), refsEl = $('refs'), words = $('words'), go = $('go'), errEl = $('err');
 
 const MIN_SEL = 32;                     // photo pixels
 const UNDO_BYTES = 200 * 1024 * 1024;   // what the undo steps may hold before the oldest goes
 const MAX_REFS = 4;                     // what the hub takes (routes/imageedit.js)
-const MAX_PARTS = 6;
+const MAX_PARTS = 6, MAX_COVERS = 20;
+const AT_ONCE = 2e6;                    // pixels painted in one go; more would hold the page
 const SAFE_AREA = 16777216;             // the largest canvas every iPhone gives
 
 let ctx = null, name = 'photo', space = 'srgb';
 // A picture that can be marked: the photo, or a reference photo. W, H: its size. view: its pixels → stage pixels.
 // parts: what is marked on it, { x, y, w, h, el } in its pixels, and for a lasso its line, `path`: [{ x, y }].
+// One with `cover` is blacked out in what is sent, rather than sent.
 const main = { W: 0, H: 0, view: { s: 1, x: 0, y: 0 }, parts: [], done: false };   // done: an edit was just put in, so its marks are hidden
 let cur = main;                         // the one on the stage
-let lasso = false;                      // what a finger draws: a box, or a line round something
+let lasso = false, black = false;       // what a finger draws: a box, or a line round something; to send, or to black out
 let refs = [];                          // reference photo n, as the edit's words name it: a picture with { n, el, file, ready, src }
 let job = null;                         // the edit under way
 let undo = [];                          // { was: [{ x, y, data, el }], parts }: what each edit replaced, its layers, and what was marked
@@ -46,26 +48,32 @@ function show() {
     Object.assign(refphoto.style, { width: `${cur.W}px`, height: `${cur.H}px`, transform: scaled });
   }
   stage.classList.toggle('done', on && main.done);
+  const picked = parts.filter((p) => !p.cover);
   loop.toggleAttribute('hidden', !parts.length);
+  loop.querySelector(':scope > rect').toggleAttribute('hidden', !picked.length);
+  marks.classList.toggle('black', black);
   const px = (p) => `${(view.x + p.x * view.s).toFixed(1)} ${(view.y + p.y * view.s).toFixed(1)}`;
   const outline = (p) => `<path d="M${(p.path || [p, { x: p.x + p.w, y: p.y }, { x: p.x + p.w, y: p.y + p.h }, { x: p.x, y: p.y + p.h }]).map(px).join('L')}Z"/>`;
-  loop.querySelector('g').innerHTML = parts.map(outline).join('');
-  $('lines').innerHTML = parts.filter((p) => p.path).map(outline).join('');
+  loop.querySelector('g').innerHTML = picked.map(outline).join('');
+  $('blacks').innerHTML = parts.filter((p) => p.cover).map(outline).join('');
+  $('lines').innerHTML = picked.filter((p) => p.path).map(outline).join('');
   if (marks.children.length !== parts.length || parts.some((p, i) => marks.children[i] !== p.el)) marks.replaceChildren(...parts.map((p) => p.el));
   const wide = stage.clientWidth, high = stage.clientHeight;
-  parts.forEach((p, i) => {
+  parts.forEach((p) => {
     const l = view.x + p.x * view.s, t = view.y + p.y * view.s, w = p.w * view.s, h = p.h * view.s;
     Object.assign(p.el.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
     p.el.classList.toggle('line', !!p.path);
     const num = p.el.querySelector('b'), x = p.el.querySelector('button');
-    num.textContent = i + 1;
-    num.hidden = parts.length < 2;
+    p.el.classList.toggle('cover', !!p.cover);
+    num.textContent = picked.indexOf(p) + 1;
+    num.hidden = picked.length < 2 || !!p.cover;
     // Outside the corner, clear of its handle, and never off the stage.
     Object.assign(x.style, { left: `${clamp(l + w + 16, 18, wide - 18) - l - 2}px`, top: `${clamp(t - 16, 18, high - 18) - t - 2}px` });
   });
   stage.classList.toggle('busy', !!job);
   lassoB.setAttribute('aria-pressed', String(lasso));
-  lassoB.disabled = !!job;
+  blackB.setAttribute('aria-pressed', String(black));
+  lassoB.disabled = blackB.disabled = !!job;
   $('refb').hidden = refs.length >= MAX_REFS;
   refsEl.hidden = !refs.length;
   mainTile.setAttribute('aria-pressed', String(on));
@@ -214,10 +222,11 @@ function addPart(part) {
 }
 const removePart = (pic, part) => { pic.parts = pic.parts.filter((p) => p !== part); };
 
-/** What a finger put down at p takes hold of: the newest part there, by a side, a corner or its middle, or a new one. */
+/** What a finger put down at p takes hold of: the newest part there, by a side, a corner or its middle, or a new one. Only the kind
+ *  being drawn is taken hold of, so that a cover can be drawn on a part. */
 function grab(p) {
   const q = toPhoto(p), { view } = cur;
-  if (!(cur === main && main.done)) for (const part of cur.parts.slice().reverse()) {
+  if (!(cur === main && main.done)) for (const part of cur.parts.filter((m) => !!m.cover === black).reverse()) {
     const was = { ...part };
     if (part.path) { if (within(part.path, q)) return { part, x: 0, y: 0, was, from: q }; continue; }
     const l = view.x + part.x * view.s, t = view.y + part.y * view.s, r = l + part.w * view.s, b = t + part.h * view.s;
@@ -233,8 +242,8 @@ function dragTo(p) {
     if (!drag.part) {
       if (Math.hypot(q.x - f.x, q.y - f.y) * s < 8) return;
       if (cur === main && main.done) { main.done = false; main.parts = []; }   // what was marked for the edit before
-      if (cur.parts.length >= MAX_PARTS) return;
-      drag.part = addPart(lasso ? { path: [f] } : {});
+      if (cur.parts.filter((m) => !!m.cover === black).length >= (black ? MAX_COVERS : MAX_PARTS)) return;
+      drag.part = addPart({ ...(lasso ? { path: [f] } : {}), ...(black ? { cover: true } : {}) });
     }
     const { path } = drag.part, last = path && path[path.length - 1];
     if (path) {
@@ -297,6 +306,7 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 lassoB.addEventListener('click', () => { lasso = !lasso; show(); });
+blackB.addEventListener('click', () => { black = !black; show(); });
 
 // ---- reference photos: numbered, so the words can say “reference image 1”. A number stays with its photo. --------
 // A tap on one puts it on the stage, where parts of it can be marked: then only those are sent. The first tile is the photo.
@@ -354,11 +364,31 @@ function work(op, msg = {}, transfer = []) {
   return new Promise((ok, no) => { answers.set(n, { ok, no }); worker.postMessage({ ...msg, op, n }, transfer); });
 }
 
+/** Pixels onto a canvas, a big picture a strip at a time with the page free in between. */
+async function lay(to, img, x, y, alive = () => true) {
+  const rows = Math.ceil(AT_ONCE / img.width);
+  for (let t = 0; t < img.height; t += rows) {
+    if (t) await painted();
+    if (!alive()) return;
+    to.putImageData(img, x, y, 0, t, img.width, Math.min(rows, img.height - t));
+  }
+}
+let laying = 0, laid = Promise.resolve();           // one picture after another, so an Undo is never under the edit it takes back
 /** Pixels into the photo: the page's full-size canvas and the worker's copy. */
 function put(img, x, y) {
-  ctx.putImageData(img, x, y);
+  const to = ctx, now = opening, go = () => lay(to, img, x, y, () => opening === now);
+  laying++;
+  laid = (laying > 1 ? laid.catch(() => {}).then(go) : go()).finally(() => { laying--; });
   const data = img.data.slice().buffer;
   work('put', { data, x, y, w: img.width, h: img.height }, [data]).catch((e) => { say(LABEL.failed); reportPageError(`image-edit: the copy to save is behind: ${e.message}`, e.stack); });
+}
+
+/** What is sent of a picture: its marked parts, or all of it when there are none, and the covers that lie on them. */
+function chosen(pic) {
+  const all = pic.parts.map(({ el, ...p }) => p), picked = all.filter((p) => !p.cover);
+  const parts = picked.length ? picked : [{ x: 0, y: 0, w: pic.W, h: pic.H }];
+  const covers = all.filter((v) => v.cover && parts.some((r) => v.x < r.x + r.w && v.y < r.y + r.h && v.x + v.w > r.x && v.y + v.h > r.y));
+  return { all, picked: picked.length, parts, covers };
 }
 
 const LABEL = { refused: 'Refused', offline: 'Mac offline', failed: 'Failed' };
@@ -394,7 +424,7 @@ async function ask(url, init) {
 async function apply() {
   if (job || !ctx || !main.parts.length || !words.value.trim()) return;
   look(main);
-  const plain = (list) => list.map(({ el, ...p }) => p), parts = plain(main.parts), photoWas = opening, mine = job = { start: Date.now(), tries: 0 }, using = refs.map((f) => ({ n: f.n, file: f.file, ready: f.ready, parts: plain(f.parts) }));
+  const { all, parts, covers } = chosen(main), photoWas = opening, mine = job = { start: Date.now(), tries: 0 }, using = refs.map((f) => ({ n: f.n, file: f.file, ready: f.ready, ...chosen(f) }));
   say('');
   main.done = false;
   words.blur();
@@ -405,35 +435,38 @@ async function apply() {
   const gone = () => job !== mine;
   try {
     await painted();                    // the spinner is on screen before the cutting starts
-    const plan = layout(parts), { image } = await work('cut', { parts, plan });
+    const plan = layout(parts), { image } = await work('cut', { parts, plan, covers });
     const seen = (await Promise.all(using.map(async (f) => ({
-      n: f.n, parts: f.parts.length, image: f.parts.length ? (await work('cut', { parts: f.parts, plan: layout(f.parts), file: f.file })).image : await f.ready,
+      n: f.n, parts: f.picked, covered: f.covers.length > 0,
+      image: f.picked || f.covers.length ? (await work('cut', { parts: f.parts, plan: layout(f.parts), file: f.file, covers: f.covers })).image : await f.ready,
     })))).filter((f) => f.image);
     if (gone()) return;
-    const res = await ask('/api/image-edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: words.value.trim(), image, refs: seen, parts: parts.length, lasso: parts.some((p) => p.path) }) });
+    const res = await ask('/api/image-edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: words.value.trim(), image, refs: seen, parts: parts.length, covered: covers.length > 0, lasso: parts.some((p) => p.path) }) });
     const { id } = await res.json();
     if (gone()) return;
     const v = await ended(id, mine);
     if (gone()) return;
     if (!v.ok) { say(label(v)); return; }
     const got = await ask(`/api/image-edit/${id}/result`);
-    const { made } = await work('patch', { blob: await got.blob(), plan, parts });
+    const { made } = await work('patch', { blob: await got.blob(), plan, parts, covers });
     if (gone()) return;
     const was = [];
     for (const [i, r] of parts.entries()) {
       const pixels = (b) => new ImageData(new Uint8ClampedArray(b), r.w, r.h, { colorSpace: space });
-      const now = pixels(made[i].out), [el, lay] = surface(r.w, r.h, space);
-      lay.putImageData(now, 0, 0);
+      const now = pixels(made[i].out), [el, layer] = surface(r.w, r.h, space);
+      await lay(layer, now, 0, 0);
       Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px` });
       await painted();                  // the layer and the full-size photo are filled in two goes, so neither holds the page long
       if (i ? opening !== photoWas : gone()) return;   // once one part is in, the rest follow
       put(now, r.x, r.y);
+      await laid;
+      if (opening !== photoWas) return;
       edits.append(el);
       was.push({ x: r.x, y: r.y, data: pixels(made[i].old), el });
       if (i < parts.length - 1) await painted();
     }
     if (opening !== photoWas) return;
-    undo.push({ was, parts });
+    undo.push({ was, parts: all });
     const held = (u) => u.was.reduce((n, p) => n + p.data.data.length, 0);
     while (undo.length > 1 && undo.reduce((n, u) => n + held(u), 0) > UNDO_BYTES) undo.shift();
     changed();

@@ -132,3 +132,18 @@ test('several parts share one sheet: in order, at one scale, apart, in a shape t
   const far = layout([{ w: 300, h: 300 }, { w: 300, h: 300 }]);
   assert.ok(far.at[0].w > 600, 'two small parts are sent enlarged, however far apart they are');
 });
+
+test('a cover the model left black gives the photo back; one it filled in is part of the edit', async () => {
+  const { patch } = await load();
+  const w = 300, h = 200, o = draw(w, h), hidden = new Uint8Array(w * h);
+  const at = (p, x, y) => [...p.slice((y * w + x) * 4, (y * w + x) * 4 + 3)];
+  const fill = (n, x0, y0) => { for (let y = y0; y < y0 + 60; y++) for (let x = x0; x < x0 + 60; x++) hidden[y * w + x] = n; };
+  fill(1, 40, 70); fill(2, 200, 70);
+  const e = block(block(block(draw(w, h), w, 40, 70, 100, 130, [4, 3, 5, 255]), w, 200, 70, 260, 130, [30, 180, 220, 255]), w, 130, 80, 170, 120, [250, 120, 10, 255]);
+  const { out, left } = patch(o, e, w, h, {}, null, hidden);
+  assert.deepEqual(left, [1]);
+  for (let y = 70; y < 130; y++) for (let x = 40; x < 100; x++) assert.deepEqual(at(out, x, y), at(o, x, y), `${x},${y}`);
+  for (let y = 60; y < 140; y++) for (let x = 30; x < 110; x++) assert.ok(Math.abs(at(out, x, y)[0] - at(o, x, y)[0]) < 6, `no dark rim: ${x},${y}`);
+  assert.deepEqual(at(out, 230, 100), [30, 180, 220], 'the filled one');
+  assert.deepEqual(at(out, 150, 100), [250, 120, 10], 'the edit between them');
+});

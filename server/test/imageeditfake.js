@@ -16,7 +16,11 @@ async function fakeSide(app, times) {
     if (method === 'POST') rows.push({ created_at: new Date().toISOString(), claimed_by: null, done_at: null, result: null, ...body });
     else hit(p.split('?')[1]).forEach((r) => Object.assign(r, body));
   };
-  const fetchImpl = async (url, { method, body }) => {
+  const fetchImpl = async (url, { method, body, headers }) => {
+    if (url === 'https://api.openai.com/v1/images/edits') {
+      side.paid.push({ headers, form: body });
+      return side.openai(body);
+    }
     const p = decodeURIComponent(url.split('/storage/v1/object/')[1]);
     if (p === 'list/image-edits') return Response.json(Object.entries(files).map(([name, f]) => ({ name, created_at: f.created_at })));
     if (method === 'DELETE') { for (const n of JSON.parse(body).prefixes) delete files[n]; return Response.json([]); }
@@ -24,8 +28,9 @@ async function fakeSide(app, times) {
     if (method === 'POST') { files[name] = { bytes: Buffer.from(body), created_at: new Date().toISOString() }; if (side.onAsk) side.onAsk(name); return Response.json({}); }
     return files[name] ? new Response(files[name].bytes) : new Response('', { status: 404 });
   };
-  const side = { rows, files };
-  side.api = require('../routes/imageedit')({ SUPABASE_KEY: 'k', SUPABASE_URL: 'http://supa', gated: app, sb, sbWrite, fetchImpl, times });
+  // OpenAI's API has no credits unless a test gives it an answer.
+  const side = { rows, files, paid: [], openai: () => Response.json({ error: { type: 'insufficient_quota', code: 'credit_balance_exhausted' } }, { status: 429 }) };
+  side.api = require('../routes/imageedit')({ SUPABASE_KEY: 'k', SUPABASE_URL: 'http://supa', gated: app, sb, sbWrite, fetchImpl, times, openaiKey: 'sk-test' });
   side.answer = (id, result) => {
     const row = rows.find((r) => r.id === id);
     Object.assign(row, { claimed_by: 'mac', done_at: new Date().toISOString(), result });

@@ -1,5 +1,6 @@
 // The /image-edit page (docs/IMAGE-EDIT.md). The photo never leaves the page: it is held here at its full size, the
-// box he drags is cut out of it and sent, and what comes back is put in the box's place (patch.js, in a worker).
+// box he drags (or the piece he draws round with the lasso) is cut out of it and sent, with any reference photos, and
+// what comes back is put in its place (patch.js, in a worker).
 // Every pixel outside the box is the one the photo had, and Save writes a PNG, which keeps them.
 import { holdReload, reportPageError } from './shared.js';
 import { sendPlan } from './patch.js';
@@ -11,15 +12,18 @@ const stage = $('stage'), photo = $('photo'), before = photo.querySelector('img'
 // edit laid on it.
 const canvas = $('full'), far = $('far'), dim = $('dim');
 const FAR = 2048;
-const selEl = $('sel'), words = $('words'), go = $('go'), errEl = $('err');
+const selEl = $('sel'), loop = $('loop'), lassoB = $('lasso'), refsEl = $('refs'), words = $('words'), go = $('go'), errEl = $('err');
 
 const MIN_SEL = 32;                     // photo pixels
 const UNDO_BYTES = 200 * 1024 * 1024;   // what the undo steps may hold before the oldest goes
+const MAX_REFS = 4;                     // what the hub takes (routes/imageedit.js)
 const SAFE_AREA = 16777216;             // the largest canvas every iPhone gives
 
 let W = 0, H = 0, ctx = null, name = 'photo', space = 'srgb';
 let view = { s: 1, x: 0, y: 0 };        // photo pixels → stage pixels
-let sel = null;                         // { x, y, w, h } in photo pixels
+let sel = null;                         // { x, y, w, h } in photo pixels, and for a lasso its line, `path`: [{ x, y }]
+let lasso = false;                      // what a finger draws: a box, or a line round something
+let refs = [];                          // { n, el, ready }: reference photo n, as the edit's words name it
 let job = null;                         // the edit under way
 let undo = [];                          // { x, y, data, el }: what each edit replaced, and its layer
 let opening = 0, version = 0;
@@ -30,14 +34,24 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function show() {
   photo.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
   photo.classList.toggle('near', view.s * devicePixelRatio > far.width / W);
-  selEl.hidden = dim.hidden = !sel;
-  if (sel) {
+  const line = sel && sel.path;
+  selEl.hidden = dim.hidden = !sel || !!line;
+  loop.toggleAttribute('hidden', !line);
+  if (line) {
+    const d = `M${line.map((p) => `${(view.x + p.x * view.s).toFixed(1)} ${(view.y + p.y * view.s).toFixed(1)}`).join('L')}Z`;
+    loop.children[0].setAttribute('d', `M-9 -9H9999V9999H-9Z${d}`);
+    loop.children[1].setAttribute('d', d);
+  } else if (sel) {
     const px = (n) => `${Math.max(0, n)}px`, l = view.x + sel.x * view.s, t = view.y + sel.y * view.s, r = l + sel.w * view.s, b = t + sel.h * view.s;
     [[0, 0, '100%', px(t)], [0, px(b), '100%', '100%'], [0, px(t), px(l), px(b - Math.max(0, t))], [px(r), px(t), '100%', px(b - Math.max(0, t))]]
       .forEach(([left, top, width, height], i) => Object.assign(dim.children[i].style, { left, top, width, height }));
   }
-  if (sel) Object.assign(selEl.style, { left: `${view.x + sel.x * view.s}px`, top: `${view.y + sel.y * view.s}px`, width: `${sel.w * view.s}px`, height: `${sel.h * view.s}px` });
+  if (sel && !line) Object.assign(selEl.style, { left: `${view.x + sel.x * view.s}px`, top: `${view.y + sel.y * view.s}px`, width: `${sel.w * view.s}px`, height: `${sel.h * view.s}px` });
   stage.classList.toggle('busy', !!job);
+  lassoB.setAttribute('aria-pressed', String(lasso));
+  lassoB.disabled = !!job;
+  $('refb').hidden = refs.length >= MAX_REFS;
+  refsEl.hidden = !refs.length;
   $('undo').disabled = !undo.length || !!job;
   $('before').disabled = !undo.length;
   $('save').disabled = !undo.length || !!job;
@@ -146,7 +160,27 @@ const at = (e) => { const r = stage.getBoundingClientRect(); return { x: e.clien
 const toPhoto = (p) => ({ x: clamp((p.x - view.x) / view.s, 0, W), y: clamp((p.y - view.y) / view.s, 0, H) });
 const spread = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
 
+/** Whether q (photo pixels) is inside the drawn line. */
+function within(path, q) {
+  let is = false;
+  for (let i = 0, j = path.length - 1; i < path.length; j = i++) {
+    const a = path[i], b = path[j];
+    if ((a.y > q.y) !== (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) is = !is;
+  }
+  return is;
+}
+function around(path) {                 // the box a line needs, in whole pixels
+  let l = W, t = H, r = 0, b = 0;
+  for (const p of path) { l = Math.min(l, p.x); t = Math.min(t, p.y); r = Math.max(r, p.x); b = Math.max(b, p.y); }
+  l = Math.floor(l); t = Math.floor(t);
+  return { x: l, y: t, w: Math.ceil(r) - l, h: Math.ceil(b) - t, path };
+}
+
 function grab(p) {
+  if (lasso) {
+    const q = toPhoto(p);
+    return sel && sel.path && !stage.classList.contains('done') && within(sel.path, q) ? { x: 0, y: 0, sel: { ...sel }, from: q } : { fresh: true, from: q };
+  }
   if (sel && !stage.classList.contains('done')) {
     const l = view.x + sel.x * view.s, t = view.y + sel.y * view.s, r = l + sel.w * view.s, b = t + sel.h * view.s;
     const near = Math.min(26, Math.max(12, Math.min(r - l, b - t) / 3));   // a small box can still be moved
@@ -162,10 +196,18 @@ function dragTo(p) {
     if (!drag.going && Math.hypot(q.x - f.x, q.y - f.y) * view.s < 8) return;
     drag.going = true;
     stage.classList.remove('done');
-    sel = { x: Math.min(f.x, q.x), y: Math.min(f.y, q.y), w: Math.abs(q.x - f.x), h: Math.abs(q.y - f.y) };
+    if (lasso) {
+      const path = drag.path || (drag.path = [f]), last = path[path.length - 1];
+      if (path.length > 1 && Math.hypot(q.x - last.x, q.y - last.y) * view.s < 3) return;
+      path.push(q);
+      sel = around(path);
+    } else sel = { x: Math.min(f.x, q.x), y: Math.min(f.y, q.y), w: Math.abs(q.x - f.x), h: Math.abs(q.y - f.y) };
   } else {
     const o = drag.sel, dx = q.x - f.x, dy = q.y - f.y;
-    if (!drag.x && !drag.y) sel = { ...o, x: clamp(o.x + dx, 0, W - o.w), y: clamp(o.y + dy, 0, H - o.h) };
+    if (!drag.x && !drag.y) {
+      sel = { ...o, x: clamp(o.x + dx, 0, W - o.w), y: clamp(o.y + dy, 0, H - o.h) };
+      if (o.path) { const mx = Math.round(sel.x - o.x), my = Math.round(sel.y - o.y); sel = { ...o, x: o.x + mx, y: o.y + my, path: o.path.map((p) => ({ x: p.x + mx, y: p.y + my })) }; }
+    }
     else {
       let l = o.x, t = o.y, r = o.x + o.w, b = o.y + o.h;
       if (drag.x < 0) l = clamp(l + dx, 0, r - MIN_SEL); if (drag.x > 0) r = clamp(r + dx, l + MIN_SEL, W);
@@ -177,6 +219,7 @@ function dragTo(p) {
 }
 function settle() {                     // whole pixels, and never too small to send
   if (!sel) return;
+  if (sel.path) { if (sel.path.length < 3 || sel.w < MIN_SEL || sel.h < MIN_SEL) sel = null; return; }
   const w = Math.min(W, Math.max(MIN_SEL, Math.round(sel.w))), h = Math.min(H, Math.max(MIN_SEL, Math.round(sel.h)));
   sel = { x: clamp(Math.round(sel.x), 0, W - w), y: clamp(Math.round(sel.y), 0, H - h), w, h };
 }
@@ -214,6 +257,37 @@ stage.addEventListener('wheel', (e) => {
   } else view = hold({ ...view, x: view.x - e.deltaX, y: view.y - e.deltaY });
   show();
 }, { passive: false });
+
+lassoB.addEventListener('click', () => { lasso = !lasso; sel = null; stage.classList.remove('done'); show(); });
+
+// ---- reference photos: numbered, so the words can say “reference image 1”. A number stays with its photo. --------
+function addRef(file) {
+  const n = [1, 2, 3, 4].find((k) => !refs.some((r) => r.n === k));
+  if (!n || refs.length >= MAX_REFS) return;
+  const el = document.createElement('div');
+  el.className = 'ref';
+  el.innerHTML = `<span class="spin"></span><b>${n}</b><button type="button" aria-label="Remove ${n}">×</button>`;
+  const ref = { n, el };
+  const drop = () => { refs = refs.filter((r) => r !== ref); el.remove(); show(); };
+  el.querySelector('button').addEventListener('click', drop);
+  ref.ready = work('ref', { file }).then(({ image, thumb }) => {
+    const img = new Image();
+    img.alt = '';
+    img.src = `data:image/jpeg;base64,${thumb}`;
+    el.querySelector('.spin').replaceWith(img);
+    return image;
+  }, (e) => {
+    drop();
+    say('Can’t open');
+    reportPageError(`image-edit: a reference photo would not open: ${e.message}`, e.stack, location.pathname, `${file.type} ${file.size}`);
+    return null;
+  });
+  refs.push(ref);
+  refs.sort((a, b) => a.n - b.n);
+  refsEl.replaceChildren(...refs.map((r) => r.el));
+  show();
+}
+$('reffile').addEventListener('change', (e) => { [...e.target.files].forEach(addRef); e.target.value = ''; });
 
 // ---- an edit ---------------------------------------------------------------------------------------------
 const surface = (w, h, cs) => {
@@ -274,7 +348,7 @@ async function ask(url, init) {
 
 async function apply() {
   if (job || !ctx || !sel || !words.value.trim()) return;
-  const r = { ...sel }, mine = job = { start: Date.now(), tries: 0 };
+  const { path, ...r } = sel, mine = job = { start: Date.now(), tries: 0 }, using = refs.slice();
   say('');
   stage.classList.remove('done');
   words.blur();
@@ -285,16 +359,17 @@ async function apply() {
   const gone = () => job !== mine;
   try {
     await painted();                    // the spinner is on screen before the cutting starts
-    const plan = sendPlan(r.w, r.h), { image } = await work('cut', { r, plan });
+    const plan = sendPlan(r.w, r.h), { image } = await work('cut', { r, plan, path });
+    const seen = (await Promise.all(using.map(async (f) => ({ n: f.n, image: await f.ready })))).filter((f) => f.image);
     if (gone()) return;
-    const res = await ask('/api/image-edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: words.value.trim(), image }) });
+    const res = await ask('/api/image-edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: words.value.trim(), image, refs: seen, lasso: !!path }) });
     const { id } = await res.json();
     if (gone()) return;
     const v = await ended(id, mine);
     if (gone()) return;
     if (!v.ok) { say(label(v)); return; }
     const got = await ask(`/api/image-edit/${id}/result`);
-    const done = await work('patch', { blob: await got.blob(), plan, r, open: { left: !r.x, top: !r.y, right: r.x + r.w === W, bottom: r.y + r.h === H } });
+    const done = await work('patch', { blob: await got.blob(), plan, r, path, open: { left: !r.x, top: !r.y, right: r.x + r.w === W, bottom: r.y + r.h === H } });
     if (gone()) return;
     const pixels = (b) => new ImageData(new Uint8ClampedArray(b), r.w, r.h, { colorSpace: space });
     const now = pixels(done.out), old = pixels(done.old);
@@ -305,7 +380,7 @@ async function apply() {
     if (gone()) return;
     put(now, r.x, r.y);
     edits.append(el);
-    undo.push({ x: r.x, y: r.y, data: old, el });
+    undo.push({ x: r.x, y: r.y, path, data: old, el });
     while (undo.length > 1 && undo.reduce((n, u) => n + u.data.data.length, 0) > UNDO_BYTES) undo.shift();
     changed();
     stage.classList.add('done');
@@ -336,7 +411,8 @@ $('undo').addEventListener('click', () => {
   put(u.data, u.x, u.y);
   u.el.remove();
   stage.classList.remove('done');
-  sel = { x: u.x, y: u.y, w: u.data.width, h: u.data.height };
+  sel = { x: u.x, y: u.y, w: u.data.width, h: u.data.height, ...(u.path ? { path: u.path } : {}) };
+  lasso = !!u.path;
   changed(); show();
 });
 const peek = $('before');

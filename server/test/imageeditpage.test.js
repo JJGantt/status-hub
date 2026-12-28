@@ -35,6 +35,7 @@ before(async () => {
   app.use(express.static(path.join(__dirname, '../public')));
   side = await fakeSide(app);
   side.onAsk = (name) => {
+    if (!name.endsWith('-in.jpg')) return;
     const bytes = side.files[name].bytes, id = name.replace('-in.jpg', '');
     sent.push(jpegSize(bytes));
     if (!answerWith) return;
@@ -185,10 +186,12 @@ test('a long thin box is sent in a shape the model keeps', opts, async () => {
 });
 
 test('an edit that ends without a picture says why and changes nothing', opts, async () => {
+  const noCredits = side.openai;
   for (const [how, text] of [[{ ok: false, code: 'limit', resets_at: new Date(Date.now() + 1000).toISOString() }, /^Image limit · [^·]+$/], [{ ok: false, code: 'limit', resets_at: new Date(Date.now() + 1000).toISOString(), said: 'No API credits' }, /^Image limit · [^·]+ · No API credits$/],
     [{ ok: false, code: 'refused' }, /^Refused$/],
     [{ ok: false, code: 'refused', stage: 'input', categories: ['sexual', 'self-harm'] }, /^Refused · Request · sexual, self harm$/],
     [{ ok: false, code: 'refused', stage: 'output', categories: ['other'] }, /^Refused · Result · other$/], [{ ok: false, said: 'I can not make that.' }, /^Failed · I can not make that\.$/], [{ ok: false }, /^Failed$/]]) {
+    side.openai = how.said ? noCredits : () => new Response('down', { status: 500 });   // what the API says once the plan is used up
     answerWith = how;
     await tap('#go');
     await until(`!document.getElementById('err').hidden && document.getElementById('go').textContent === 'Apply'`, String(text));
@@ -213,6 +216,90 @@ test('zoomed in, what shows is the photo itself', opts, async () => {
   const c = await mid();
   await js(`document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: -300, ctrlKey: true, clientX: ${c.x}, clientY: ${c.y}, bubbles: true, cancelable: true })); 0`);
   assert.equal(await js(near), true);
+});
+
+/** The bytes of picture `name` as [r, g, b] at points given as fractions of it. */
+const colours = (name, points) => js(`(async () => {
+  const b = await createImageBitmap(new Blob([Uint8Array.from(atob('${side.files[name].bytes.toString('base64')}'), (c) => c.charCodeAt(0))]));
+  const x = new OffscreenCanvas(b.width, b.height).getContext('2d'); x.drawImage(b, 0, 0);
+  return ${JSON.stringify(points)}.map(([u, v]) => [...x.getImageData(Math.floor(u * (b.width - 1)), Math.floor(v * (b.height - 1)), 1, 1).data].slice(0, 3));
+})()`);
+const addRefs = (...colors) => js(`(async () => {
+  const t = new DataTransfer();
+  for (const color of ${JSON.stringify(colors)}) {
+    const c = new OffscreenCanvas(3000, 2000), x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, 3000, 2000);
+    t.items.add(new File([await c.convertToBlob({ type: 'image/jpeg' })], color + '.jpg', { type: 'image/jpeg' }));
+  }
+  const i = document.getElementById('reffile'); i.files = t.files; i.dispatchEvent(new Event('change'));
+})()`);
+const numbers = () => js(`[...document.querySelectorAll('.ref b')].map((b) => b.textContent)`);
+
+test('reference photos show their numbers at once, and go with the edit under those numbers', opts, async () => {
+  await js(`document.getElementById('undo').click()`);
+  const t = await js(`(() => new Promise((done) => {
+    const c = document.createElement('canvas'); c.width = c.height = 40;
+    c.toBlob((b) => { const t = new DataTransfer(); t.items.add(new File([b], 'a.png', { type: 'image/png' }));
+      const i = document.getElementById('reffile'), t0 = performance.now(); i.files = t.files; i.dispatchEvent(new Event('change'));
+      done([performance.now() - t0, document.querySelectorAll('.ref b').length]); });
+  }))()`);
+  quick(t[0], 'a reference photo');
+  assert.equal(t[1], 1);
+  await addRefs('red', 'blue', 'lime', 'black');
+  assert.deepEqual(await numbers(), ['1', '2', '3', '4'], 'four at most');
+  assert.equal(await js(`document.getElementById('refb').hidden`), true);
+  await until(`document.querySelectorAll('.ref img').length === 4`, 'the thumbnails');
+  quick(await took('.ref:nth-child(1) button', `document.querySelectorAll('.ref').length === 3`), 'removing one');
+  assert.deepEqual(await numbers(), ['2', '3', '4'], 'the others keep their numbers');
+  await tap('.ref:nth-child(3) button');
+  sent = []; answerWith = { ok: true, rgb: [10, 200, 30] };
+  await tap('#go');
+  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
+  const { args } = side.rows.at(-1);
+  assert.deepEqual(args.refs.map((r) => r.slice(37)), ['ref2.jpg', 'ref3.jpg']);
+  const [red] = await colours(args.refs[0], [[0.5, 0.5]]), [blue] = await colours(args.refs[1], [[0.5, 0.5]]);
+  assert.ok(red[0] > 240 && red[2] < 20 && blue[2] > 240 && blue[0] < 20, JSON.stringify([red, blue]));
+  assert.deepEqual(jpegSize(side.files[args.refs[0]].bytes), [1536, 1024]);
+  assert.deepEqual(await numbers(), ['2', '3'], 'they stay for the next edit');
+  await js(`document.getElementById('undo').click()`);
+  assert.equal((await changed()).n, 0);
+});
+
+test('the lasso sends the piece on white, and changes only what is inside the line', opts, async () => {
+  const on = `document.getElementById('lasso').getAttribute('aria-pressed')`;
+  quick(await took('#lasso', `${on} === 'true'`), 'Lasso');
+  for (let i = 0; i < 2; i++) await tap('#lasso');
+  assert.equal(await js(on), 'true');
+  await js(`document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: 3000, ctrlKey: true, clientX: 200, clientY: 300, bubbles: true, cancelable: true }))`);
+  const c = await mid(), R = 70, at = (i) => [c.x + R * Math.cos(i * Math.PI / 12), c.y + R * Math.sin(i * Math.PI / 12)];
+  await touch('touchStart', ...at(0));
+  for (let i = 1; i < 24; i++) await touch('touchMove', ...at(i));
+  await sleep(150);
+  await touch('touchEnd');
+  assert.equal(await js(`document.getElementById('loop').hasAttribute('hidden')`), false);
+  assert.equal(await js(`document.getElementById('sel').hidden`), true);
+  sent = []; answerWith = { ok: true, rgb: [220, 30, 200] };
+  await js('window.__long.length = 0');
+  await tap('#go');
+  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
+  assert.deepEqual(await js('window.__long'), [], 'nothing held the page over 50 ms');
+  const { args } = side.rows.at(-1);
+  assert.match(args.prompt, /hand-drawn line/);
+  const [tl, br, middleOf] = await colours(args.input, [[0.02, 0.02], [0.98, 0.98], [0.5, 0.5]]);
+  assert.ok(Math.min(...tl, ...br) > 250, `white outside: ${JSON.stringify([tl, br])}`);
+  assert.ok(Math.max(...middleOf) < 160, `the photo inside: ${middleOf}`);
+  // Round the middle of the photo: nothing past the line has moved, and well inside it everything has.
+  const k = await js(`${W} / document.getElementById('photo').getBoundingClientRect().width`);
+  const [outside, still] = await js(`(() => {
+    const d = new Uint32Array(document.getElementById('full').getContext('2d').getImageData(0, 0, ${W}, ${H}).data.buffer), o = window.__orig;
+    let out = 0, still = 0;
+    for (let i = 0; i < d.length; i++) { const r = Math.hypot(i % ${W} - ${W / 2}, ((i / ${W}) | 0) - ${H / 2}); if (r > ${R * k + 4}) out += d[i] !== o[i]; else if (r < ${R * k * 0.85}) still += d[i] === o[i]; }
+    return [out, still];
+  })()`);
+  assert.equal(outside, 0);
+  assert.equal(still, 0);
+  await js(`document.getElementById('undo').click()`);
+  assert.equal((await changed()).n, 0);
+  assert.equal(await js(`document.getElementById('loop').hasAttribute('hidden')`), false, 'the line is back');
 });
 
 test('nothing on the page failed along the way', opts, () => {

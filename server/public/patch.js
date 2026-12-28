@@ -112,14 +112,36 @@ export function align(orig, edit, w, h) {
 
 const median = (a) => { a.sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
 
+/** How far each pixel is inside a drawn shape (`inside`: 1 in it, 0 out), in pixels to its nearest edge. Past the
+ *  selection counts as outside, except on a side in `open`. */
+export function depthOf(inside, w, h, open = {}) {
+  const d = new Float32Array(w * h), far = 1e6, D = Math.SQRT2;
+  const l = open.left ? far : 0, r = open.right ? far : 0, t = open.top ? far : 0, b = open.bottom ? far : 0;
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+    if (!inside[i]) continue;
+    const W = x ? d[i - 1] : l, N = y ? d[i - w] : t;
+    const NW = x && y ? d[i - w - 1] : Math.min(x ? far : l, y ? far : t), NE = y && x < w - 1 ? d[i - w + 1] : Math.min(y ? far : t, x < w - 1 ? far : r);
+    d[i] = Math.min(W + 1, N + 1, NW + D, NE + D);
+  }
+  for (let y = h - 1, i = w * h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--, i--) {
+    if (!inside[i]) continue;
+    const E = x < w - 1 ? d[i + 1] : r, S = y < h - 1 ? d[i + w] : b;
+    const SE = x < w - 1 && y < h - 1 ? d[i + w + 1] : Math.min(x < w - 1 ? far : r, y < h - 1 ? far : b), SW = y < h - 1 && x ? d[i + w - 1] : Math.min(y < h - 1 ? far : b, x ? far : l);
+    d[i] = Math.min(d[i], E + 1, S + 1, SE + D, SW + D);
+  }
+  return d;
+}
+
 /** The even colour shift between edit and original, read round the rim, where the edit seldom reaches. A big or uneven
- *  difference is the edit itself, not a shift, and is left alone. */
-export function colourShift(orig, edit, w, h) {
+ *  difference is the edit itself, not a shift, and is left alone. With a drawn shape (`depth`) the rim is the shape's,
+ *  past the two pixels its white background bleeds into. */
+export function colourShift(orig, edit, w, h, depth = null) {
   const rim = Math.max(2, Math.round(Math.min(w, h) * 0.04));
   const inRim = (x, y) => x < rim || y < rim || x >= w - rim || y >= h - rim;
   const d = [[], [], []], step = Math.max(1, Math.round(Math.sqrt(2 * (w + h) * rim / 20000)));
   for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
-    if (!inRim(x, y)) { x += Math.floor((w - rim - x - 1) / step) * step; continue; }
+    if (depth) { const q = depth[y * w + x]; if (q <= 2 || q > rim + 2) continue; }
+    else if (!inRim(x, y)) { x += Math.floor((w - rim - x - 1) / step) * step; continue; }
     const i = (y * w + x) * 4;
     for (let c = 0; c < 3; c++) d[c].push(orig[i + c] - edit[i + c]);
   }
@@ -132,9 +154,16 @@ export function colourShift(orig, edit, w, h) {
 export const featherOf = (w, h) => Math.max(3, Math.min(60, Math.round(Math.min(w, h) * 0.04)));
 
 /** The pixels that replace the selection: the edit, lined up and colour-matched, fading into the original over the
- *  last few pixels inside the edge. `open` names the sides that are the photo's own edge, which need no fade. */
-export function patch(orig, edit, w, h, open = {}) {
-  const { s, dx, dy } = align(orig, edit, w, h);
+ *  last few pixels inside the edge. `open` names the sides that are the photo's own edge, which need no fade.
+ *  `inside` is a drawn shape: only what is in it changes, and it was sent with white round it. */
+export function patch(orig, edit, w, h, open = {}, inside = null) {
+  let sent = orig;
+  if (inside) {
+    sent = orig.slice();
+    for (let j = 0; j < inside.length; j++) if (!inside[j]) sent.fill(255, j * 4, j * 4 + 4);
+  }
+  const depth = inside && depthOf(inside, w, h, open);
+  const { s, dx, dy } = align(sent, edit, w, h);
   const moved = s !== 1 || dx || dy;
   let e = edit;
   if (moved) {
@@ -152,13 +181,13 @@ export function patch(orig, edit, w, h, open = {}) {
       }
     }
   }
-  const shift = colourShift(orig, e, w, h), f = featherOf(w, h);
+  const shift = colourShift(orig, e, w, h, depth), f = featherOf(w, h);
   const out = new Uint8ClampedArray(orig.length);
   const fade = (d) => { const t = Math.min(1, d / f); return t * t * (3 - 2 * t); };
   for (let y = 0; y < h; y++) {
     const ay = Math.min(open.top ? 1 : fade(y), open.bottom ? 1 : fade(h - 1 - y));
     for (let x = 0; x < w; x++) {
-      const a = Math.min(ay, open.left ? 1 : fade(x), open.right ? 1 : fade(w - 1 - x)), i = (y * w + x) * 4;
+      const a = depth ? fade(Math.max(0, depth[y * w + x] - 1)) : Math.min(ay, open.left ? 1 : fade(x), open.right ? 1 : fade(w - 1 - x)), i = (y * w + x) * 4;
       for (let c = 0; c < 3; c++) out[i + c] = orig[i + c] + (e[i + c] + shift[c] - orig[i + c]) * a;
       out[i + 3] = orig[i + 3];
     }

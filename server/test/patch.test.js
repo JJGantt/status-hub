@@ -89,3 +89,26 @@ test('the edit meets the original at the edge with no step, and is whole inside'
   assert.deepEqual(px(side, 0, 0), [255, 255, 255]);
   assert.deepEqual(px(side, w - 1, 50), px(o, w - 1, 50));
 });
+
+test('with a drawn shape only what is inside it changes, and it meets the photo at its line', async () => {
+  const { patch, featherOf } = await load();
+  const w = 240, h = 200, o = draw(w, h), inside = new Uint8Array(w * h), e = new Uint8ClampedArray(w * h * 4).fill(255);
+  const away = (x, y) => Math.hypot(x - 120, y - 100);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (away(x, y) < 80) { inside[y * w + x] = 1; e.set([200, 20, 20, 255], (y * w + x) * 4); }
+  const { out } = patch(o, e, w, h, {}, inside), f = featherOf(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4, d = 80 - away(x, y), at = `${x},${y}`;
+    if (!inside[i / 4]) assert.deepEqual([...out.slice(i, i + 4)], [...o.slice(i, i + 4)], at);
+    else if (d > f * 1.15 + 3) assert.deepEqual([...out.slice(i, i + 3)], [200, 20, 20], at);
+    else if (d < 1) assert.ok(Math.abs(out[i] - o[i]) < 12, `${at}: a step at the line`);
+  }
+});
+
+test('a shape that runs to the photo\'s own edge is whole there', async () => {
+  const { depthOf } = await load();
+  const all = new Uint8Array(50 * 40).fill(1), at = (d, x, y) => d[y * 50 + x];
+  const shut = depthOf(all, 50, 40), open = depthOf(all, 50, 40, { left: true });
+  assert.deepEqual([at(shut, 0, 20), at(shut, 9, 20), at(shut, 49, 20)], [1, 10, 1]);
+  assert.equal(at(open, 0, 20), 20, 'from the left the nearest edge is the top');
+  assert.equal(at(open, 49, 20), 1);
+});

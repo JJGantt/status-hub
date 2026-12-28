@@ -1,18 +1,25 @@
 'use strict';
 // The /image-edit page's server half (docs/IMAGE-EDIT.md): it takes the selected part of a photo (never the photo),
 // keeps it in the private `image-edits` bucket, and asks for the edit as a `home_requests` row of kind
-// `image_edit`, which the Mac answers through its ChatGPT plan (data-layer src/imageEdit.ts). The page waits on
-// an event stream, fed by realtime (`imageEditDone`), and then reads the picture that came back.
+// `image_edit`, which the Mac answers through its ChatGPT plan (data-layer src/imageEdit.ts). When the plan is used up
+// or the Mac is away, the edit is made here by OpenAI's API (lib/imageapi.js). The page waits on an event stream, fed
+// by realtime (`imageEditDone`), and then reads the picture that came back.
 const crypto = require('crypto');
 const express = require('express');
 const { fail, logged } = require('../lib/httpfail');
+const api = require('../lib/imageapi');
 
 const BUCKET = 'image-edits';
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEEP_MS = 24 * 3600e3;
+const MAX_REFS = 4;
+// The ends without a picture that the API can still make one after. A refusal would be refused again, and a broken Codex
+// is reported rather than paid around.
+const PAID = new Set(['limit', 'offline']);
+const isJpeg = (b) => b.length >= 100 && b[0] === 0xff && b[1] === 0xd8;
 
 module.exports = function (ctx) {
-  const { SUPABASE_KEY, SUPABASE_URL, gated, sb, sbWrite, fetchImpl = fetch } = ctx;
+  const { SUPABASE_KEY, SUPABASE_URL, gated, sb, sbWrite, fetchImpl = fetch, openaiKey = process.env.OPENAI_API_KEY } = ctx;
   // claim: the Mac takes a row at once when it is awake, so one unclaimed this long is a Mac asleep or away.
   // end: longer than one run may take (data-layer RUN_MS, 5 min) with another ahead of it.
   // reread: the backstop behind realtime. ping: Fly's proxy closes a stream silent for 60 s.
@@ -35,15 +42,42 @@ module.exports = function (ctx) {
     return v;
   };
 
-  // Edits not finished yet, by id: the streams waiting on each and its timers.
+  // Edits not finished yet, by id: the streams waiting on each and its timers. `paying` is one the API is making: its row
+  // already says how the plan's own try ended.
   const open = new Map();
 
   function finish(id, result) {
     const job = open.get(id);
-    if (!job) return;
-    open.delete(id);
+    if (!job || job.paying) return;
     job.timers.forEach(clearTimeout);
     clearInterval(job.reread);
+    if (!result.ok && PAID.has(result.code)) {
+      job.paying = true;
+      byApi(id, result).catch((e) => {
+        console.error(`[image-edit] ${id}: the API fallback failed: ${e.message || e}`);
+        return result;
+      }).then((end) => { job.paying = false; tell(id, job, end); });
+    } else tell(id, job, result);
+  }
+
+  /** Make the edit by OpenAI's API → how it ended, kept on the row for a page that comes back later. */
+  async function byApi(id, result) {
+    if (!openaiKey) throw new Error('OPENAI_API_KEY is not set');
+    const { args } = await read(id);
+    const pictures = await Promise.all([args.input, ...(args.refs || [])].map(async (n) => Buffer.from(await (await storage('GET', `${BUCKET}/${n}`)).arrayBuffer())));
+    const got = await api.edit(pictures, args.prompt, { key: openaiKey, fetchImpl });
+    let end = { ...result, ...got };
+    if (got.png) {
+      await storage('POST', `${BUCKET}/${id}-out.png`, got.png, 'image/png');
+      end = { ok: true, text: `${id}-out.png`, machine: 'api', after: result.code };
+      console.log(`[image-edit] ${id}: made by the API (${result.code}), tokens in ${got.usage.input_tokens} out ${got.usage.output_tokens}`);
+    }
+    await sbWrite(`home_requests?id=eq.${id}`, 'PATCH', { result: end }).catch((e) => console.error(`[image-edit] ${id}: keeping how it ended failed: ${e.message || e}`));
+    return end;
+  }
+
+  function tell(id, job, result) {
+    open.delete(id);
     for (const res of job.streams) res.end(`event: done\ndata: ${JSON.stringify(verdict(result))}\n\n`);
   }
 
@@ -52,7 +86,7 @@ module.exports = function (ctx) {
     if (row && row.kind === 'image_edit' && row.done_at) finish(row.id, row.result || {});
   }
 
-  const read = async (id) => (await sb(`home_requests?id=eq.${id}&kind=eq.image_edit&select=id,created_at,claimed_by,done_at,result`))[0];
+  const read = async (id) => (await sb(`home_requests?id=eq.${id}&kind=eq.image_edit&select=id,created_at,args,claimed_by,done_at,result`))[0];
 
   /** End the row here, unless it has ended (or, for `unclaimed`, been taken) meanwhile. */
   async function close(id, code, unclaimed) {
@@ -96,18 +130,27 @@ module.exports = function (ctx) {
     if (old.length) await storage('DELETE', BUCKET, JSON.stringify({ prefixes: old }), 'application/json');
   }
 
-  // ?prompt=… would put his words in the request log, so both halves travel in the body.
-  gated.post('/api/image-edit', express.json({ limit: '12mb' }), async (req, res) => {
+  // ?prompt=… would put his words in the request log, so everything travels in the body: the part, his words, the
+  // reference photos with the numbers the page shows on them, and whether the part was drawn round with the lasso.
+  gated.post('/api/image-edit', express.json({ limit: '24mb' }), async (req, res) => {
     const b = req.body || {};
     const prompt = String(b.prompt || '').trim();
     const image = Buffer.from(String(b.image || ''), 'base64');
     if (!prompt) return res.status(400).json({ error: 'prompt required' });
-    if (image.length < 100 || image[0] !== 0xff || image[1] !== 0xd8) return res.status(400).json({ error: 'image must be a jpeg' });
+    if (!isJpeg(image)) return res.status(400).json({ error: 'image must be a jpeg' });
+    const refs = (Array.isArray(b.refs) ? b.refs : []).map((r) => ({ n: r && r.n, image: Buffer.from(String((r && r.image) || ''), 'base64') }));
+    if (refs.length > MAX_REFS || new Set(refs.map((r) => r.n)).size !== refs.length || !refs.every((r) => Number.isInteger(r.n) && r.n >= 1 && r.n <= 9 && isJpeg(r.image))) {
+      return res.status(400).json({ error: `refs must be up to ${MAX_REFS} numbered jpegs` });
+    }
     const id = crypto.randomUUID();
     try {
-      await storage('POST', `${BUCKET}/${id}-in.jpg`, image, 'image/jpeg');
+      const named = refs.map((r) => ({ ...r, name: `${id}-ref${r.n}.jpg` }));
+      await Promise.all([{ name: `${id}-in.jpg`, image }, ...named].map((f) => storage('POST', `${BUCKET}/${f.name}`, f.image, 'image/jpeg')));
       const created = Date.now();
-      await sbWrite('home_requests', 'POST', { id, kind: 'image_edit', args: { input: `${id}-in.jpg`, prompt } });
+      await sbWrite('home_requests', 'POST', { id, kind: 'image_edit', args: {
+        input: `${id}-in.jpg`, ...(refs.length ? { refs: named.map((r) => r.name) } : {}),
+        prompt: api.imagePrompt(prompt, { refs: refs.map((r) => r.n), lasso: b.lasso === true }),
+      } });
       follow(id, created);
       res.json({ id });
     } catch (e) {
@@ -127,7 +170,7 @@ module.exports = function (ctx) {
     catch (e) { console.error(`[image-edit] ${id}: reading it failed: ${e.message || e}`); return fail(logged(res), e, 502); }
     if (!row) return res.status(404).json({ error: 'no such edit' });
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive' });
-    if (row.done_at) return res.end(`event: done\ndata: ${JSON.stringify(verdict(row.result || {}))}\n\n`);
+    if (row.done_at && !(open.get(id) || {}).paying) return res.end(`event: done\ndata: ${JSON.stringify(verdict(row.result || {}))}\n\n`);
     res.write(': waiting\n\n');
     const job = follow(id, Date.parse(row.created_at));
     job.streams.add(res);

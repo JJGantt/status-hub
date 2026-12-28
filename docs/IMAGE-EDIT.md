@@ -1,12 +1,26 @@
 # Image edit (`/image-edit`)
 
-Pick a photo, drag a box on it, type a change. Only the box goes to the image model; what comes back is put in the
-box's place by code, and every pixel outside the box stays the photo's own. Opened from the phone's Utilities sheet or
+Pick a photo, drag a box on it or draw round something with the lasso, type a change. Only that part goes to the image
+model, with any reference photos added; what comes back is put in its place by code, and every pixel outside stays the
+photo's own. Opened from the phone's Utilities sheet or
 at `https://jared-status-hub.fly.dev/image-edit` in any browser signed in to the hub.
 
 It has nothing to do with the picture frame (non-local-frame): no shared code, table, bucket or folder, and nothing
 here is ever shown on or uploaded to a frame. The one thing in common is the ChatGPT plan's allowance
 (§ What an edit costs).
+
+## Reference photos and the lasso
+
+**Reference photos**: the button beside the words adds up to four, each shown as a thumbnail with its number, so the
+words can say "use the lamp from reference image 1". A number stays with its photo when another is removed, and the
+photos stay for the next edit until removed. Each is sent whole, at most 1536 px long, after the part being edited;
+`imagePrompt` (`server/lib/imageapi.js`) tells the model which attached picture is which number and that only the first
+is edited.
+
+**The lasso** (the dashed loop in the header) switches a finger from drawing a box to drawing a line round something,
+closed by itself on lifting; a drag inside it moves it. What is sent is the smallest box round the line with everything
+outside the line white, and the prompt says so and asks for the outline to stay where it is. Only pixels inside the line
+change.
 
 ## The path of an edit
 
@@ -16,10 +30,10 @@ here is ever shown on or uploaded to a frame. The one thing in common is the Cha
    its worker (step 5) cuts out the box and scales it to 1536 px on its long side, and the page posts it with the words to
    `POST /api/image-edit`. The scaling holds whichever thread does it, about 50 ms on a slow machine, so it stays off the page's.
 2. **The hub** (`server/routes/imageedit.js`) stores the part in the private `image-edits` bucket as `<id>-in.jpg`
-   and writes a `home_requests` row, kind `image_edit`, with the same id.
-3. **The Mac** (data-layer `src/imageEdit.ts`, in the home agent) runs Codex's image tool on it (the API while the plan is
-   used up, § What an edit costs) and stores
-   `<id>-out.png`. 23 and 28 seconds in the first two tries. One edit runs at a time.
+   and the references as `<id>-ref<n>.jpg`, and writes a `home_requests` row, kind `image_edit`, with the same id and the
+   whole prompt.
+3. **The Mac** (data-layer `src/imageEdit.ts`, in the home agent) runs Codex's image tool on them and stores
+   `<id>-out.png`. With the plan used up or the Mac away, the hub makes it by OpenAI's API instead (§ What an edit costs). 23 and 28 seconds in the first two tries. One edit runs at a time.
 4. The row's end reaches the hub by realtime, and the page through its event stream
    (`GET /api/image-edit/:id/events`). A stream the phone cut reconnects and is answered from the row.
 5. **The page** fetches the picture and a worker (`public/patchworker.js`, `patch.js`) decodes it, scales it to the box and
@@ -41,7 +55,8 @@ Each step answers something the image model does:
   leaving it. Both first tries came back exactly in place.
 - **Colour**: `colourShift` takes off a slight even cast, read round the rim (up to 14 levels; 3 to 7 were seen). A
   larger one is taken to be the edit he asked for.
-- **The seam**: the edit fades into the original over the last 4% inside the box, 3 to 60 px, except where the box
+- **The seam**: the edit fades into the original over the last 4% inside the box or the lasso's line (`depthOf`), 3 to
+  60 px, except where it
   lies on the photo's own edge. Whatever is to change has to be wholly inside the box: a thing the box cuts through is
   changed on one side of the line only.
 
@@ -59,17 +74,19 @@ a weekly one. The frame's pictures (non-local-frame, on the rented Mac) draw on 
 window by itself: on 2026-12-28, 108 runs took the 5-hour one from 1% to 100% between 12:01 and 12:36 PM. What is left, read
 without using any: `codex app-server`, `account/rateLimits/read`.
 
-**While the plan is used up, an edit is made by OpenAI's API instead, on Jared's API credits** (data-layer `imageEdit.ts`
-`viaApi`: `gpt-image-2.6-sunburst`, high quality, about 5 cents by OpenAI's price table). Codex is asked first every time, so
-nothing is paid for while the plan can do it, and only its limit leads there: a refusal or a broken Codex does not. This
-is for this page only; the frame's pictures wait for the plan. The key is `~/.config/openai-api-key` on the Mac; credits are
-added at https://platform.openai.com/settings/organization/billing/.
+**When the plan is used up or the Mac is away, the hub makes the edit by OpenAI's API**, on Jared's API credits
+(`server/lib/imageapi.js`, called from `routes/imageedit.js` `byApi`: `gpt-image-2.6-sunburst`, high quality, about 5 cents by
+OpenAI's price table, a little more with references). The plan is asked first every time, so nothing is paid for while it can
+do it, and a refusal or a broken Codex does not lead there. This is for this page only; the frame's pictures wait for the
+plan. The key is the hub's own `OPENAI_API_KEY` on Fly, whose account is the one at
+https://platform.openai.com/settings/organization/billing/ signed in as him; `~/.config/openai-api-key` on the Mac belongs
+to a different OpenAI organization with a balance of its own.
 
 ## When it does not work
 
 | shown | why |
 |---|---|
-| `Mac offline` | the Mac did not take the request in 15 s: asleep or away. The request is withdrawn, so it does not run later |
+| `Mac offline` | the Mac did not take the request in 15 s, asleep or away, and the API could not make it either (`No API credits` follows, or the failure is reported). The request is withdrawn, so it does not run later |
 | `Image limit · 5:01 PM · No API credits` | the plan is used up until then, and there are no API credits to make it with |
 | `Image limit · 5:01 PM` | the plan is used up until then, and the API failed as well, which is reported |
 | `Refused · Request · sexual` | OpenAI's safety system blocked what was sent (the box and the words), and its category for why |
@@ -79,14 +96,14 @@ added at https://platform.openai.com/settings/organization/billing/.
 The stage and the category are all a refusal carries: OpenAI's sentence with it is always the same one, so it is left out
 (data-layer `imageEdit.ts` `refusal`), and `other` is a common category.
 
-Only the Mac can make an edit: the Pi's Codex is signed in to a free ChatGPT account, which has no image tool.
+Only the Mac can make an edit on the plan: the Pi's Codex is signed in to a free ChatGPT account, which has no image tool.
 data-layer README § The home-network jobs says how to give the Pi one.
 
 ## Tests
 
 `test/patch.test.js` (the pixel work), `test/imageedit.test.js` (the route, against a table and bucket in memory),
 `test/imageeditpage.test.js` (the page by touch in headless Chrome with a 12-megapixel photo: only the box is sent,
-nothing outside it changes, every control answers in 100 ms, the saved file has every pixel). The model's own run is
+nothing outside it or the lasso's line changes, references go under their numbers, every control answers in 100 ms, the saved file has every pixel). The model's own run is
 data-layer `test/imageEdit.test.mjs`.
 
 A failure seen only on GitHub's runner can be reproduced here: the page test in a `node:20-bookworm` container with

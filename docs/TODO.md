@@ -193,6 +193,19 @@ changing anything. File and line are as of that day.
   (`SessionCore`), not on the screen; there is no watch UI test here.
 - The app killed in the middle of a set loses that set: motion is held in memory until the set closes. Stop also
   leaves out up to the last 200 ms of samples.
+- Found by a reading of the code on 2026-12-27, none reproduced; the first three sit together in the watch app:
+  - `apps/Watch/WorkoutHold.swift` `saw()`: a workout session lost while counting is taken again only if a set was logged
+    in the last 10 minutes. When the app comes to the front with `captureHeld` and no session, call `start`.
+  - `CaptureManager.swift`: CoreMotion's error is discarded and nothing notices that samples stopped, so the page
+    stays on "watching" and counts nothing. Send it, and a run that drains no samples, through `WatchsetHost.fail`.
+  - `WorkoutHold.swift` `stop()` and `begin()` set `holding` after an await whatever happened meanwhile, so Stop then
+    Start can show NOT PROTECTED while held, or the reverse. Set it from `session != nil`. This file has no tests.
+  - A crash mid-workout: nothing recovers the session (`handleActiveWorkoutRecovery` is not implemented) and nothing
+    reports that counting ended without a Stop.
+  - `SessionCore/UploadQueue.swift` `flush()`: after a 401 or 5xx every waiting recording is sent again on each stream
+    frame. End the round and wait longer each time, as `ReportQueue` does.
+  - The counter package's `SessionMachine.ingest`: samples resuming more than 4 minutes later drop the window but keep
+    the count, so a finished set can be thrown away. Close the old set first; then move the pin in `Package.swift`.
 - A session nobody stops holds the workout and the 100 Hz motion stream until the battery goes. Whether it should
   end by itself is a product decision.
 - First real workout on a build with the report queue: a set done in airplane mode appears once, as the exercise

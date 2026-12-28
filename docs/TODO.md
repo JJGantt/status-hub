@@ -186,7 +186,12 @@ changing anything. File and line are as of that day.
 - The likely one is fixed: `pushSessions` (routes/sessions.js) started a build every 150 ms however many were
   still running, each reading every `desk_sessions` row (895, 487 KB, over 0.1 s of CPU on the Mac). It is one
   at a time now. `lib/dates.js` also made a new formatter per call (0.1 ms on the Mac), which the surf
-  and message lists did per row; they are kept now (the rain grid's own is still made per call).
+  and message lists did per row; they are kept now.
+
+**Mail**
+- imapflow went from 1.0.191 to 1.7.8 while Apple is refusing the iCloud app-specific password, so the new
+  version has connected but not yet read a message. Once the password is renewed, send that address one and
+  check the hub sees it.
 
 **Watchset, the rep counter page**:
 - The view layer's presses (Start, Stop, Discard, + / −, ✕) are tested at the session loop and the queues

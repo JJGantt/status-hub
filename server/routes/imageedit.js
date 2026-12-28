@@ -12,7 +12,7 @@ const api = require('../lib/imageapi');
 const BUCKET = 'image-edits';
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const KEEP_MS = 24 * 3600e3;
-const MAX_REFS = 4;
+const MAX_REFS = 4, MAX_PARTS = 6;
 // The ends without a picture that the API can still make one after. A refusal would be refused again, and a broken Codex
 // is reported rather than paid around.
 const PAID = new Set(['limit', 'offline']);
@@ -131,14 +131,17 @@ module.exports = function (ctx) {
   }
 
   // ?prompt=… would put his words in the request log, so everything travels in the body: the part, his words, the
-  // reference photos with the numbers the page shows on them, and whether the part was drawn round with the lasso.
+  // reference photos with the numbers the page shows on them, and how many parts of each were marked (the parts of one
+  // photo travel as one picture: public/patch.js layout) and whether any was drawn round with the lasso.
   gated.post('/api/image-edit', express.json({ limit: '24mb' }), async (req, res) => {
     const b = req.body || {};
     const prompt = String(b.prompt || '').trim();
     const image = Buffer.from(String(b.image || ''), 'base64');
     if (!prompt) return res.status(400).json({ error: 'prompt required' });
     if (!isJpeg(image)) return res.status(400).json({ error: 'image must be a jpeg' });
-    const refs = (Array.isArray(b.refs) ? b.refs : []).map((r) => ({ n: r && r.n, image: Buffer.from(String((r && r.image) || ''), 'base64') }));
+    const refs = (Array.isArray(b.refs) ? b.refs : []).map((r) => ({ n: r && r.n, parts: (r && r.parts) || 0, image: Buffer.from(String((r && r.image) || ''), 'base64') }));
+    const parts = b.parts === undefined ? 1 : b.parts, count = (n, least) => Number.isInteger(n) && n >= least && n <= MAX_PARTS;
+    if (!count(parts, 1) || !refs.every((r) => count(r.parts, 0))) return res.status(400).json({ error: `parts must be a number up to ${MAX_PARTS}` });
     if (refs.length > MAX_REFS || new Set(refs.map((r) => r.n)).size !== refs.length || !refs.every((r) => Number.isInteger(r.n) && r.n >= 1 && r.n <= 9 && isJpeg(r.image))) {
       return res.status(400).json({ error: `refs must be up to ${MAX_REFS} numbered jpegs` });
     }
@@ -149,7 +152,7 @@ module.exports = function (ctx) {
       const created = Date.now();
       await sbWrite('home_requests', 'POST', { id, kind: 'image_edit', args: {
         input: `${id}-in.jpg`, ...(refs.length ? { refs: named.map((r) => r.name) } : {}),
-        prompt: api.imagePrompt(prompt, { refs: refs.map((r) => r.n), lasso: b.lasso === true }),
+        prompt: api.imagePrompt(prompt, { refs, parts, lasso: b.lasso === true }),
       } });
       follow(id, created);
       res.json({ id });

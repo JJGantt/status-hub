@@ -112,3 +112,23 @@ test('a shape that runs to the photo\'s own edge is whole there', async () => {
   assert.equal(at(open, 0, 20), 20, 'from the left the nearest edge is the top');
   assert.equal(at(open, 49, 20), 1);
 });
+
+test('several parts share one sheet: in order, at one scale, apart, in a shape the model keeps', async () => {
+  const { layout, sendPlan, LONG, MAX_RATIO } = await load();
+  const one = sendPlan(750, 580);
+  assert.deepEqual(layout([{ w: 750, h: 580 }]), { W: one.W, H: one.H, at: [{ x: 0, y: 0, w: one.w, h: one.h }] }, 'one part has the picture to itself');
+  for (const parts of [[[300, 300], [300, 300]], [[2000, 100], [1800, 90]], [[90, 1500], [80, 1400], [100, 900]], [[400, 300], [120, 500], [900, 200], [64, 64], [500, 500], [300, 100]]]) {
+    const p = layout(parts.map(([w, h]) => ({ w, h }))), k = p.at[0].w / parts[0][0];
+    assert.equal(Math.max(p.W, p.H), LONG);
+    assert.ok(Math.max(p.W / p.H, p.H / p.W) < MAX_RATIO + 0.02, `${p.W}x${p.H}`);
+    p.at.forEach((a, i) => {
+      assert.ok(Math.abs(a.w - parts[i][0] * k) < 2 && Math.abs(a.h - parts[i][1] * k) < 2, 'one scale');
+      assert.ok(a.x > 0 && a.y > 0 && a.x + a.w < p.W && a.y + a.h < p.H, 'on the sheet');
+      p.at.slice(i + 1).forEach((b) => {
+        assert.ok(b.x >= a.x + a.w + 10 || b.y >= a.y + a.h + 10, 'later ones are to the right or below, with a gap');
+      });
+    });
+  }
+  const far = layout([{ w: 300, h: 300 }, { w: 300, h: 300 }]);
+  assert.ok(far.at[0].w > 600, 'two small parts are sent enlarged, however far apart they are');
+});

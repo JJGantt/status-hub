@@ -185,3 +185,15 @@ test('every shape of part gets a size the API takes', () => {
     if (w / h < 2.95 && h / w < 2.95) assert.ok(Math.abs(a / b / (w / h) - 1) < 0.025, `${w}x${h} -> ${a}x${b}`);
   }
 });
+
+test('several parts are described as a sheet, on the photo and on a reference, and a count that is not one is refused', async () => {
+  await start();
+  const ref = (n, parts) => ({ n, parts, image: good.image });
+  await ask({ ...good, parts: 3, lasso: true, refs: [ref(1, 2), ref(2, 1), ref(4, 0)] });
+  const { prompt } = side.rows[0].args;
+  assert.match(prompt, /sheet of 3 parts/);
+  assert.match(prompt, /hand-drawn line/);
+  assert.match(prompt, /Attached image 2 is reference image 1: 2 parts .* Attached image 3 is reference image 2, a part cut out of a photo\. Attached image 4 is reference image 4\./);
+  assert.doesNotMatch(api.imagePrompt('x'), /sheet|part /);
+  for (const body of [{ parts: 0 }, { parts: 7 }, { parts: 'two' }, { refs: [ref(1, 7)] }]) assert.equal((await ask({ ...good, ...body })).status, 400);
+});

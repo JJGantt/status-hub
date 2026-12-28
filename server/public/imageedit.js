@@ -1,75 +1,99 @@
 // The /image-edit page (docs/IMAGE-EDIT.md). The photo never leaves the page: it is held here at its full size, the
-// box he drags (or the piece he draws round with the lasso) is cut out of it and sent, with any reference photos, and
-// what comes back is put in its place (patch.js, in a worker).
+// boxes he drags (or the pieces he draws round with the lasso) are cut out of it and sent, with any reference photos or the
+// parts marked on them, and what comes back is put in its place (patch.js, in a worker).
 // Every pixel outside the box is the one the photo had, and Save writes a PNG, which keeps them.
 import { holdReload, reportPageError } from './shared.js';
-import { sendPlan } from './patch.js';
+import { layout } from './patch.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), photo = $('photo'), before = photo.querySelector('img'), edits = $('edits');
 // The photo as it stands, at full size. It is never on screen: a picture that big is scaled again for every frame drawn
 // over it. What shows is a copy of the photo FAR pixels long, or once zoomed in past that the photo itself, with each
 // edit laid on it.
-const canvas = $('full'), far = $('far'), dim = $('dim');
+const canvas = $('full'), far = $('far'), refphoto = $('refphoto');
 const FAR = 2048;
-const selEl = $('sel'), loop = $('loop'), lassoB = $('lasso'), refsEl = $('refs'), words = $('words'), go = $('go'), errEl = $('err');
+const marks = $('marks'), loop = $('loop'), lassoB = $('lasso'), refsEl = $('refs'), words = $('words'), go = $('go'), errEl = $('err');
 
 const MIN_SEL = 32;                     // photo pixels
 const UNDO_BYTES = 200 * 1024 * 1024;   // what the undo steps may hold before the oldest goes
 const MAX_REFS = 4;                     // what the hub takes (routes/imageedit.js)
+const MAX_PARTS = 6;
 const SAFE_AREA = 16777216;             // the largest canvas every iPhone gives
 
-let W = 0, H = 0, ctx = null, name = 'photo', space = 'srgb';
-let view = { s: 1, x: 0, y: 0 };        // photo pixels → stage pixels
-let sel = null;                         // { x, y, w, h } in photo pixels, and for a lasso its line, `path`: [{ x, y }]
+let ctx = null, name = 'photo', space = 'srgb';
+// A picture that can be marked: the photo, or a reference photo. W, H: its size. view: its pixels → stage pixels.
+// parts: what is marked on it, { x, y, w, h, el } in its pixels, and for a lasso its line, `path`: [{ x, y }].
+const main = { W: 0, H: 0, view: { s: 1, x: 0, y: 0 }, parts: [], done: false };   // done: an edit was just put in, so its marks are hidden
+let cur = main;                         // the one on the stage
 let lasso = false;                      // what a finger draws: a box, or a line round something
-let refs = [];                          // { n, el, ready }: reference photo n, as the edit's words name it
+let refs = [];                          // reference photo n, as the edit's words name it: a picture with { n, el, file, ready, src }
 let job = null;                         // the edit under way
-let undo = [];                          // { x, y, data, el }: what each edit replaced, and its layer
+let undo = [];                          // { was: [{ x, y, data, el }], parts }: what each edit replaced, its layers, and what was marked
 let opening = 0, version = 0;
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // ---- drawing the state ------------------------------------------------------------------------------------
 function show() {
-  photo.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
-  photo.classList.toggle('near', view.s * devicePixelRatio > far.width / W);
-  const line = sel && sel.path;
-  selEl.hidden = dim.hidden = !sel || !!line;
-  loop.toggleAttribute('hidden', !line);
-  if (line) {
-    const d = `M${line.map((p) => `${(view.x + p.x * view.s).toFixed(1)} ${(view.y + p.y * view.s).toFixed(1)}`).join('L')}Z`;
-    loop.children[0].setAttribute('d', `M-9 -9H9999V9999H-9Z${d}`);
-    loop.children[1].setAttribute('d', d);
-  } else if (sel) {
-    const px = (n) => `${Math.max(0, n)}px`, l = view.x + sel.x * view.s, t = view.y + sel.y * view.s, r = l + sel.w * view.s, b = t + sel.h * view.s;
-    [[0, 0, '100%', px(t)], [0, px(b), '100%', '100%'], [0, px(t), px(l), px(b - Math.max(0, t))], [px(r), px(t), '100%', px(b - Math.max(0, t))]]
-      .forEach(([left, top, width, height], i) => Object.assign(dim.children[i].style, { left, top, width, height }));
+  const { view, parts } = cur, on = cur === main, scaled = `translate(${view.x}px,${view.y}px) scale(${view.s})`;
+  photo.hidden = !on || !main.W;
+  refphoto.hidden = on || !cur.W;
+  if (on) {
+    photo.style.transform = scaled;
+    photo.classList.toggle('near', view.s * devicePixelRatio > far.width / main.W);
+  } else if (cur.W) {
+    if (refphoto.src !== cur.src) refphoto.src = cur.src;
+    Object.assign(refphoto.style, { width: `${cur.W}px`, height: `${cur.H}px`, transform: scaled });
   }
-  if (sel && !line) Object.assign(selEl.style, { left: `${view.x + sel.x * view.s}px`, top: `${view.y + sel.y * view.s}px`, width: `${sel.w * view.s}px`, height: `${sel.h * view.s}px` });
+  stage.classList.toggle('done', on && main.done);
+  loop.toggleAttribute('hidden', !parts.length);
+  const px = (p) => `${(view.x + p.x * view.s).toFixed(1)} ${(view.y + p.y * view.s).toFixed(1)}`;
+  const outline = (p) => `<path d="M${(p.path || [p, { x: p.x + p.w, y: p.y }, { x: p.x + p.w, y: p.y + p.h }, { x: p.x, y: p.y + p.h }]).map(px).join('L')}Z"/>`;
+  loop.querySelector('g').innerHTML = parts.map(outline).join('');
+  $('lines').innerHTML = parts.filter((p) => p.path).map(outline).join('');
+  if (marks.children.length !== parts.length || parts.some((p, i) => marks.children[i] !== p.el)) marks.replaceChildren(...parts.map((p) => p.el));
+  const wide = stage.clientWidth, high = stage.clientHeight;
+  parts.forEach((p, i) => {
+    const l = view.x + p.x * view.s, t = view.y + p.y * view.s, w = p.w * view.s, h = p.h * view.s;
+    Object.assign(p.el.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${h}px` });
+    p.el.classList.toggle('line', !!p.path);
+    const num = p.el.querySelector('b'), x = p.el.querySelector('button');
+    num.textContent = i + 1;
+    num.hidden = parts.length < 2;
+    // Outside the corner, clear of its handle, and never off the stage.
+    Object.assign(x.style, { left: `${clamp(l + w + 16, 18, wide - 18) - l - 2}px`, top: `${clamp(t - 16, 18, high - 18) - t - 2}px` });
+  });
   stage.classList.toggle('busy', !!job);
   lassoB.setAttribute('aria-pressed', String(lasso));
   lassoB.disabled = !!job;
   $('refb').hidden = refs.length >= MAX_REFS;
   refsEl.hidden = !refs.length;
+  mainTile.setAttribute('aria-pressed', String(on));
+  for (const f of refs) f.el.setAttribute('aria-pressed', String(cur === f));
   $('undo').disabled = !undo.length || !!job;
   $('before').disabled = !undo.length;
   $('save').disabled = !undo.length || !!job;
-  if (!job) { go.textContent = 'Apply'; go.disabled = !(ctx && sel && words.value.trim()); }
+  if (!job) { go.textContent = 'Apply'; go.disabled = !(ctx && main.parts.length && words.value.trim()); }
 }
 function say(text) { errEl.textContent = text || ''; errEl.hidden = !text; }
 
+const fitScale = () => { const r = stage.getBoundingClientRect(); return Math.min(r.width / cur.W, r.height / cur.H); };
 function fit() {
   const r = stage.getBoundingClientRect();
-  if (!W || !r.width) return;
-  const s = Math.min(r.width / W, r.height / H);
-  view = { s, x: (r.width - W * s) / 2, y: (r.height - H * s) / 2 };
+  if (!cur.W || !r.width) return;
+  const s = fitScale();
+  cur.view = { s, x: (r.width - cur.W * s) / 2, y: (r.height - cur.H * s) / 2 };
 }
-const fitScale = () => { const r = stage.getBoundingClientRect(); return Math.min(r.width / W, r.height / H); };
-function hold(v) {                      // the photo stays on the stage, centred across when it is narrower
+function hold(v) {                      // the picture stays on the stage, centred across when it is narrower
   const r = stage.getBoundingClientRect(), s = clamp(v.s, fitScale(), Math.max(8, fitScale() * 8));
   const side = (p, size, room) => (size <= room ? (room - size) / 2 : clamp(p, room - size, 0));
-  return { s, x: side(v.x, W * s, r.width), y: side(v.y, H * s, r.height) };
+  return { s, x: side(v.x, cur.W * s, r.width), y: side(v.y, cur.H * s, r.height) };
+}
+/** Put a picture on the stage. */
+function look(at) {
+  if (at === cur) return;
+  cur = at; drag = pinch = null;
+  fit(); show();
 }
 
 // The keyboard covers the page rather than resizing it, so the page is as tall as what is left.
@@ -80,7 +104,7 @@ function room() {
 }
 if (vv) { vv.addEventListener('resize', room); vv.addEventListener('scroll', room); }
 room();
-new ResizeObserver(() => { if (W) { if (view.s <= fitScale() * 1.001 || !sel) fit(); else view = hold(view); show(); } }).observe(stage);
+new ResizeObserver(() => { if (cur.W) { if (cur.view.s <= fitScale() * 1.001 || !cur.parts.length) fit(); else cur.view = hold(cur.view); show(); } }).observe(stage);
 
 // ---- the photo --------------------------------------------------------------------------------------------
 // The canvas keeps the photo's own colour space, so nothing is converted and nothing outside an edit moves.
@@ -134,11 +158,14 @@ async function openPhoto(file) {
     // The photo is only in this page, so a reload for a new deploy waits for as long as one is open.
     if (before.src) URL.revokeObjectURL(before.src); else holdReload(true);
     before.src = url;
-    W = w; H = h; name = (file.name || 'photo').replace(/\.[^.]*$/, '');
-    sel = null; undo = []; edits.replaceChildren(); version++; saved = null;
-    photo.style.width = `${W}px`; photo.style.height = `${H}px`;
-    photo.hidden = false; $('pick').hidden = true;
-    stage.classList.remove('done');
+    main.W = w; main.H = h; name = (file.name || 'photo').replace(/\.[^.]*$/, '');
+    main.parts = []; main.done = false; undo = []; edits.replaceChildren(); version++; saved = null;
+    photo.style.width = `${w}px`; photo.style.height = `${h}px`;
+    const c = mainTile.querySelector('canvas'), m = Math.min(far.width, far.height);
+    c.width = c.height = 144;
+    c.getContext('2d').drawImage(far, (far.width - m) / 2, (far.height - m) / 2, m, m, 0, 0, 144, 144);
+    $('pick').hidden = true;
+    cur = main;
     fit(); show();
   } catch (e) {
     if (mine !== opening) return;
@@ -153,11 +180,11 @@ addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); openPhoto([...e.dataTransfer.files].find((f) => f.type.startsWith('image/'))); });
 addEventListener('paste', (e) => { const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); openPhoto(f); } });
 
-// ---- the box: one finger draws, moves or sizes it; two zoom the photo ---------------------------------------
+// ---- marking: one finger draws a part, or moves or sizes one; two zoom the picture ----------------------------
 const touches = new Map();
 let drag = null, pinch = null;
 const at = (e) => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-const toPhoto = (p) => ({ x: clamp((p.x - view.x) / view.s, 0, W), y: clamp((p.y - view.y) / view.s, 0, H) });
+const toPhoto = (p) => ({ x: clamp((p.x - cur.view.x) / cur.view.s, 0, cur.W), y: clamp((p.y - cur.view.y) / cur.view.s, 0, cur.H) });
 const spread = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
 
 /** Whether q (photo pixels) is inside the drawn line. */
@@ -170,111 +197,129 @@ function within(path, q) {
   return is;
 }
 function around(path) {                 // the box a line needs, in whole pixels
-  let l = W, t = H, r = 0, b = 0;
+  let l = cur.W, t = cur.H, r = 0, b = 0;
   for (const p of path) { l = Math.min(l, p.x); t = Math.min(t, p.y); r = Math.max(r, p.x); b = Math.max(b, p.y); }
   l = Math.floor(l); t = Math.floor(t);
   return { x: l, y: t, w: Math.ceil(r) - l, h: Math.ceil(b) - t, path };
 }
 
+function addPart(part) {
+  const el = document.createElement('div'), pic = cur;
+  el.className = 'sel';
+  el.innerHTML = '<i style="left:0;top:0"></i><i style="left:100%;top:0"></i><i style="left:0;top:100%"></i><i style="left:100%;top:100%"></i><b hidden></b><button type="button" aria-label="Remove">×</button>';
+  part.el = el;
+  el.querySelector('button').addEventListener('click', () => { if (!job) { removePart(pic, part); show(); } });
+  pic.parts.push(part);
+  return part;
+}
+const removePart = (pic, part) => { pic.parts = pic.parts.filter((p) => p !== part); };
+
+/** What a finger put down at p takes hold of: the newest part there, by a side, a corner or its middle, or a new one. */
 function grab(p) {
-  if (lasso) {
-    const q = toPhoto(p);
-    return sel && sel.path && !stage.classList.contains('done') && within(sel.path, q) ? { x: 0, y: 0, sel: { ...sel }, from: q } : { fresh: true, from: q };
-  }
-  if (sel && !stage.classList.contains('done')) {
-    const l = view.x + sel.x * view.s, t = view.y + sel.y * view.s, r = l + sel.w * view.s, b = t + sel.h * view.s;
+  const q = toPhoto(p), { view } = cur;
+  if (!(cur === main && main.done)) for (const part of cur.parts.slice().reverse()) {
+    const was = { ...part };
+    if (part.path) { if (within(part.path, q)) return { part, x: 0, y: 0, was, from: q }; continue; }
+    const l = view.x + part.x * view.s, t = view.y + part.y * view.s, r = l + part.w * view.s, b = t + part.h * view.s;
     const near = Math.min(26, Math.max(12, Math.min(r - l, b - t) / 3));   // a small box can still be moved
-    const inX = p.x > l - 26 && p.x < r + 26, inY = p.y > t - 26 && p.y < b + 26;
     const side = (v, lo, hi) => (v < lo + near ? -1 : v > hi - near ? 1 : 0);
-    if (inX && inY) return { x: side(p.x, l, r), y: side(p.y, t, b), sel: { ...sel }, from: toPhoto(p) };
+    if (p.x > l - 20 && p.x < r + 20 && p.y > t - 20 && p.y < b + 20) return { part, x: side(p.x, l, r), y: side(p.y, t, b), was, from: q };
   }
-  return { fresh: true, from: toPhoto(p) };
+  return { fresh: true, from: q };
 }
 function dragTo(p) {
-  const q = toPhoto(p), f = drag.from;
+  const q = toPhoto(p), f = drag.from, s = cur.view.s;
   if (drag.fresh) {
-    if (!drag.going && Math.hypot(q.x - f.x, q.y - f.y) * view.s < 8) return;
-    drag.going = true;
-    stage.classList.remove('done');
-    if (lasso) {
-      const path = drag.path || (drag.path = [f]), last = path[path.length - 1];
-      if (path.length > 1 && Math.hypot(q.x - last.x, q.y - last.y) * view.s < 3) return;
-      path.push(q);
-      sel = around(path);
-    } else sel = { x: Math.min(f.x, q.x), y: Math.min(f.y, q.y), w: Math.abs(q.x - f.x), h: Math.abs(q.y - f.y) };
-  } else {
-    const o = drag.sel, dx = q.x - f.x, dy = q.y - f.y;
-    if (!drag.x && !drag.y) {
-      sel = { ...o, x: clamp(o.x + dx, 0, W - o.w), y: clamp(o.y + dy, 0, H - o.h) };
-      if (o.path) { const mx = Math.round(sel.x - o.x), my = Math.round(sel.y - o.y); sel = { ...o, x: o.x + mx, y: o.y + my, path: o.path.map((p) => ({ x: p.x + mx, y: p.y + my })) }; }
+    if (!drag.part) {
+      if (Math.hypot(q.x - f.x, q.y - f.y) * s < 8) return;
+      if (cur === main && main.done) { main.done = false; main.parts = []; }   // what was marked for the edit before
+      if (cur.parts.length >= MAX_PARTS) return;
+      drag.part = addPart(lasso ? { path: [f] } : {});
     }
-    else {
+    const { path } = drag.part, last = path && path[path.length - 1];
+    if (path) {
+      if (path.length > 1 && Math.hypot(q.x - last.x, q.y - last.y) * s < 3) return;
+      path.push(q);
+      Object.assign(drag.part, around(path));
+    } else Object.assign(drag.part, { x: Math.min(f.x, q.x), y: Math.min(f.y, q.y), w: Math.abs(q.x - f.x), h: Math.abs(q.y - f.y) });
+  } else {
+    const o = drag.was, dx = q.x - f.x, dy = q.y - f.y;
+    if (!drag.x && !drag.y) {
+      const x = clamp(o.x + dx, 0, cur.W - o.w), y = clamp(o.y + dy, 0, cur.H - o.h), mx = Math.round(x - o.x), my = Math.round(y - o.y);
+      Object.assign(drag.part, o.path ? { x: o.x + mx, y: o.y + my, path: o.path.map((k) => ({ x: k.x + mx, y: k.y + my })) } : { x, y });
+    } else {
       let l = o.x, t = o.y, r = o.x + o.w, b = o.y + o.h;
-      if (drag.x < 0) l = clamp(l + dx, 0, r - MIN_SEL); if (drag.x > 0) r = clamp(r + dx, l + MIN_SEL, W);
-      if (drag.y < 0) t = clamp(t + dy, 0, b - MIN_SEL); if (drag.y > 0) b = clamp(b + dy, t + MIN_SEL, H);
-      sel = { x: l, y: t, w: r - l, h: b - t };
+      if (drag.x < 0) l = clamp(l + dx, 0, r - MIN_SEL); if (drag.x > 0) r = clamp(r + dx, l + MIN_SEL, cur.W);
+      if (drag.y < 0) t = clamp(t + dy, 0, b - MIN_SEL); if (drag.y > 0) b = clamp(b + dy, t + MIN_SEL, cur.H);
+      Object.assign(drag.part, { x: l, y: t, w: r - l, h: b - t });
     }
   }
   show();
 }
-function settle() {                     // whole pixels, and never too small to send
-  if (!sel) return;
-  if (sel.path) { if (sel.path.length < 3 || sel.w < MIN_SEL || sel.h < MIN_SEL) sel = null; return; }
-  const w = Math.min(W, Math.max(MIN_SEL, Math.round(sel.w))), h = Math.min(H, Math.max(MIN_SEL, Math.round(sel.h)));
-  sel = { x: clamp(Math.round(sel.x), 0, W - w), y: clamp(Math.round(sel.y), 0, H - h), w, h };
+function settle(part) {                 // whole pixels, and never too small to send
+  if (part.path) { if (part.path.length < 3 || part.w < MIN_SEL || part.h < MIN_SEL) removePart(cur, part); return; }
+  const w = Math.min(cur.W, Math.max(MIN_SEL, Math.round(part.w))), h = Math.min(cur.H, Math.max(MIN_SEL, Math.round(part.h)));
+  Object.assign(part, { x: clamp(Math.round(part.x), 0, cur.W - w), y: clamp(Math.round(part.y), 0, cur.H - h), w, h });
 }
 stage.addEventListener('pointerdown', (e) => {
-  if (!ctx || e.target.closest('#pick')) return;
+  if (!cur.W || e.target.closest('#pick, button')) return;
   words.blur();
   touches.set(e.pointerId, at(e));
   try { stage.setPointerCapture(e.pointerId); } catch (_) { /* a pointer already gone */ }
   if (touches.size === 1 && !job) drag = grab(at(e));
-  if (touches.size === 2) { if (drag && drag.going) { sel = null; } drag = null; pinch = { ...spread(), view: { ...view } }; show(); }
+  if (touches.size === 2) { if (drag && drag.fresh && drag.part) removePart(cur, drag.part); drag = null; pinch = { ...spread(), view: { ...cur.view } }; show(); }
 });
 stage.addEventListener('pointermove', (e) => {
   if (!touches.has(e.pointerId)) return;
   touches.set(e.pointerId, at(e));
   if (pinch && touches.size >= 2) {
     const n = spread(), s = clamp(pinch.view.s * n.d / pinch.d, fitScale(), Math.max(8, fitScale() * 8)), k = s / pinch.view.s;
-    view = hold({ s, x: n.x - (pinch.x - pinch.view.x) * k, y: n.y - (pinch.y - pinch.view.y) * k });
+    cur.view = hold({ s, x: n.x - (pinch.x - pinch.view.x) * k, y: n.y - (pinch.y - pinch.view.y) * k });
     show();
   } else if (drag) dragTo(at(e));
 });
 function lift(e) {
   if (!touches.delete(e.pointerId)) return;
   if (touches.size < 2) pinch = null;
-  if (drag) { drag = null; settle(); show(); }
+  if (drag) { const { part } = drag; drag = null; if (part) settle(part); show(); }
 }
 stage.addEventListener('pointerup', lift);
 stage.addEventListener('pointercancel', lift);
 stage.addEventListener('wheel', (e) => {
-  if (!ctx) return;
+  if (!cur.W) return;
   e.preventDefault();
-  const p = at(e);
+  const p = at(e), { view } = cur;
   if (e.ctrlKey || e.metaKey) {
     const s = clamp(view.s * Math.exp(-e.deltaY * 0.01), fitScale(), Math.max(8, fitScale() * 8)), k = s / view.s;
-    view = hold({ s, x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k });
-  } else view = hold({ ...view, x: view.x - e.deltaX, y: view.y - e.deltaY });
+    cur.view = hold({ s, x: p.x - (p.x - view.x) * k, y: p.y - (p.y - view.y) * k });
+  } else cur.view = hold({ ...view, x: view.x - e.deltaX, y: view.y - e.deltaY });
   show();
 }, { passive: false });
 
-lassoB.addEventListener('click', () => { lasso = !lasso; sel = null; stage.classList.remove('done'); show(); });
+lassoB.addEventListener('click', () => { lasso = !lasso; show(); });
 
 // ---- reference photos: numbered, so the words can say “reference image 1”. A number stays with its photo. --------
+// A tap on one puts it on the stage, where parts of it can be marked: then only those are sent. The first tile is the photo.
+const mainTile = document.createElement('div');
+mainTile.className = 'ref';
+mainTile.innerHTML = '<canvas></canvas>';
+mainTile.addEventListener('click', () => look(main));
 function addRef(file) {
   const n = [1, 2, 3, 4].find((k) => !refs.some((r) => r.n === k));
   if (!n || refs.length >= MAX_REFS) return;
   const el = document.createElement('div');
   el.className = 'ref';
   el.innerHTML = `<span class="spin"></span><b>${n}</b><button type="button" aria-label="Remove ${n}">×</button>`;
-  const ref = { n, el };
-  const drop = () => { refs = refs.filter((r) => r !== ref); el.remove(); show(); };
-  el.querySelector('button').addEventListener('click', drop);
-  ref.ready = work('ref', { file }).then(({ image, thumb }) => {
+  const ref = { n, el, file, W: 0, H: 0, view: { s: 1, x: 0, y: 0 }, parts: [] };
+  const drop = () => { refs = refs.filter((r) => r !== ref); el.remove(); if (cur === ref) look(main); else show(); };
+  el.addEventListener('click', (e) => (e.target.closest('button') ? drop() : look(ref)));
+  ref.ready = work('ref', { file }).then(({ image, thumb, w, h }) => {
     const img = new Image();
     img.alt = '';
     img.src = `data:image/jpeg;base64,${thumb}`;
     el.querySelector('.spin').replaceWith(img);
+    Object.assign(ref, { W: w, H: h, src: `data:image/jpeg;base64,${image}` });
+    if (cur === ref) { fit(); show(); }
     return image;
   }, (e) => {
     drop();
@@ -284,7 +329,7 @@ function addRef(file) {
   });
   refs.push(ref);
   refs.sort((a, b) => a.n - b.n);
-  refsEl.replaceChildren(...refs.map((r) => r.el));
+  refsEl.replaceChildren(mainTile, ...refs.map((r) => r.el));
   show();
 }
 $('reffile').addEventListener('change', (e) => { [...e.target.files].forEach(addRef); e.target.value = ''; });
@@ -347,10 +392,11 @@ async function ask(url, init) {
 }
 
 async function apply() {
-  if (job || !ctx || !sel || !words.value.trim()) return;
-  const { path, ...r } = sel, mine = job = { start: Date.now(), tries: 0 }, using = refs.slice();
+  if (job || !ctx || !main.parts.length || !words.value.trim()) return;
+  look(main);
+  const plain = (list) => list.map(({ el, ...p }) => p), parts = plain(main.parts), photoWas = opening, mine = job = { start: Date.now(), tries: 0 }, using = refs.map((f) => ({ n: f.n, file: f.file, ready: f.ready, parts: plain(f.parts) }));
   say('');
-  stage.classList.remove('done');
+  main.done = false;
   words.blur();
   const tick = () => { go.innerHTML = `<span class="spin"></span>${Math.floor((Date.now() - mine.start) / 1000)}`; };
   go.disabled = false; go.setAttribute('aria-label', 'Stop'); tick();
@@ -359,31 +405,39 @@ async function apply() {
   const gone = () => job !== mine;
   try {
     await painted();                    // the spinner is on screen before the cutting starts
-    const plan = sendPlan(r.w, r.h), { image } = await work('cut', { r, plan, path });
-    const seen = (await Promise.all(using.map(async (f) => ({ n: f.n, image: await f.ready })))).filter((f) => f.image);
+    const plan = layout(parts), { image } = await work('cut', { parts, plan });
+    const seen = (await Promise.all(using.map(async (f) => ({
+      n: f.n, parts: f.parts.length, image: f.parts.length ? (await work('cut', { parts: f.parts, plan: layout(f.parts), file: f.file })).image : await f.ready,
+    })))).filter((f) => f.image);
     if (gone()) return;
-    const res = await ask('/api/image-edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: words.value.trim(), image, refs: seen, lasso: !!path }) });
+    const res = await ask('/api/image-edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: words.value.trim(), image, refs: seen, parts: parts.length, lasso: parts.some((p) => p.path) }) });
     const { id } = await res.json();
     if (gone()) return;
     const v = await ended(id, mine);
     if (gone()) return;
     if (!v.ok) { say(label(v)); return; }
     const got = await ask(`/api/image-edit/${id}/result`);
-    const done = await work('patch', { blob: await got.blob(), plan, r, path, open: { left: !r.x, top: !r.y, right: r.x + r.w === W, bottom: r.y + r.h === H } });
+    const { made } = await work('patch', { blob: await got.blob(), plan, parts });
     if (gone()) return;
-    const pixels = (b) => new ImageData(new Uint8ClampedArray(b), r.w, r.h, { colorSpace: space });
-    const now = pixels(done.out), old = pixels(done.old);
-    const [el, lay] = surface(r.w, r.h, space);
-    lay.putImageData(now, 0, 0);
-    Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px` });
-    await painted();                    // the layer and the full-size photo are filled in two goes, so neither holds the page long
-    if (gone()) return;
-    put(now, r.x, r.y);
-    edits.append(el);
-    undo.push({ x: r.x, y: r.y, path, data: old, el });
-    while (undo.length > 1 && undo.reduce((n, u) => n + u.data.data.length, 0) > UNDO_BYTES) undo.shift();
+    const was = [];
+    for (const [i, r] of parts.entries()) {
+      const pixels = (b) => new ImageData(new Uint8ClampedArray(b), r.w, r.h, { colorSpace: space });
+      const now = pixels(made[i].out), [el, lay] = surface(r.w, r.h, space);
+      lay.putImageData(now, 0, 0);
+      Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px` });
+      await painted();                  // the layer and the full-size photo are filled in two goes, so neither holds the page long
+      if (i ? opening !== photoWas : gone()) return;   // once one part is in, the rest follow
+      put(now, r.x, r.y);
+      edits.append(el);
+      was.push({ x: r.x, y: r.y, data: pixels(made[i].old), el });
+      if (i < parts.length - 1) await painted();
+    }
+    if (opening !== photoWas) return;
+    undo.push({ was, parts });
+    const held = (u) => u.was.reduce((n, p) => n + p.data.data.length, 0);
+    while (undo.length > 1 && undo.reduce((n, u) => n + held(u), 0) > UNDO_BYTES) undo.shift();
     changed();
-    stage.classList.add('done');
+    main.done = true;
   } catch (e) {
     if (gone()) return;
     say(LABEL.failed);
@@ -408,15 +462,15 @@ words.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey)
 $('undo').addEventListener('click', () => {
   const u = undo.pop();
   if (!u) return;
-  put(u.data, u.x, u.y);
-  u.el.remove();
-  stage.classList.remove('done');
-  sel = { x: u.x, y: u.y, w: u.data.width, h: u.data.height, ...(u.path ? { path: u.path } : {}) };
-  lasso = !!u.path;
+  look(main);
+  for (const p of u.was.slice().reverse()) { put(p.data, p.x, p.y); p.el.remove(); }
+  main.done = false;
+  main.parts = [];
+  for (const p of u.parts) addPart({ ...p });
   changed(); show();
 });
 const peek = $('before');
-for (const ev of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) peek.addEventListener(ev, () => stage.classList.toggle('before', ev === 'pointerdown' && !peek.disabled));
+for (const ev of ['pointerdown', 'pointerup', 'pointercancel', 'pointerleave']) peek.addEventListener(ev, () => { if (ev === 'pointerdown') look(main); stage.classList.toggle('before', ev === 'pointerdown' && !peek.disabled); });
 peek.addEventListener('contextmenu', (e) => e.preventDefault());
 $('back').addEventListener('click', () => { location.href = '/'; });
 

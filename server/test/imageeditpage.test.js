@@ -62,7 +62,7 @@ before(async () => {
 });
 after(async () => { if (opts.skip) return; await close(); await side.close(); });
 
-const box = () => js(`(() => { const s = document.getElementById('sel').getBoundingClientRect(); return document.getElementById('sel').hidden ? null : { x: s.x, y: s.y, w: s.width, h: s.height }; })()`);
+const box = () => js(`(() => { const e = document.querySelector('.sel'); if (!e || !e.checkVisibility()) return null; const s = e.getBoundingClientRect(); return { x: s.x, y: s.y, w: s.width, h: s.height }; })()`);
 // The finger rests before it lifts, as one placing a box does: Chrome on Linux takes a lift at full speed for a fling, and
 // the next tap for the one that stops it, which gets no click.
 async function drag(x0, y0, x1, y1) {
@@ -174,7 +174,8 @@ test('Undo puts every pixel back at once, with the box where it was', opts, asyn
 test('a long thin box is sent in a shape the model keeps', opts, async () => {
   const c = await mid();
   await drag(20, c.y - 90, 21, c.y - 90);     // a tap-sized drag outside the box leaves it alone
-  await js(`document.getElementById('stage').classList.add('done')`);
+  await tap('.sel button');
+  assert.equal(await box(), null);
   await drag(c.x - 150, c.y - 60, c.x + 150, c.y - 40);
   sent = [];
   await tap('#go');
@@ -244,13 +245,13 @@ test('reference photos show their numbers at once, and go with the edit under th
   }))()`);
   quick(t[0], 'a reference photo');
   assert.equal(t[1], 1);
-  await addRefs('red', 'blue', 'lime', 'black');
+  await addRefs('red', 'blue', 'lime', 'black');   // the strip's first tile is the photo itself, with no number
   assert.deepEqual(await numbers(), ['1', '2', '3', '4'], 'four at most');
   assert.equal(await js(`document.getElementById('refb').hidden`), true);
   await until(`document.querySelectorAll('.ref img').length === 4`, 'the thumbnails');
-  quick(await took('.ref:nth-child(1) button', `document.querySelectorAll('.ref').length === 3`), 'removing one');
+  quick(await took('.ref:nth-child(2) button', `document.querySelectorAll('.ref b').length === 3`), 'removing one');
   assert.deepEqual(await numbers(), ['2', '3', '4'], 'the others keep their numbers');
-  await tap('.ref:nth-child(3) button');
+  await tap('.ref:nth-child(4) button');
   sent = []; answerWith = { ok: true, rgb: [10, 200, 30] };
   await tap('#go');
   await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
@@ -270,13 +271,14 @@ test('the lasso sends the piece on white, and changes only what is inside the li
   for (let i = 0; i < 2; i++) await tap('#lasso');
   assert.equal(await js(on), 'true');
   await js(`document.getElementById('stage').dispatchEvent(new WheelEvent('wheel', { deltaY: 3000, ctrlKey: true, clientX: 200, clientY: 300, bubbles: true, cancelable: true }))`);
+  await tap('.sel button');
   const c = await mid(), R = 70, at = (i) => [c.x + R * Math.cos(i * Math.PI / 12), c.y + R * Math.sin(i * Math.PI / 12)];
   await touch('touchStart', ...at(0));
   for (let i = 1; i < 24; i++) await touch('touchMove', ...at(i));
   await sleep(150);
   await touch('touchEnd');
   assert.equal(await js(`document.getElementById('loop').hasAttribute('hidden')`), false);
-  assert.equal(await js(`document.getElementById('sel').hidden`), true);
+  assert.equal(await js(`document.querySelectorAll('.sel').length === 1 && document.querySelector('.sel').classList.contains('line')`), true);
   sent = []; answerWith = { ok: true, rgb: [220, 30, 200] };
   await js('window.__long.length = 0');
   await tap('#go');
@@ -300,6 +302,90 @@ test('the lasso sends the piece on white, and changes only what is inside the li
   await js(`document.getElementById('undo').click()`);
   assert.equal((await changed()).n, 0);
   assert.equal(await js(`document.getElementById('loop').hasAttribute('hidden')`), false, 'the line is back');
+});
+
+const parts = () => js(`[...document.querySelectorAll('.sel')].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, n: e.querySelector('b').hidden ? '' : e.querySelector('b').textContent }; })`);
+
+test('several parts are numbered, sent as one sheet, and each changes in its own place and nowhere else', opts, async () => {
+  await tap('#lasso');
+  await tap('.sel button');
+  const c = await mid();
+  await drag(c.x - 150, c.y - 90, c.x - 90, c.y - 40);
+  assert.deepEqual((await parts()).map((p) => p.n), [''], 'one has no number');
+  await drag(c.x + 60, c.y + 30, c.x + 150, c.y + 90);
+  await drag(c.x - 100, c.y + 50, c.x - 50, c.y + 95);
+  assert.deepEqual((await parts()).map((p) => p.n), ['1', '2', '3']);
+  quick(await took('.sel:nth-child(2) button', `document.querySelectorAll('.sel').length === 2`), 'removing a part');
+  await drag(c.x + 60, c.y - 90, c.x + 150, c.y - 30);
+  const on = await parts();
+  assert.deepEqual(on.map((p) => p.n), ['1', '2', '3']);
+  const p = await js(`(() => { const r = document.getElementById('photo').getBoundingClientRect(); return { x: r.x, y: r.y, k: ${W} / r.width }; })()`);
+  sent = []; answerWith = { ok: true, rgb: [220, 30, 200] };
+  const asked = side.rows.length;
+  await js('window.__long.length = 0');
+  await tap('#go');
+  await until(`document.getElementById('stage').classList.contains('done')`, 'the edits in place');
+  assert.deepEqual(await js('window.__long'), [], 'nothing held the page over 50 ms');
+  assert.equal(side.rows.length, asked + 1, 'one edit for all of them');
+  assert.match(side.rows.at(-1).args.prompt, /sheet of 3 parts/);
+  const [corner] = await colours(side.rows.at(-1).args.input, [[0.005, 0.005]]);
+  assert.ok(Math.min(...corner) > 250, `white round them: ${corner}`);
+  const rects = on.map((r) => [(r.x - p.x) * p.k, (r.y - p.y) * p.k, (r.x + r.w - p.x) * p.k, (r.y + r.h - p.y) * p.k]);
+  const [outside, inside] = await js(`(() => {
+    const d = new Uint32Array(document.getElementById('full').getContext('2d').getImageData(0, 0, ${W}, ${H}).data.buffer), o = window.__orig, rects = ${JSON.stringify(rects)};
+    let out = 0; const n = rects.map(() => 0);
+    for (let i = 0; i < d.length; i++) if (d[i] !== o[i]) { const x = i % ${W}, y = (i / ${W}) | 0, at = rects.findIndex(([l, t, r, b]) => x >= l - 2 && x <= r + 2 && y >= t - 2 && y <= b + 2); if (at < 0) out++; else n[at]++; }
+    return [out, n.map((v, i) => v / ((rects[i][2] - rects[i][0]) * (rects[i][3] - rects[i][1])))];
+  })()`);
+  assert.equal(outside, 0);
+  assert.ok(inside.every((v) => v > 0.85), JSON.stringify(inside));
+  quick(await took('#undo', `document.getElementById('undo').disabled`), 'Undo');
+  assert.equal((await changed()).n, 0, 'one Undo takes them all back');
+  assert.equal((await parts()).length, 3, 'and they are marked again');
+});
+
+test('parts that overlap keep both edits, and Undo still puts every pixel back', opts, async () => {
+  for (let i = 0; i < 3; i++) await tap('.sel button');
+  const c = await mid();
+  await drag(c.x - 140, c.y - 80, c.x - 40, c.y);
+  await drag(c.x + 40, c.y - 40, c.x + 140, c.y + 40);
+  await drag(c.x + 90, c.y, c.x - 20, c.y);    // the second, moved over the first's side
+  const [a, b] = await parts();
+  assert.ok(b.x < a.x + a.w - 20, JSON.stringify([a, b]));
+  answerWith = { ok: true, rgb: [220, 30, 200] };
+  await tap('#go');
+  await until(`document.getElementById('stage').classList.contains('done')`, 'the edits in place');
+  const p = await js(`(() => { const r = document.getElementById('photo').getBoundingClientRect(); return { x: r.x, y: r.y, k: ${W} / r.width }; })()`);
+  // Just inside the second's left side, where it fades into what is under it: the first's edit, not the photo.
+  const x = Math.round((b.x - p.x) * p.k) + 3, y = Math.round((a.y + a.h - 15 - p.y) * p.k);
+  const seam = await js(`[...document.getElementById('full').getContext('2d').getImageData(${x}, ${y}, 1, 1).data]`);
+  assert.ok(seam[0] > 190 && seam[1] < 60, String(seam));
+  await tap('#undo');
+  assert.equal((await changed()).n, 0);
+});
+
+test('a reference opens on a tap, and with parts marked on it only those are sent', opts, async () => {
+  quick(await took('.ref:nth-child(2)', `document.querySelector('.ref:nth-child(2)').getAttribute('aria-pressed') === 'true' && !document.getElementById('refphoto').hidden && document.getElementById('photo').hidden`), 'opening a reference');
+  assert.equal((await parts()).length, 0, 'the photo\'s marks are not shown on it');
+  const r = await middle('#refphoto');
+  await drag(r.x - 120, r.y - 60, r.x - 40, r.y + 20);
+  await drag(r.x + 30, r.y - 60, r.x + 110, r.y + 20);
+  assert.equal((await parts()).length, 2);
+  quick(await took('.ref:nth-child(1)', `!document.getElementById('photo').hidden && document.getElementById('refphoto').hidden`), 'back to the photo');
+  assert.ok((await parts()).length >= 1);
+  await tap('.ref:nth-child(2)');
+  assert.equal((await parts()).length, 2, 'they are kept');
+  answerWith = { ok: true, rgb: [10, 200, 30] };
+  await tap('#go');
+  assert.equal(await js(`document.getElementById('photo').hidden`), false, 'Apply shows the photo');
+  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
+  const { args } = side.rows.at(-1);
+  assert.match(args.prompt, /Attached image 2 is reference image 2: 2 parts cut out of one photo.*Attached image 3 is reference image 3\./);
+  // Two squares are stacked, one above the other.
+  const [corner, part] = await colours(args.refs[0], [[0.005, 0.5], [0.5, 0.25]]);
+  assert.ok(Math.min(...corner) > 250 && part[0] > 240 && part[1] < 20, JSON.stringify([corner, part]));
+  await tap('#undo');
+  assert.equal((await changed()).n, 0);
 });
 
 test('nothing on the page failed along the way', opts, () => {

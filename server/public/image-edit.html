@@ -4,8 +4,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b0d10">
 <title>Image edit</title>
-<!-- Pick a photo, drag a box on it or draw round something, say the change: only that part goes to the image model, with
-     any reference photos added, and what comes back is put in its place. docs/IMAGE-EDIT.md. -->
+<!-- Pick a photo, drag boxes on it or draw round things, say the change: only those parts go to the image model, with any
+     reference photos added (or the parts marked on them), and what comes back is put in its place. docs/IMAGE-EDIT.md. -->
 <style>
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html, body { margin:0; height:100%; background:#0b0d10; color:#e9edf2; overflow:hidden; overscroll-behavior:none;
@@ -22,27 +22,33 @@
   #photo img, #edits, #edits canvas { position:absolute; left:0; top:0; pointer-events:none; -webkit-user-drag:none; }
   #photo img, #far { position:absolute; left:0; top:0; width:100%; height:100%; }
   #photo:not(.near) img, #photo.near #far { display:none; }
-  #stage.before #edits, #stage.before #sel { visibility:hidden; }
-  #sel { position:absolute; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.6); pointer-events:none; }
-  #dim b { position:absolute; background:rgba(0,0,0,.42); pointer-events:none; }
-  #sel i { position:absolute; width:14px; height:14px; margin:-8px; background:#fff; border-radius:50%; box-shadow:0 0 3px #000; }
-  #stage.busy #dim, #stage.done #dim, #stage.before #dim { display:none; }
-  #stage.busy #sel { animation:pulse 1.2s ease-in-out infinite; }
-  #stage.busy #sel i, #stage.done #sel i { display:none; }
-  #stage.done #sel { border-color:transparent; box-shadow:none; }
+  #stage.before #edits, #stage.before #marks { visibility:hidden; }
+  #refphoto { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; -webkit-user-drag:none; }
+  #marks { position:absolute; inset:0; pointer-events:none; }
+  .sel { position:absolute; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.6); }
+  .sel.line { border-color:transparent; box-shadow:none; }
+  .sel.line i { display:none; }
+  .sel b { position:absolute; left:6px; bottom:6px; min-width:22px; padding:0 6px; border-radius:11px; background:rgba(0,0,0,.72); font-size:14px; line-height:22px; text-align:center; }
+  .sel button { position:absolute; width:36px; min-height:36px; margin:-18px; padding:0; background:none; font-size:17px; line-height:1; z-index:1; pointer-events:auto; }
+  .sel button::before { content:''; position:absolute; inset:6px; border-radius:50%; background:#2b323c; box-shadow:0 0 0 1px rgba(255,255,255,.5); z-index:-1; }
+  .sel i { position:absolute; width:14px; height:14px; margin:-8px; background:#fff; border-radius:50%; box-shadow:0 0 3px #000; }
+  #stage.busy .sel button { display:none; }
+  #stage.busy .sel:not(.line) { animation:pulse 1.2s ease-in-out infinite; }
+  #stage.busy .sel i, #stage.done #marks { display:none; }
   @keyframes pulse { 50% { border-color:#8b5cf6; background:rgba(139,92,246,.18); } }
   #loop { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-  #loop path { fill:rgba(0,0,0,.42); fill-rule:evenodd; }
-  #loop path + path { fill:none; stroke:#fff; stroke-width:2; stroke-linejoin:round; filter:drop-shadow(0 0 1px #000); }
-  #stage.busy #loop path:first-child { fill:none; }
-  #stage.busy #loop path + path { animation:loop 1.2s ease-in-out infinite; }
+  #loop > rect { fill:rgba(0,0,0,.42); }
+  #lines path { fill:none; stroke:#fff; stroke-width:2; stroke-linejoin:round; filter:drop-shadow(0 0 1px #000); }
+  #stage.busy #loop > rect { display:none; }
+  #stage.busy #lines path { animation:loop 1.2s ease-in-out infinite; }
   #stage.done #loop, #stage.before #loop { display:none; }
   @keyframes loop { 50% { stroke:#8b5cf6; fill:rgba(139,92,246,.18); } }
   #lasso { width:44px; padding:0; }
   #lasso[aria-pressed=true] { background:#8b5cf6; color:#fff; }
-  #refs { display:flex; gap:10px; padding:10px 12px 0; }
+  #refs { display:flex; gap:12px; padding:10px 12px 0; }
   .ref { position:relative; width:56px; height:56px; border-radius:10px; background:#1b2027; display:flex; align-items:center; justify-content:center; }
-  .ref img { width:100%; height:100%; border-radius:10px; }
+  .ref[aria-pressed=true] { outline:2px solid #8b5cf6; outline-offset:2px; }
+  .ref img, .ref canvas { width:100%; height:100%; border-radius:10px; }
   .ref b { position:absolute; left:4px; bottom:4px; min-width:18px; padding:0 5px; border-radius:9px; background:rgba(0,0,0,.72); color:#fff; font-size:13px; line-height:18px; text-align:center; }
   .ref button { position:absolute; right:-9px; top:-9px; width:30px; min-height:30px; padding:0; background:none; }
   .ref button::before { content:''; position:absolute; inset:5px; border-radius:50%; background:#2b323c; z-index:-1; }
@@ -70,9 +76,9 @@
 </header>
 <div id="stage">
   <div id="photo" hidden><img alt=""><canvas id="far"></canvas><canvas id="full" hidden></canvas><div id="edits"></div></div>
-  <div id="dim" hidden><b></b><b></b><b></b><b></b></div>
-  <svg id="loop" hidden><path/><path/></svg>
-  <div id="sel" hidden><i style="left:0;top:0"></i><i style="left:100%;top:0"></i><i style="left:0;top:100%"></i><i style="left:100%;top:100%"></i></div>
+  <img id="refphoto" alt="" hidden>
+  <svg id="loop" hidden><mask id="holes"><rect width="100%" height="100%" fill="#fff"/><g></g></mask><rect width="100%" height="100%" mask="url(#holes)"/><g id="lines"></g></svg>
+  <div id="marks"></div>
   <label class="b" id="pick" for="file">Photo</label>
 </div>
 <div id="err" role="alert" hidden></div>

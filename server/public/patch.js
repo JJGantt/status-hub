@@ -17,6 +17,32 @@ export function sendPlan(w, h) {
   return { W, H, x: Math.round((W - sw) / 2), y: Math.round((H - sh) / 2), w: sw, h: sh };
 }
 
+/** Where each of `parts` ({ w, h }, in order) goes in the one picture sent: { W, H, at: [{ x, y, w, h }] }. One part has the
+ *  picture to itself. More are laid out on a sheet with gaps between, all at one scale, left to right and then top to
+ *  bottom, in the rows that leave each part largest: parts far apart in the photo would be tiny in a picture of the
+ *  whole stretch between them. */
+export function layout(parts) {
+  if (parts.length === 1) { const { W, H, ...at } = sendPlan(parts[0].w, parts[0].h); return { W, H, at: [at] }; }
+  const gap = 0.06 * Math.sqrt(parts.reduce((n, p) => n + p.w * p.h, 0));
+  let best = null;
+  for (let cols = 1; cols <= parts.length; cols++) {
+    const at = [];
+    let y = gap, wide = 0;
+    for (let i = 0; i < parts.length; i += cols) {
+      const row = parts.slice(i, i + cols);
+      let x = gap;
+      for (const p of row) { at.push({ x, y, w: p.w, h: p.h }); x += p.w + gap; }
+      wide = Math.max(wide, x);
+      y += Math.max(...row.map((p) => p.h)) + gap;
+    }
+    const w = Math.max(wide, y / MAX_RATIO), h = Math.max(y, wide / MAX_RATIO);
+    if (!best || w * h < best.w * best.h) best = { w, h, at, dx: (w - wide) / 2, dy: (h - y) / 2 };
+  }
+  const k = LONG / Math.max(best.w, best.h);
+  return { W: Math.round(best.w * k), H: Math.round(best.h * k), at: best.at.map((p) => ({
+    x: Math.round((p.x + best.dx) * k), y: Math.round((p.y + best.dy) * k), w: Math.max(1, Math.round(p.w * k)), h: Math.max(1, Math.round(p.h * k)) })) };
+}
+
 /** The part of a rw×rh answer that is the selection. An answer of another shape than was sent has had bands
  *  added, so what was sent sits centred in it. */
 export function resultBox(plan, rw, rh) {

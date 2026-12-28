@@ -1,6 +1,6 @@
 # Image edit (`/image-edit`)
 
-Pick a photo, drag a box on it or draw round something with the lasso, type a change. Only that part goes to the image
+Pick a photo, drag boxes on it or draw round things with the lasso, type a change. Only those parts go to the image
 model, with any reference photos added; what comes back is put in its place by code, and every pixel outside stays the
 photo's own. Opened from the phone's Utilities sheet or
 at `https://jared-status-hub.fly.dev/image-edit` in any browser signed in to the hub.
@@ -9,17 +9,27 @@ It has nothing to do with the picture frame (non-local-frame): no shared code, t
 here is ever shown on or uploaded to a frame. The one thing in common is the ChatGPT plan's allowance
 (§ What an edit costs).
 
-## Reference photos and the lasso
+## Several parts, reference photos and the lasso
+
+**Several parts**: a drag that starts outside what is already marked marks another part, up to six, and the × at a part's
+corner removes it. With more than one, each shows its number, so the words can say "make part 2 darker". They go as one
+edit: `layout` (`public/patch.js`) puts them on one white sheet, all at one scale, in order left to right and then top to
+bottom, and each is cut out of the answer and worked into its own place. They are not sent as one picture of the stretch
+between them, because two small parts far apart would each be a few dozen pixels of the answer. The more parts, the
+fewer of the answer's 1.5 megapixels each gets. Parts that overlap are put in one over the other. One Undo takes back the
+whole edit.
 
 **Reference photos**: the button beside the words adds up to four, each shown as a thumbnail with its number, so the
 words can say "use the lamp from reference image 1". A number stays with its photo when another is removed, and the
-photos stay for the next edit until removed. Each is sent whole, at most 1536 px long, after the part being edited;
+photos stay for the next edit until removed. A tap on a thumbnail puts that photo on the stage, where parts of it can be
+marked the same way; the first thumbnail is the photo itself, to go back. A reference with parts marked is sent as those
+parts only (one picture, a sheet when there are several), and one with none is sent whole, at most 1536 px long;
 `imagePrompt` (`server/lib/imageapi.js`) tells the model which attached picture is which number and that only the first
 is edited.
 
 **The lasso** (the dashed loop in the header) switches a finger from drawing a box to drawing a line round something,
-closed by itself on lifting; a drag inside it moves it. What is sent is the smallest box round the line with everything
-outside the line white, and the prompt says so and asks for the outline to stay where it is. Only pixels inside the line
+closed by itself on lifting; a drag inside it moves it. Boxes and lassos can be mixed. What is sent is the smallest box
+round the line with everything outside the line white, and the prompt says so and asks for the outline to stay where it is. Only pixels inside the line
 change.
 
 ## The path of an edit
@@ -103,7 +113,7 @@ data-layer README § The home-network jobs says how to give the Pi one.
 
 `test/patch.test.js` (the pixel work), `test/imageedit.test.js` (the route, against a table and bucket in memory),
 `test/imageeditpage.test.js` (the page by touch in headless Chrome with a 12-megapixel photo: only the box is sent,
-nothing outside it or the lasso's line changes, references go under their numbers, every control answers in 100 ms, the saved file has every pixel). The model's own run is
+nothing outside it or the lasso's line changes, several parts each change in their own place, references go under their numbers, every control answers in 100 ms, the saved file has every pixel). The model's own run is
 data-layer `test/imageEdit.test.mjs`.
 
 A failure seen only on GitHub's runner can be reproduced here: the page test in a `node:20-bookworm` container with

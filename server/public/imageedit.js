@@ -246,9 +246,8 @@ const LABEL = { refused: 'Refused', offline: 'Mac offline', failed: 'Failed' };
 const STAGE = { input: 'Request', output: 'Result' };   // what the safety system blocked: what was sent, or the picture drawn
 function label(v) {
   if (v.code !== 'limit') return [LABEL[v.code] || LABEL.failed, STAGE[v.stage], (v.categories || []).join(', ').replace(/[_/-]/g, ' '), v.said].filter(Boolean).join(' · ');
-  if (!v.resets_at) return 'Image limit';
-  const t = new Date(v.resets_at), today = t.toDateString() === new Date().toDateString();
-  return `Image limit · ${t.toLocaleString([], { ...(today ? {} : { weekday: 'short' }), hour: 'numeric', minute: '2-digit' })}`;
+  const t = v.resets_at && new Date(v.resets_at), today = t && t.toDateString() === new Date().toDateString();
+  return ['Image limit', t && t.toLocaleString([], { ...(today ? {} : { weekday: 'short' }), hour: 'numeric', minute: '2-digit' }), v.said].filter(Boolean).join(' · ');
 }
 
 /** Resolves with how the edit ended. The browser reconnects a stream the phone cut, and the hub answers it again. */

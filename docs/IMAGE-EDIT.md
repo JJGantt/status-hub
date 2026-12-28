@@ -5,7 +5,7 @@ box's place by code, and every pixel outside the box stays the photo's own. Open
 at `https://jared-status-hub.fly.dev/image-edit` in any browser signed in to the hub.
 
 It has nothing to do with the picture frame (non-local-frame): no shared code, table, bucket or folder, and nothing
-here is ever shown on or uploaded to a frame. The one thing in common is the ChatGPT plan's daily image allowance
+here is ever shown on or uploaded to a frame. The one thing in common is the ChatGPT plan's allowance
 (§ What an edit costs).
 
 ## The path of an edit
@@ -17,7 +17,8 @@ here is ever shown on or uploaded to a frame. The one thing in common is the Cha
    `POST /api/image-edit`. The scaling holds whichever thread does it, about 50 ms on a slow machine, so it stays off the page's.
 2. **The hub** (`server/routes/imageedit.js`) stores the part in the private `image-edits` bucket as `<id>-in.jpg`
    and writes a `home_requests` row, kind `image_edit`, with the same id.
-3. **The Mac** (data-layer `src/imageEdit.ts`, in the home agent) runs Codex's image tool on it and stores
+3. **The Mac** (data-layer `src/imageEdit.ts`, in the home agent) runs Codex's image tool on it (the API while the plan is
+   used up, § What an edit costs) and stores
    `<id>-out.png`. 23 and 28 seconds in the first two tries. One edit runs at a time.
 4. The row's end reaches the hub by realtime, and the page through its event stream
    (`GET /api/image-edit/:id/events`). A stream the phone cut reconnects and is answered from the row.
@@ -52,16 +53,25 @@ The photo is only in the page, so the page holds off the reload a deploy asks fo
 
 ## What an edit costs
 
-One image of the daily allowance on the ChatGPT Plus plan the Mac's Codex is signed in to, and no money. The frame's
-pictures draw on the same allowance (about 230 a day), so when either has used it up both wait; the page then shows
-when it comes back.
+Normally no money: it runs on the ChatGPT Plus plan the Mac's Codex is signed in to. That plan has two limits, both on
+all Codex use rather than on images alone: a 5-hour window, which starts at the first use after the last one ended, and
+a weekly one. The frame's pictures (non-local-frame, on the rented Mac) draw on the same two, and one batch can use up a
+window by itself: on 2026-12-28, 108 runs took the 5-hour one from 1% to 100% between 12:01 and 12:36 PM. What is left, read
+without using any: `codex app-server`, `account/rateLimits/read`.
+
+**While the plan is used up, an edit is made by OpenAI's API instead, on Jared's API credits** (data-layer `imageEdit.ts`
+`viaApi`: `gpt-image-2.6-sunburst`, high quality, about 5 cents by OpenAI's price table). Codex is asked first every time, so
+nothing is paid for while the plan can do it, and only its limit leads there: a refusal or a broken Codex does not. This
+is for this page only; the frame's pictures wait for the plan. The key is `~/.config/openai-api-key` on the Mac; credits are
+added at https://platform.openai.com/settings/organization/billing/.
 
 ## When it does not work
 
 | shown | why |
 |---|---|
 | `Mac offline` | the Mac did not take the request in 15 s: asleep or away. The request is withdrawn, so it does not run later |
-| `Image limit · 10:17 AM` | the plan's allowance is used up until then |
+| `Image limit · 5:01 PM · No API credits` | the plan is used up until then, and there are no API credits to make it with |
+| `Image limit · 5:01 PM` | the plan is used up until then, and the API failed as well, which is reported |
 | `Refused · Request · sexual` | OpenAI's safety system blocked what was sent (the box and the words), and its category for why |
 | `Refused · Result · other` | it blocked the picture the model had drawn. The same edit asked again often goes through |
 | `Failed · …` | anything else, reported to the ops responder by whichever part failed. When Codex answered in words instead of making a picture, its words follow |

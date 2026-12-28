@@ -607,7 +607,8 @@ workout is saved to Apple Health. The end is one sleep to a deadline held in mem
   it is watching the idle deadline does not end the hold, and once it stops the hold runs on to ten
   minutes after the newest set. Only one app on the watch can hold a workout, which is why the rep
   counter is a page here and not an app of its own. Another app starting a workout still ends this one,
-  logged as `why: ended-elsewhere`, and reported as `watchset-hold-lost` when the counter was running.
+  logged as `why: ended-elsewhere`, and reported as `watchset-hold-lost` when the counter was running. It is taken again the next time this app
+  comes to the front with the counter still running.
 - Lines: `workout-hold` with `on` and `why` (`set`, `phone`, `watchset`, `idle`, `watchset-off`,
   `ended-elsewhere`, `failed`);
   failures are `ev: error` (`page: workout-hold`), which the hub reports. The phone logs
@@ -623,7 +624,8 @@ counting. The package holds no workout session, credential or log of its own: th
 `WatchsetHost` at launch (`StatusHubWatchApp.init`) that gives it the workout hold, the hub token (its
 writes go to the hub's `/api/workset/*`, server `routes/workset.js`), whether the app is using the
 audio session, and `Hub.log`. The app also calls `Watchset.flush()` when it comes to the front and on each
-frame of the `workout` stream, which sends any set or recording still waiting for a connection, and
+frame of the `workout` stream, which sends any set or recording still waiting for a connection, `Watchset.cameToFront()` when it comes to the front,
+which takes a lost workout session again, and
 `Watchset.watcherChanged()` on that frame, which re-reads what is armed.
 
 ### The workout page

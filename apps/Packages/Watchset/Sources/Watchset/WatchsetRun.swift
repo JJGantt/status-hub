@@ -83,6 +83,10 @@ public enum Watchset {
         CaptureUploader.flush()
     }
 
+    /// The app came to the front, the only place watchOS lets a workout session start: one lost while
+    /// counting or recording is taken again.
+    public static func cameToFront() { Task { await KeepAlive.shared.hold.retake() } }
+
     /// The rep watcher changed (the hub pushes it), so what the screens say is armed is read again.
     public static func watcherChanged() { WatchsetRun.shared.watcherChanged() }
 }

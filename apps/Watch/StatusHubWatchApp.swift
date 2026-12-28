@@ -360,7 +360,7 @@ struct RootView: View {
             if now == .active { Speaker.shared.checkOnWake(); Rewind.shared.check(); Capture.shared.resumeDraft(how: "active") }
             follow()
             // Coming to the front, not every page swipe: the watch's settings live on the hub.
-            if now == .active { Task { await WatchSettings.refresh() }; Hub.flushLog(); chat.resendReads(); Watchset.flush() }
+            if now == .active { Task { await WatchSettings.refresh() }; Hub.flushLog(); chat.resendReads(); Watchset.cameToFront(); Watchset.flush() }
         }
     }
 

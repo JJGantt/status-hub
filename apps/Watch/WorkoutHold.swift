@@ -19,8 +19,10 @@ import WatchKit
 ///
 /// **Watchset's capture rides the same session** (`Packages/Watchset`, through `WatchsetHost` in
 /// `StatusHubWatchApp`): while its counter is watching, the hold does not end on the idle deadline,
-/// and when watching stops it ends on that deadline as usual. Only one app can hold a workout session
-/// at a time, which is why Watchset is a page of this app and holds none of its own.
+/// and when watching stops it ends on that deadline as usual. A session lost meanwhile (another app
+/// took it, or it failed) is taken again when this app comes to the front (`Watchset.cameToFront`).
+/// Only one app can hold a workout session at a time, which is why Watchset is a page of this app and
+/// holds none of its own.
 @MainActor
 final class WorkoutHold: NSObject {
     static let shared = WorkoutHold()
@@ -37,7 +39,7 @@ final class WorkoutHold: NSObject {
     /// The start under way, so a second ask waits for it rather than being told it did not start.
     private var starting: Task<Void, Never>?
     /// Watchset is watching or recording: the hold stays on whatever the deadline says. Only Watchset
-    /// clears it, so a session lost to another app and started again by the next set is held again.
+    /// clears it, so a session lost to another app and started again is held again.
     private var captureHeld = false
 
     /// Told whenever the session starts or ends, so the workout stream can open or close behind it.
@@ -125,6 +127,8 @@ final class WorkoutHold: NSObject {
             builder = b
             s.startActivity(with: Date())
             try await b.beginCollection(at: Date())
+            // Stopped while it was starting: `stop` has ended it and says so.
+            guard session === s else { return KeepAlive.shared.update(holding: session != nil) }
             KeepAlive.shared.update(holding: true)
             Hub.log("workout-hold", ["on": true, "why": why,
                                      "until": ends.map { ISO8601DateFormatter().string(from: $0) } ?? ""])
@@ -133,6 +137,7 @@ final class WorkoutHold: NSObject {
             session?.end()
             session = nil
             builder = nil
+            KeepAlive.shared.update(holding: false)
             Hub.log("error", ["page": "workout-hold", "msg": "workout hold start (\(why)): \(error.localizedDescription)"])
         }
     }
@@ -154,7 +159,8 @@ final class WorkoutHold: NSObject {
                 Hub.log("error", ["page": "workout-hold", "msg": "workout hold save: \(error.localizedDescription)"])
             }
         }
-        KeepAlive.shared.update(holding: false)
+        // Another start may have taken a new session while this one was being saved.
+        KeepAlive.shared.update(holding: session != nil)
         Hub.log("workout-hold", ["on": false, "why": why])
         changed?()
     }

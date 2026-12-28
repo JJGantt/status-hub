@@ -266,8 +266,8 @@ actor Bucket {
     let lines = Lines()
     let t = Date(timeIntervalSince1970: 1_000)
 
-    func queue() -> UploadQueue {
-        UploadQueue(directory: dir, log: { [lines] e, _, l in lines.add(e, l) },
+    func queue(retryDelay: @escaping @Sendable (Int) -> Duration = { _ in .milliseconds(20) }) -> UploadQueue {
+        UploadQueue(directory: dir, log: { [lines] e, _, l in lines.add(e, l) }, retryDelay: retryDelay,
                     send: { [bucket] name, _ in await bucket.take(name) })
     }
 
@@ -307,15 +307,63 @@ actor Bucket {
         #expect(names(dir) == ["unlabeled_0_1000.csv.refused"])
     }
 
+    func until(_ done: () async -> Bool) async {
+        for _ in 0..<500 where !(await done()) { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(await done())
+    }
+
+    /// Nobody asks again: the queue comes back to it by itself.
     @Test func aPassingRefusalIsReportedOnceAndTriedAgain() async {
         await bucket.set(.http(503, Data()))
         let q = queue()
         await q.add(at: t) { Data($0.utf8) }
-        await q.flush()
+        await until { await bucket.sent.count >= 3 }
         #expect(lines.count("capture-upload-failed", .error) == 1)
         await bucket.set(.done(Data()))
-        await q.flush()
-        #expect(names(dir).isEmpty)
+        await until { names(dir).isEmpty }
+    }
+
+    /// Several waiting and a server refusing everything: one request, however often a flush is asked for.
+    @Test func aRefusalEndsTheRoundAndFlushesWaitItOut() async {
+        await bucket.set(.unreachable("offline"))
+        let q = queue(retryDelay: { _ in .seconds(3600) })
+        for _ in 0..<3 { await q.add(at: t) { Data($0.utf8) } }
+        let before = await bucket.sent.count
+        await bucket.set(.http(401, Data()))
+        for _ in 0..<5 { await q.flush() }
+        #expect(await bucket.sent.count == before + 1)
+        #expect(names(dir).count == 3)
+    }
+
+    /// Each refused round waits longer than the last, and a stored recording starts the count again.
+    @Test func theWaitGrowsUntilSomethingIsStored() async {
+        final class Rounds: @unchecked Sendable {
+            private let lock = NSLock()
+            private var seen: [Int] = []
+            func add(_ n: Int) { lock.withLock { seen.append(n) } }
+            var all: [Int] { lock.withLock { seen } }
+        }
+        let rounds = Rounds()
+        await bucket.set(.http(503, Data()))
+        let q = queue(retryDelay: { rounds.add($0); return .milliseconds(20) })
+        await q.add(at: t) { Data($0.utf8) }
+        await until { rounds.all.count >= 3 }
+        #expect(Array(rounds.all.prefix(3)) == [1, 2, 3])
+        await bucket.set(.done(Data()))
+        await until { names(dir).isEmpty }
+        let n = rounds.all.count
+        await bucket.set(.http(503, Data()))
+        await q.add(at: t) { Data($0.utf8) }
+        await until { rounds.all.count > n }
+        #expect(rounds.all[n] == 1)
+    }
+
+    /// One recording the server never manages to take does not keep the others on the watch.
+    @Test func aRecordingAlwaysRefusedDoesNotHoldTheOthersBack() async {
+        let q = UploadQueue(directory: dir, log: { _, _, _ in }, retryDelay: { _ in .milliseconds(20) },
+                            send: { name, _ in name.hasSuffix("1000") ? .http(500, Data()) : .done(Data()) })
+        for _ in 0..<3 { await q.add(at: t) { Data($0.utf8) } }
+        await until { names(dir) == ["unlabeled_0_1000.csv"] }
     }
 
     @Test func anAlreadyStoredRecordingCountsAsStored() {
@@ -343,5 +391,21 @@ actor Bucket {
         #expect(given == 1)
         hold.release(session)
         #expect(given == 1)
+    }
+
+    /// Coming to the front takes a lost hold again while someone still needs it, and never otherwise.
+    @Test func aLostHoldIsTakenAgainOnlyWhileHeld() async {
+        final class Holder {}
+        var taken = 0
+        let hold = SharedHold(take: { taken += 1; return nil }, giveBack: {})
+        await hold.retake()
+        #expect(taken == 0)
+        let session = Holder()
+        _ = await hold.acquire(session)
+        await hold.retake()
+        #expect(taken == 2)
+        hold.release(session)
+        await hold.retake()
+        #expect(taken == 2)
     }
 }

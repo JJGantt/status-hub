@@ -48,6 +48,7 @@ final class CaptureManager: ObservableObject {
         guard !isRecording else { return }
         guard motion.isDeviceMotionAvailable else {
             lastFailure = "device motion unavailable"
+            WatchsetHost.fail("motion-unavailable")
             return
         }
         samples.withLock { $0.removeAll() }
@@ -78,11 +79,17 @@ final class CaptureManager: ObservableObject {
     /// The device-motion handler. Built outside the main actor because CoreMotion calls
     /// it on the motion queue; a closure formed inside a main-actor method would be
     /// isolated to the main actor and trap when called from there.
+    ///
+    /// Built anew for each run, so CoreMotion's error is reported once a run however often it repeats.
     private nonisolated static func recorder(
         into samples: OSAllocatedUnfairLock<[MotionSample]>,
         activity: OSAllocatedUnfairLock<ActivityMonitor.Reading>
     ) -> CMDeviceMotionHandler {
-        return { data, _ in
+        let failed = OSAllocatedUnfairLock(initialState: false)
+        return { data, error in
+            if let error, failed.withLock({ let first = !$0; $0 = true; return first }) {
+                WatchsetHost.fail("motion-failed", ["error": String(String(describing: error).prefix(120))])
+            }
             guard let d = data else { return }
             let act = activity.withLock { $0 }
             let s = MotionSample(

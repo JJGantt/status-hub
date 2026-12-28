@@ -17,6 +17,13 @@ public final class SharedHold {
         return await take()
     }
 
+    /// The hold may have been lost to something else since it was taken: take it again for whoever still
+    /// needs it. `take` answers at once when it was not lost.
+    public func retake() async {
+        guard !holders.isEmpty else { return }
+        _ = await take()
+    }
+
     public func release(_ holder: AnyObject) {
         guard holders.remove(ObjectIdentifier(holder)) != nil, holders.isEmpty else { return }
         giveBack()

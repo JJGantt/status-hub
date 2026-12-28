@@ -19,10 +19,11 @@ anywhere: `cd ../SessionCore && swift test`.
 | `hold` / `release` | the workout session. watchOS lets one app hold a workout at a time and it must be an actively collecting one, or the app is suspended on wrist-down and most of a set's samples are lost. The app's workout hold provides it (`Watch/WorkoutHold.swift`) |
 | `request` | the `workset` routes, authenticated as the app. Status Hub sends them to the hub (`/api/workset/*`), which forwards them to the data layer's `workset` edge function with the device token |
 | `audioInUse` | true while the app holds the audio session (a recording, a spoken reply). The rep tones then play inside it, and `Feedback` neither reconfigures nor releases it |
-| `log` | the app's log. `WatchsetHost.fail` sends a line with `level: error`, which the hub reports as a failure: a set report or an edit the server refused, a queue file that could not be read or written, the armed-watcher read (once per run of failures), a recording that could not be queued or was refused, the rep sounds. A send with no connection is a plain line, because its queue sends it again; a report that got through late is a `level: warn` line, which the hub counts |
+| `log` | the app's log. `WatchsetHost.fail` sends a line with `level: error`, which the hub reports as a failure: a set report or an edit the server refused, a queue file that could not be read or written, the armed-watcher read (once per run of failures), device motion that is unavailable or that CoreMotion stopped with an error (`motion-unavailable`, `motion-failed`, once a run), a recording that could not be queued or was refused, the rep sounds. A send with no connection is a plain line, because its queue sends it again; a report that got through late is a `level: warn` line, which the hub counts |
 
 `KeepAlive.shared.update(holding:)` is how the app tells the screens whether the session is holding;
-**NOT PROTECTED** shows whenever it is not.
+**NOT PROTECTED** shows whenever it is not. A session lost while counting or recording is taken again when the
+app comes to the front, which the app says with `Watchset.cameToFront()`.
 
 ## Behaviour
 
@@ -56,7 +57,9 @@ anywhere: `cd ../SessionCore && swift test`.
 - **Recordings.** Every recognised set is saved as a CSV and uploaded to
   `workset-captures/workset/sensor_capture/<session>/motion.csv`. It is written to disk first
   (`watchset-pending/`) and leaves the queue only on a 2xx or a 409 (already stored); the queue is
-  retried when the reports are. A recording the server refuses outright is kept as
+  retried when the reports are. A refusal that may pass (a 401, a 5xx) ends the round, and nothing more is sent
+  until a wait that grows from 5 s to 5 min is over; the least refused recording then goes first, so one the
+  server cannot take does not hold up the others. A recording the server refuses outright is kept as
   `.csv.refused` and not sent again. A discarded or too-short set still uploads,
   marked `app_cancelled,1`, as a labelled false positive.
 - **Every capture carries its verdict**: the app's count, the algorithm version and where each rep was

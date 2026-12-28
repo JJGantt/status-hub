@@ -68,6 +68,14 @@ test('coming back starts one race with one email, and the steps moments later st
   await h.close();
 });
 
+test('two approaches to one door in the same moment start one race', async () => {
+  const h = await hub({ rides: [{ started_at: ago(3600), outcome: 'down' }] });
+  const live = (await Promise.all([h.approach({ trigger: 'car' }), h.approach({ trigger: 'steps' })])).map((a) => a.live);
+  assert.deepEqual(live.sort(), [false, true]);
+  assert.equal(h.mails.length, 1);
+  await h.close();
+});
+
 test('a run out to the car and back opens the door on the walk up, minutes after he left', async () => {
   const h = await hub({ rides: [{ started_at: ago(2700), outcome: 'unlocked' }], opens: [ago(140)] });
   const last_ride = { at: ago(60), outcome: 'down' };

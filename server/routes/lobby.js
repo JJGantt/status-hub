@@ -233,6 +233,7 @@ module.exports = function (ctx) {
   // walk from where he parked), or he is climbing its entrance
   // steps (`trigger` steps, a second race in case the first missed). With door_unlock_modes.lobby on, a race
   // starts for that door; off, it is only recorded (the dry run). Each is a lobby_approaches row.
+  const starting = new Map();   // door -> when an approach last started its race (ms)
   gated.post('/api/lobby/approaches', express.json(), async (req, res) => {
     const b = req.body || {};
     const num = (k) => (Number.isFinite(b[k]) ? b[k] : null);
@@ -259,12 +260,15 @@ module.exports = function (ctx) {
       if (row.live) {
         const now = Date.now();
         const races = await sb(`lobby_races?select=door,created_at&created_at=gte.${new Date(now - RACE_BUSY_MS).toISOString()}&order=created_at.desc`);
-        const under = raceUnderWay(now, b.door, races);
-        if (under.busy) { row.live = false; row.error = under.why; }
+        // `starting` holds the races this process has begun: two fires from one reading arrive together,
+        // before either's row is there to be read.
+        const begun = [...starting].map(([door, at]) => ({ door, created_at: new Date(at).toISOString() }));
+        const under = raceUnderWay(now, b.door, [...races, ...begun]);
+        if (under.busy) { row.live = false; row.error = under.why; } else starting.set(b.door, now);
       }
       if (row.live) {
         try { row.race_id = (await startRace(trigger === 'steps' ? 'steps' : 'approach', b.door)).id; }
-        catch (e) { row.error = String(e.message || e).slice(0, 300); console.error('[lobby] approach race failed:', e); report(`Lobby approach race for ${b.door} failed: ${e.message || e}`); }
+        catch (e) { starting.delete(b.door); row.error = String(e.message || e).slice(0, 300); console.error('[lobby] approach race failed:', e); report(`Lobby approach race for ${b.door} failed: ${e.message || e}`); }
       }
       await insert('lobby_approaches', row);
       console.log(`[lobby] approach ${b.door} ${trigger} ${row.live ? 'live' : 'dry run'} eta ${b.eta_s}s at ${b.distance_m}m`);

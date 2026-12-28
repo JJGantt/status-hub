@@ -1495,9 +1495,22 @@ body.handoff-page{margin:0;background:#050608}
 @keyframes scr-spin{to{transform:rotate(360deg)}}
 .scr-retry{flex:0 0 auto}
 .scr-retry[hidden]{display:none}
-.scr-keys .ho-btn{flex:1 1 0;min-width:0;padding:8px 0}
 .scr .ho-btn.on{background:#1f6feb;border-color:#1f6feb}
-.scr .ho-bar{gap:6px;padding:6px 8px 8px}
+/* One slim row: the keyboard, paste, Fit once zoomed, close; ⋯ puts the keys a phone lacks in its place. */
+.scr.ho-inline{padding:0}
+.scr .ho-bar{flex-direction:row;align-items:center;gap:6px;padding:4px 8px}
+.scr .ho-bar .ho-btn{flex:0 0 auto;height:36px;min-width:40px;padding:0 11px;display:flex;align-items:center;justify-content:center}
+.scr .ho-bar .ho-btn[hidden],.scr:not(.typing) .scr-more,.scr.typing .scr-close,.scr:not(.more) .scr-keys{display:none}
+.scr .ho-state{flex:1 1 0;min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scr-keys{flex:1 1 0;min-width:0;display:flex;gap:4px}
+.scr .ho-bar .scr-keys .ho-btn{flex:1 1 0;min-width:0;padding:0}
+.scr.more .ho-bar>.ho-btn:not(.scr-kb):not(.scr-more),.scr.more .ho-state{display:none}
+.scr .scr-close{font-size:20px}
+.scr .ho-mark.held{display:block;animation:none;border-color:#ffb020;width:34px;height:34px}
+/* Typed into, never seen. At the top of the view, so iOS has no reason to pan the page to it; 16px, or iOS zooms. */
+.scr-input{position:absolute;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px;pointer-events:none}
+/* With the keyboard up the session's own rows give their height to the picture. */
+.sv:has(.scr.typing) :is(.sv-bar,.sv-tabs){display:none}
 
 /* The jump chevron over the bottom of a thread (threadScroll in shared.js), placed by the script. */
 .ts-jump{position:absolute;z-index:6;transform:translateX(-50%);width:30px;height:30px;padding:0;

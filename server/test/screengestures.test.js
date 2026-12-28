@@ -1,5 +1,5 @@
 'use strict';
-// What his fingers do on the live Mac view (public/screen.js): the real page in a real headless Chrome,
+// What his fingers and the phone's keyboard do on the live Mac view (public/screen.js): the real page in a real headless Chrome,
 // touched over CDP. The Mac is a stub in the page: a canvas for its picture, showing a list that scrolls as
 // the `scroll` messages say, behind a stand-in for the peer connection. Skipped where no Chrome is installed.
 const { test, before, after, beforeEach } = require('node:test');
@@ -38,6 +38,10 @@ const MAC = `(() => {
     async getStats() { return new Map(); }
     close() {}
   };
+  // The phone's keyboard covers the page: the layout stays, the visual viewport shrinks (and can pan).
+  const vv = Object.assign(new EventTarget(), { height: 852, width: 393, offsetTop: 0, offsetLeft: 0, scale: 1 });
+  Object.defineProperty(window, 'visualViewport', { value: vv });
+  mac.keyboard = (h, pan = 0) => { vv.height = 852 - h; vv.offsetTop = pan; vv.dispatchEvent(new Event('resize')); };
   const real = window.fetch;
   window.fetch = (u, o) => {
     const p = String(u), ok = (v) => Promise.resolve(new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } }));
@@ -57,6 +61,13 @@ const onPage = (x, y) => js(`(()=>{const r=document.querySelector('.scr-video').
 const picture = () => js(`(()=>{const r=document.querySelector('.scr-video').getBoundingClientRect();return {x:r.x,y:r.y,w:r.width}})()`);
 const mac = (k) => js(`window.__mac.${k}`);
 const PICTURE = `document.querySelector('.scr-veil') && !document.querySelector('.scr-veil').classList.contains('on')`;
+const button = (label) => `[...document.querySelectorAll('.scr .ho-btn')].find((b)=>b.textContent===${JSON.stringify(label)}||b.getAttribute('aria-label')===${JSON.stringify(label)})`;
+const shows = (label) => js(`${button(label)}.getBoundingClientRect().width>0`);
+async function press(label) {
+  const [x, y] = await js(`(()=>{const r=${button(label)}.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+  await fingers('touchStart', [x, y]); await fingers('touchEnd');
+}
+const typing = () => js(`document.activeElement===document.querySelector('.scr-input')`);
 const LIST = [640, 380];   // the middle of the Mac's list
 async function swipe([x, y], dx, dy, steps = 10) {
   await fingers('touchStart', [x, y]);
@@ -91,7 +102,7 @@ before(async () => {
 after(async () => { await close(); if (hub) await hub.stop(); if (supa) supa.close(); });
 beforeEach(async () => {
   if (!CHROME) return;
-  await js(`(()=>{const m=window.__mac;m.sent=[];m.at=0;m.stuck=false;[...document.querySelectorAll('.scr .ho-btn')].find((b)=>b.textContent==='Fit').click()})()`);
+  await js(`(()=>{const m=window.__mac;m.sent=[];m.at=0;m.stuck=false;document.activeElement.blur();m.keyboard(0);${button('Fit')}.click()})()`);
   await sleep(80);
 });
 
@@ -160,17 +171,111 @@ test('a finger left over from a pinch neither scrolls nor clicks', opts, async (
   assert.deepEqual(await mac('sent'), []);
 });
 
-test('a tap still clicks, and Drag still drags', opts, async () => {
+test('a tap clicks; held still, a finger right-clicks as it lifts, or drags as it moves', opts, async () => {
   const p = await onPage(...LIST);
   await fingers('touchStart', p); await fingers('touchEnd');
   assert.deepEqual((await mac('sent')).map((m) => m.t), ['click']);
-  const drag = `[...document.querySelectorAll('.scr .ho-btn')].find((b)=>b.textContent==='Drag').click()`;
-  await js(drag); await js('window.__mac.sent=[]');
-  await swipe(p, 0, -40);
-  await js(drag);
-  const kinds = (await mac('sent')).map((m) => m.t);
-  assert.equal(kinds[0], 'down'); assert.equal(kinds.at(-1), 'up');
-  assert.ok(!kinds.includes('scroll'));
+  await js('window.__mac.sent=[]');
+  await fingers('touchStart', p); await sleep(700);
+  assert.ok(await js(`document.querySelector('.scr .ho-mark').classList.contains('held')`), 'it shows it is held');
+  assert.deepEqual(await mac('sent'), []);
+  await fingers('touchEnd');
+  assert.deepEqual((await mac('sent')).map((m) => [m.t, m.button]), [['click', 'right']]);
+  await js('window.__mac.sent=[]');
+  await fingers('touchStart', p); await sleep(700);
+  for (let i = 1; i <= 10; i++) await fingers('touchMove', [p[0], p[1] - i * 30]);   // ends well off the picture
+  await fingers('touchEnd');
+  const sent = await mac('sent');
+  assert.equal(sent[0].t, 'down'); assert.equal(sent.at(-1).t, 'up');
+  assert.ok(sent.slice(1, -1).every((m) => m.t === 'move'), JSON.stringify(sent));
+  assert.deepEqual([sent.at(-1).x, sent.at(-1).y], [sent.at(-2).x, sent.at(-2).y], 'let go where it left the picture');
+  assert.ok(!await js(`document.querySelector('.scr .ho-mark').classList.contains('held')`));
+});
+
+test('a second finger after a hold neither drags nor right-clicks', opts, async () => {
+  const [x, y] = await onPage(...LIST);
+  await fingers('touchStart', [x, y]); await sleep(700);
+  await fingers('touchStart', [x, y], [x + 40, y]);
+  await fingers('touchMove', [x - 20, y], [x + 60, y]);
+  await fingers('touchEnd'); await sleep(60);
+  assert.deepEqual(await mac('sent'), []);
+});
+
+test('the controls are one slim row, and Fit is there only once the picture has been moved', opts, async () => {
+  assert.ok(await js(`document.querySelector('.scr .ho-bar').getBoundingClientRect().height`) <= 46);
+  for (const l of ['Keyboard', 'Paste', 'Close']) assert.ok(await shows(l), l);
+  for (const l of ['Fit', 'More keys', 'esc']) assert.ok(!await shows(l), l);
+  const fit = await picture();
+  await zoomIn();
+  assert.ok(await shows('Fit'));
+  await press('Fit');
+  assert.deepEqual(await picture(), fit);
+  assert.ok(!await shows('Fit'));
+});
+
+test('with the keyboard up the whole picture is above it, however iOS pans the page', opts, async () => {
+  const before = await js(`document.querySelector('.ho-stage').getBoundingClientRect().height`);
+  await press('Keyboard');
+  assert.ok(await typing());
+  for (const pan of [0, 120]) {
+    await js(`window.__mac.keyboard(380,${pan})`); await sleep(80);
+    const [pic, bar] = await js(`['.scr-video','.scr .ho-bar'].map((q)=>{const r=document.querySelector(q).getBoundingClientRect();return {top:r.top,bottom:r.bottom,h:r.height}})`);
+    assert.ok(pic.top >= pan - 1 && pic.bottom <= bar.top + 1 && pic.h > 200, JSON.stringify([pan, pic, bar]));
+    assert.ok(bar.bottom <= pan + 472 + 1 && bar.h <= 46, JSON.stringify(bar));
+  }
+  assert.ok(!await shows('Close'));
+  await press('Keyboard'); await js('window.__mac.keyboard(0)'); await sleep(80);
+  assert.ok(!await typing());
+  assert.equal(await js(`document.querySelector('.ho-stage').getBoundingClientRect().height`), before);
+});
+
+test('tapping the Mac or a control keeps the keyboard up, and zoomed in, what he tapped stays in view', opts, async () => {
+  await zoomIn();
+  const field = [640, 500];
+  const p = await onPage(...field);
+  await fingers('touchStart', p); await fingers('touchEnd');
+  await press('Keyboard'); await js('window.__mac.keyboard(380)'); await sleep(80);
+  const q = await onPage(...field);
+  const s = await js(`(()=>{const r=document.querySelector('.ho-stage').getBoundingClientRect();return [r.top,r.bottom]})()`);
+  assert.ok(q[1] > s[0] && q[1] < s[1], `${q[1]} in ${s}`);
+  await fingers('touchStart', q); await fingers('touchEnd');
+  assert.ok(await typing(), 'after a tap on the picture');
+  await press('More keys');
+  assert.ok(await typing(), 'after a control');
+});
+
+test('typing goes to the Mac, delete and return as keys, and the extra keys are behind one button', opts, async () => {
+  await press('Keyboard');
+  await cdp('Input.insertText', { text: 'a' }); await cdp('Input.insertText', { text: 'B' });
+  for (const k of ['Backspace', 'Enter']) {
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code: k, windowsVirtualKeyCode: k === 'Enter' ? 13 : 8 });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k });
+  }
+  await press('More keys');
+  assert.ok(await js(`document.querySelector('.scr .ho-bar').getBoundingClientRect().height`) <= 46);
+  await press('esc'); await press('⌘');
+  await cdp('Input.insertText', { text: 'v' });
+  await press('More keys');
+  assert.ok(!await shows('esc'));
+  assert.deepEqual((await mac('sent')).map(({ seen, ...m }) => m), [{ t: 'text', s: 'a' }, { t: 'text', s: 'B' }, { t: 'key', k: 'backspace' },
+    { t: 'key', k: 'enter' }, { t: 'key', k: 'escape' }, { t: 'key', k: 'v', mods: ['cmd'] }]);
+});
+
+test('each control answers its press within 100 ms, and quick presses all count', opts, async () => {
+  await js(`window.__down=0;document.querySelector('.scr .ho-bar').addEventListener('pointerdown',()=>{window.__down=performance.now()},true);
+    new MutationObserver(()=>{window.__drew=performance.now()}).observe(document.querySelector('.scr'),{attributes:true,subtree:true})`);
+  const quick = async (l) => { await press(l); const ms = await js('window.__drew-window.__down'); assert.ok(ms >= 0 && ms < 100, `${l}: ${ms} ms`); };
+  for (let i = 0; i < 5; i++) await quick('Keyboard');
+  assert.ok(await typing(), 'an odd number of presses leaves it up');
+  for (let i = 0; i < 3; i++) await quick('More keys');
+  assert.ok(await shows('esc'));
+  await quick('⌘');
+});
+
+test('a keyboard that leaves no picture to type into is reported', opts, async () => {
+  await js('window.__mac.errors.length=0');
+  await press('Keyboard'); await js('window.__mac.keyboard(760)'); await sleep(1200);
+  assert.equal(await js(`window.__mac.errors.filter((e)=>e.includes('the keyboard leaves')).length`), 1);
 });
 
 test('it answers within 100 ms of the finger moving, every time', opts, async () => {
@@ -186,7 +291,7 @@ test('it answers within 100 ms of the finger moving, every time', opts, async ()
 });
 
 test('scrolls that move nothing are reported, once, on the third in a row, and counted', opts, async () => {
-  const close = `[...document.querySelectorAll('.scr .ho-btn')].find((b)=>b.textContent==='Close').click()`;
+  const close = `${button('Close')}.click()`;
   await js(close);   // a share of its own, so its counts are this test's
   await until(`!document.querySelector('.scr')`, 'the view closing');
   await tap('.sv-screen');

@@ -3,9 +3,12 @@
 // phone app it lives in a session TAB (cards/repos.js), opened from the session bar or by a Mac handoff's
 // push. It is the only view of the Mac: a handoff adds nothing to it, and his input reaches the whole screen.
 //
-// Gestures: ONE FINGER ACTS ON THE MAC, TWO MOVE THE PICTURE. A tap clicks there; a long press right-clicks;
-// one finger dragging scrolls whatever it started on (or, in Drag mode, drags on the Mac); two fingers zoom
-// and pan the picture. The text box sends each character as it is typed.
+// Gestures: ONE FINGER ACTS ON THE MAC, TWO MOVE THE PICTURE. A tap clicks there; one finger dragging scrolls
+// whatever it started on; held still first, it drags on the Mac, or right-clicks if it lifts where it is; two
+// fingers zoom and pan the picture.
+//
+// THE CONTROLS ARE ONE SLIM ROW, and typing is the phone's own keyboard: nothing it already has (delete,
+// return) is drawn again, and the picture is fitted into what the keyboard leaves.
 
 import { noteWake, reportPageOccurrence } from './shared.js';
 import { pasteText, readClipboard } from './paste.js';
@@ -37,25 +40,24 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   veil.append(spin, retry); stage.append(veil);
   const bar = h('div', 'ho-bar');
   const btn = (label, fn, cls = '') => { const b = h('button', `ho-btn ${cls}`, label); b.type = 'button'; b.onclick = fn; return b; };
-  const keys = h('div', 'ho-row scr-keys');
-  const row1 = h('div', 'ho-row');
-  const row2 = h('div', 'ho-row');
-  const state = h('div', 'ho-state scr-state');
-  const input = h('input', 'ho-input');
-  Object.assign(input, { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, placeholder: 'Type' });
+  const state = h('div', 'ho-state');
+  // What the phone's keyboard types into. Never seen, since each character goes to the Mac as it is typed.
+  const input = h('input', 'scr-input');
+  Object.assign(input, { type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
   input.setAttribute('autocorrect', 'off');
-  bar.append(keys, row1, row2, state);
-  ov.append(stage, bar);
+  ov.append(stage, bar, input);
   mount.append(ov);
 
   let inputsSent = 0, inputsDropped = 0;
   let alive = true, pc = null, dc = null, shareId = null, askedAt = 0, firstAt = 0, timer = null, ended = false, frozen = 0, replaced = false;
   let linkDown = 0, linkTimer = null, linkDrops = 0;   // since when the connection has been down, and how often it went
   let disp = { w: 0, h: 0 };          // the Mac display in points, from the helper
-  let cmd = false, dragMode = false;
+  let cmd = false;
 
   // ---- the picture: scale s and offset (tx, ty) of the video's own pixels within the stage ----------
-  let s = 1, tx = 0, ty = 0, W = 0, H = 0, unframed = true;
+  let s = 1, tx = 0, ty = 0, W = 0, H = 0;
+  let framed = true;                  // the whole picture is fitted to the stage, and stays so as the stage changes size
+  let last = null;                    // the last thing he tapped, which is what he is typing into
   // THE PICTURE NEVER LEAVES THE STAGE. A one-finger drag pans it, and nothing else brings it back, so
   // an unbounded pan (a stray drag with something in the other hand) leaves him a black box
   // over a share that is still live. Larger than the stage, its edges stop at the stage's edges; smaller,
@@ -73,19 +75,28 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   };
   const fitScale = () => Math.min(stage.clientWidth / W, stage.clientHeight / H);
   const clampScale = (v) => Math.min(Math.max(v, fitScale() * 0.8), 6);
+  function reframe(on) { framed = on; fitBtn.hidden = on; }
+  // Zoomed in with the stage gone short (the keyboard opening): what he last tapped stays in view.
+  function keepLast() {
+    if (last && W) {
+      const x = tx + last.x * W * s, y = ty + last.y * H * s, sw = stage.clientWidth, sh = stage.clientHeight;
+      if (x < 0 || x > sw) tx += sw / 2 - x;
+      if (y < 30 || y > sh - 30) ty += sh / 2 - y;
+    }
+    apply();
+  }
   function fit() {
-    unframed = !W || !stage.clientWidth || !stage.clientHeight;
-    if (unframed) return;
+    reframe(true);
+    if (!W || !stage.clientWidth || !stage.clientHeight) return;
     s = fitScale();
     tx = (stage.clientWidth - W * s) / 2;
     ty = (stage.clientHeight - H * s) / 2;
     apply();
   }
   video.addEventListener('resize', () => {
-    const fresh = !W;
     W = video.videoWidth; H = video.videoHeight;
     wrap.style.width = `${W}px`; wrap.style.height = `${H}px`;
-    if (fresh) fit();
+    if (framed) fit(); else apply();
   });
   // A video started while its pane was hidden (a tab mounted behind the conversation) keeps decoding
   // frames on iOS but draws them BLACK once shown. So whenever the stage goes from no size to a size, the
@@ -100,7 +111,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     if (now && !sized && video.srcObject) { const m = video.srcObject; video.srcObject = null; video.srcObject = m; play('shown'); }
     if (now && !sized && askedAt && !shownAt) shownAt = Date.now();
     sized = now;
-    if (unframed) fit();
+    if (framed) fit(); else if (now) keepLast();
   }).observe(stage);
   // An AbortError is a play() a newer load interrupted (the stream re-attached on 'shown', a reconnect's
   // new track), and that newer load plays in its place. It is counted, not raised: a picture that never
@@ -169,21 +180,31 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     mark.classList.remove('on'); void mark.offsetWidth; mark.classList.add('on');
   };
 
+  const fitBtn = btn('Fit', fit);
+  fitBtn.hidden = true;
+
   // ---- touches -----------------------------------------------------------------------------------
   const pts = new Map();
-  let tapAt = null, press = null, two = null, dragging = false, scroll = null;
+  let tapAt = null, press = null, two = null, held = null, dragging = null, scroll = null;
+  // A touch on the picture or a button must not take the focus from the box, which would close the keyboard
+  // each time he taps another field on the Mac.
+  const keepFocus = (e) => { if (!(e.target.closest && e.target.closest('button'))) e.preventDefault(); };
+  stage.addEventListener('touchstart', keepFocus, { passive: false });
+  stage.addEventListener('mousedown', keepFocus);
+  bar.addEventListener('mousedown', (e) => e.preventDefault());
   stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
     stage.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     clearTimeout(press);
     if (pts.size === 1) {
       tapAt = { x: e.clientX, y: e.clientY, t: Date.now() };
-      press = setTimeout(() => {   // held still: a right click
+      press = setTimeout(() => {   // held still: moving now drags on the Mac, lifting right-clicks
         const p = tapAt && at(tapAt.x, tapAt.y);
-        if (p) { showMark(p); send({ t: 'click', ...p, button: 'right' }); }
+        if (p) { held = { p, x: tapAt.x, y: tapAt.y }; showMark(p); mark.classList.add('held'); }
         tapAt = null;
       }, 550);
-    } else { tapAt = null; endDrag(e); endScroll(); startTwo(); }
+    } else { tapAt = null; unhold(); endDrag(); endScroll(); startTwo(); }
   });
   const spread = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
   function startTwo() {
@@ -194,11 +215,12 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     if (two.far > 24) worked('pan', two.moved);
     two = null;
   }
-  function endDrag(e) {
+  function unhold() { held = null; mark.classList.remove('held'); }
+  // `dragging`: the last point of the drag on the picture, which is where a finger that ends off it lets go.
+  function endDrag() {
     if (!dragging) return;
-    dragging = false;
-    const p = at(e.clientX, e.clientY) || {};
-    send({ t: 'up', x: p.x ?? 0, y: p.y ?? 0 });
+    send({ t: 'up', ...dragging });
+    dragging = null;
   }
 
   // ---- scrolling: a finger's distance on the phone, in the Mac's points, sent once a frame.
@@ -288,7 +310,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       tx = mx - r.left - px * s; ty = my - r.top - py * s;
       apply();
       two.far = Math.max(two.far, Math.abs(d - two.d), Math.hypot(mx - two.mx, my - two.my));
-      if (Math.abs(s / was[0] - 1) > 0.001 || Math.hypot(tx - was[1], ty - was[2]) > 0.5) two.moved = true;
+      if (Math.abs(s / was[0] - 1) > 0.001 || Math.hypot(tx - was[1], ty - was[2]) > 0.5) { two.moved = true; reframe(false); }
       return;
     }
     if (pts.size !== 1) return;
@@ -296,13 +318,14 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       const gx = e.clientX - tapAt.x, gy = e.clientY - tapAt.y;
       if (Math.hypot(gx, gy) <= 8) return;
       clearTimeout(press);
-      if (dragMode) {
-        const q = at(tapAt.x, tapAt.y);
-        if (q) { dragging = true; send({ t: 'down', ...q }); }
-      } else { startScroll(tapAt.x, tapAt.y, gx, gy); addScroll(gx, gy); }
+      startScroll(tapAt.x, tapAt.y, gx, gy); addScroll(gx, gy);
       tapAt = null;
     } else if (scroll) addScroll(dx, dy);
-    if (dragging) { const q = at(e.clientX, e.clientY); if (q) send({ t: 'move', ...q }); }
+    else if (held && Math.hypot(e.clientX - held.x, e.clientY - held.y) > 8) {
+      dragging = held.p; unhold();
+      send({ t: 'down', ...dragging });
+    }
+    if (dragging) { const q = at(e.clientX, e.clientY); if (q) { dragging = q; send({ t: 'move', ...q }); } }
   });
   const lift = (e) => {
     if (!pts.delete(e.pointerId)) return;
@@ -310,9 +333,10 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     if (two) { endTwo(); if (pts.size >= 2) startTwo(); }   // the finger left behind does nothing
     if (e.type === 'pointerup' && pts.size === 0 && tapAt) {
       const p = at(e.clientX, e.clientY);
-      if (p) { showMark(p); send({ t: 'click', ...p }); }
+      if (p) { last = p; showMark(p); send({ t: 'click', ...p }); }
     }
-    if (pts.size === 0) { tapAt = null; endDrag(e); endScroll(); }
+    if (e.type === 'pointerup' && held) send({ t: 'click', ...held.p, button: 'right' });
+    if (pts.size === 0) { tapAt = null; unhold(); endDrag(); endScroll(); }
   };
   stage.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
   stage.addEventListener('pointerup', lift);
@@ -324,16 +348,17 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       const px = (e.clientX - r.left - tx) / s, py = (e.clientY - r.top - ty) / s;
       s = clampScale(s * Math.exp(-e.deltaY / 200));
       tx = e.clientX - r.left - px * s; ty = e.clientY - r.top - py * s;
-      apply();
+      reframe(false); apply();
     } else send({ t: 'scroll', ...(at(e.clientX, e.clientY) || {}), dx: Math.round(-e.deltaX), dy: Math.round(-e.deltaY) });
   }, { passive: false });
 
   // ---- keys --------------------------------------------------------------------------------------
   const cmdBtn = btn('⌘', () => { cmd = !cmd; cmdBtn.classList.toggle('on', cmd); });
   const key = (k) => { send({ t: 'key', k, ...(cmd ? { mods: ['cmd'] } : {}) }); if (cmd) { cmd = false; cmdBtn.classList.remove('on'); } };
-  keys.append(cmdBtn, btn('Esc', () => key('escape')), btn('Tab', () => key('tab')), btn('⌫', () => key('backspace')),
-    btn('←', () => key('left')), btn('↑', () => key('up')), btn('↓', () => key('down')), btn('→', () => key('right')),
-    btn('⏎', () => key('enter')));
+  // The keys a phone keyboard lacks, in the row's own place while ⋯ is on.
+  const keys = h('div', 'scr-keys');
+  keys.append(cmdBtn, btn('esc', () => key('escape')), btn('tab', () => key('tab')),
+    btn('←', () => key('left')), btn('↑', () => key('up')), btn('↓', () => key('down')), btn('→', () => key('right')));
   // Each character goes as it is typed, and the box is reset behind it, so it never holds what he typed.
   // It is reset to ONE INVISIBLE CHARACTER, not to empty: iOS sends nothing at all for the delete key in
   // an empty box, so an empty box is a backspace that never reaches the Mac. With the character there, a
@@ -355,14 +380,49 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     else send({ t: 'text', s: typed });
   });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); key('enter'); } });
-  const dragBtn = btn('Drag', () => { dragMode = !dragMode; dragBtn.classList.toggle('on', dragMode); });
   const pasteBtn = btn('Paste', () => pasteText({
     read: () => readClipboard(window), send,
     busy: (on) => pasteBtn.classList.toggle('on', on),
     occurrence: reportPageOccurrence, error: (m) => console.error(m),
   }));
-  row1.append(input, pasteBtn, dragBtn);
-  row2.append(btn('Fit', fit), btn('Close', () => { close(); if (onEnd) onEnd(); }));
+  const kbBtn = btn('', () => { if (document.activeElement === input) input.blur(); else input.focus({ preventScroll: true }); }, 'scr-kb');
+  kbBtn.setAttribute('aria-label', 'Keyboard');
+  kbBtn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 15.5h8"/></svg>';
+  const moreBtn = btn('⋯', () => more(!ov.classList.contains('more')), 'scr-more');
+  moreBtn.setAttribute('aria-label', 'More keys');
+  const closeBtn = btn('×', () => { close(); if (onEnd) onEnd(); }, 'scr-close');
+  closeBtn.setAttribute('aria-label', 'Close');
+  function more(on) {
+    ov.classList.toggle('more', on); moreBtn.classList.toggle('on', on);
+    if (!on) { cmd = false; cmdBtn.classList.remove('on'); }
+  }
+  bar.append(kbBtn, moreBtn, keys, pasteBtn, fitBtn, state, closeBtn);
+
+  // ---- the phone's keyboard covers the page rather than resizing it, so while it is up the view is padded
+  // to the part still showing, and the picture refits into that.
+  const vv = window.visualViewport;
+  let roomTimer = null;
+  function room() {
+    const up = vv && ov.classList.contains('typing');
+    const r = up && ov.getBoundingClientRect();
+    ov.style.paddingTop = up ? `${Math.max(0, vv.offsetTop - r.top)}px` : '';
+    ov.style.paddingBottom = up ? `${Math.max(0, r.bottom - vv.offsetTop - vv.height)}px` : '';
+  }
+  function typing(on) {
+    ov.classList.toggle('typing', on); kbBtn.classList.toggle('on', on);
+    if (!on) more(false);
+    room();
+    clearTimeout(roomTimer);
+    // Once the keyboard has settled, the picture must still be there to type into.
+    if (on) roomTimer = setTimeout(() => {
+      const r = stage.getBoundingClientRect();
+      const seen = Math.min(r.bottom, vv ? vv.offsetTop + vv.height : innerHeight) - Math.max(r.top, vv ? vv.offsetTop : 0);
+      if (seen < 100) console.error(`[screen] the keyboard leaves ${Math.round(seen)}px of the picture: stage ${Math.round(r.top)}-${Math.round(r.bottom)}, showing ${vv ? `${Math.round(vv.offsetTop)}+${Math.round(vv.height)}` : 'unknown'} of ${innerHeight}`);
+    }, 1000);
+  }
+  input.addEventListener('focus', () => typing(true));
+  input.addEventListener('blur', () => typing(false));
+  if (vv) { vv.addEventListener('resize', room); vv.addEventListener('scroll', room); }
 
   // ---- the connection ----------------------------------------------------------------------------
   function setState(text) { state.textContent = text; }
@@ -417,7 +477,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
         if (mine !== pc) return;
         const st = pc.connectionState;
         if (st === 'failed') checkReplaced('failed');
-        else if (st === 'connected') { linkUp(); describe(); }
+        else if (st === 'connected') linkUp();
         else if (st === 'disconnected' && firstAt && !linkDown) {
           linkDown = Date.now(); linkDrops++;
           waiting(true);
@@ -499,33 +559,17 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     lost(why);
   }
 
-  // The first frame on glass, and from then on the frame rate, counted off the frames themselves.
-  let fpsN = 0, fpsAt = 0, path = '';
+  // The first frame on glass.
   const onFrame = () => {
     if (!alive) return;
-    const now = performance.now();
     if (!firstAt) {
       firstAt = Date.now(); clearTimeout(timer); waiting(false);
-      fpsAt = now; drops = 0; shown = true;
+      drops = 0; shown = true;
     }
-    fpsN++;
-    if (now - fpsAt >= 1000) { setState(`${path}${path ? ' · ' : ''}${Math.round(fpsN * 1000 / (now - fpsAt))} fps`); fpsN = 0; fpsAt = now; }
     video.requestVideoFrameCallback(onFrame);
   };
   if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onFrame);
   else video.addEventListener('playing', () => { if (!firstAt) { firstAt = Date.now(); clearTimeout(timer); waiting(false); drops = 0; shown = true; } });
-
-  async function describe() {
-    try {
-      const st = await conn.getStats();
-      st.forEach((x) => {
-        if (x.type === 'candidate-pair' && x.nominated && x.state === 'succeeded') {
-          const l = st.get(x.localCandidateId), r = st.get(x.remoteCandidateId);
-          path = [l && l.candidateType, r && r.candidateType].includes('relay') ? 'relay' : 'direct';
-        }
-      });
-    } catch (_) {}
-  }
 
   // The phone's receiving counters, once, at the end: they are cumulative, so one read is the whole share.
   // `frozen_ms`: how long iOS held this page frozen while it stayed visible. The Mac sees that as a dead
@@ -575,7 +619,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       }
       report(id, why, froze).finally(() => told).finally(() => { try { p.close(); } catch (_) {} });
     }
-    pc = null; dc = null; path = ''; linkDown = 0;
+    pc = null; dc = null; linkDown = 0;
   }
 
   function lost(why) {
@@ -625,7 +669,8 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   function close() {
     if (!alive) return;
     alive = false;
-    clearInterval(blackCheck);
+    clearInterval(blackCheck); clearTimeout(roomTimer);
+    if (vv) { vv.removeEventListener('resize', room); vv.removeEventListener('scroll', room); }
     document.removeEventListener('visibilitychange', onVis);
     removeEventListener('pagehide', onHide);
     document.removeEventListener('hub:nativeactive', onNativeActive);

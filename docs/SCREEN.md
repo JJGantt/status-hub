@@ -3,7 +3,7 @@
 One of the capabilities in the shared `~/CLAUDE.md` § What each machine can do (claude-config `shared/CLAUDE.md`), which lists the rest.
 
 The whole Mac display streamed to the phone's session view and driven from it: a tap clicks, a long
-press right-clicks, one finger dragging scrolls, typing goes straight to the Mac. It is a
+press right-clicks or drags, one finger dragging scrolls, typing goes straight to the Mac. It is a
 session tab (`cards/repos.js`, kind `screen`), opened by the monitor button in the session bar or by a
 `mac-screen` / `mac-chrome` handoff's push (docs/HANDOFFS.md). It is the only view of the Mac. Opening
 it from a handoff, or from a session with one waiting, puts that handoff's app or tab in front on the Mac
@@ -82,17 +82,37 @@ he is, and is never taken for a zoom.
 | gesture | on the Mac |
 |---|---|
 | tap | left click; two taps close together are a double click |
-| long press (0.55 s) | right click |
-| one finger drag | scrolls whatever it started on, up and down or sideways as it set off; with **Drag** on, a mouse drag |
-| two fingers | zoom and pan the picture, never past its own edges (smaller than the stage, it stays wholly inside). **Fit** frames it again |
-| typing in the box | each character as typed; the phone's delete key and ⏎ as keys. The box is reset to one invisible character, never to empty, because iOS sends nothing for delete in an empty box |
+| held still 0.55 s (the mark turns orange) | right click as it lifts; moved first, a mouse drag, let go at its last point on the picture |
+| one finger drag | scrolls whatever it started on, up and down or sideways as it set off |
+| two fingers | zoom and pan the picture, never past its own edges (smaller than the stage, it stays wholly inside). **Fit**, there only once he has done this, frames it again |
+| typing | each character as typed; the phone's delete and return as keys (§ The controls) |
 | **Paste** | the phone's clipboard, typed into whatever has focus on the Mac, without a trailing line break; the app reads it (`apps/Sources/ClipboardRead.swift`, message `clipboard`; `public/paste.js`) and iOS asks to allow the paste. The page's own `navigator.clipboard.readText()` was refused on all three tries logged from his iPhone, so it is used only in a browser or an app build without the handler |
-| ⌘ then a key or letter | that shortcut |
 
 Every step of a scroll carries the point where the finger STARTED. The Mac scrolls what is under its pointer,
 and a finger scrolling a dropdown soon leaves it, so sending the finger's current point hands the rest of the
 swipe to the page behind. A finger that starts off the picture scrolls what the pointer is already on, the last
 thing he tapped. `test/screengestures.test.js` drives all of this by touch, with a stand-in for the Mac.
+
+## The controls
+
+**One row, about 45 px, and nothing the phone's own keyboard already has.** The keyboard button, Paste, Fit (only
+once the picture has been moved), a word when the share fails, and × to close. While typing, ⋯ takes ×'s place
+and swaps the row for the keys a phone keyboard lacks: ⌘ (then a key or letter), esc, tab and the arrows. Keep
+it at one row: with the keyboard up, every other row comes off the picture.
+
+- **There is no text box to see.** The keyboard types into an invisible input, which is reset after each
+  character to one invisible character, never to empty, because iOS sends nothing for delete in an empty box.
+- **The keyboard covers the page rather than resizing it**, so while it is up the view is padded to the part
+  `visualViewport` says is still showing, and a fitted picture refits into that. A zoomed one keeps its zoom and
+  is moved only if the last thing he tapped would be hidden. The session's own bar and tabs are hidden meanwhile.
+- The input sits at the TOP of the view: iOS pans the page to bring a focused input above the keyboard, which
+  would push the picture off the top.
+- **A tap on the Mac or on a control keeps the keyboard up** (the touch's default, which moves the focus, is
+  prevented), so he can go from field to field. The keyboard button closes it.
+- If less than 100 px of the picture is left a second after the keyboard is asked for, that is reported.
+
+`test/screengestures.test.js` drives this with a stand-in for the keyboard; headless Chrome has none, so how iOS
+itself pans and what its own bar above the keyboard takes are seen only on the phone.
 
 A drag that starts on the picture never swipes back out of the session: the session view's swipe-back
 (`swipeBack` in `cards/repos.js`) ignores any touch that starts inside `.ho-stage`, which the handoff tap

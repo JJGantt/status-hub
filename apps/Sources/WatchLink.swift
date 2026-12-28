@@ -39,7 +39,7 @@ final class WatchLink: NSObject, WCSessionDelegate, WKHTTPCookieStoreObserver {
         guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else { return }
         currentToken { token in
             do { try session.updateApplicationContext(["hubToken": token]) }
-            catch { ClientLog.fail("watch-token-failed", ["error": ClientLog.describe(error)]) }
+            catch { ClientLog.fail("watch-token-failed", ["error": error]) }
         }
     }
 

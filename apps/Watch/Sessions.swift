@@ -340,7 +340,7 @@ final class Sessions: ObservableObject {
                 try await Hub.seen(r.id)
                 await load()
             } catch {
-                var fields: [String: Any] = ["row": r.id, "error": String(describing: error).prefix(120).description]
+                var fields: [String: Any] = ["row": r.id, "error": error]
                 // Left waiting while the watch put the app away: the transport counted it
                 // (`Hub.requestFailed`), and `load` on return sends the mark again for the open session.
                 if Hub.backgrounded(error, since: trips) {
@@ -362,7 +362,7 @@ final class Sessions: ObservableObject {
             do {
                 for id in ids { try await Hub.hideSession(id) }
             } catch {
-                Hub.log("hide-failed", ["key": key, "error": String(describing: error).prefix(120).description])
+                Hub.log("hide-failed", ["key": key, "error": error])
             }
             await load()
         }
@@ -496,7 +496,7 @@ final class Sessions: ObservableObject {
         Hub.log("record-start", ["view": "session", "row": row(for: key)?.id ?? ""])
         // Locked open: a follow-up is sent by the user's next press, never by a pause.
         capture.start(for: .session(key), flow: .locked, onSilence: { [weak self] in self?.stopRecording(key) }) { [weak self] error in
-            Hub.log("record-failed", ["error": String(describing: error).prefix(120).description])
+            Hub.log("record-failed", ["error": error])
             self?.failures[key] = (error as? Recorder.Failure) == .denied ? .micDenied : .message(error.localizedDescription)
         }
     }
@@ -598,7 +598,7 @@ final class Sessions: ObservableObject {
                     settle(key)
                     return true
                 }
-                Hub.log("send-failed", ["view": "session", "error": String(describing: error).prefix(120).description])
+                Hub.log("send-failed", ["view": "session", "error": error])
                 failures[key] = .message(error.localizedDescription)
                 WKInterfaceDevice.current().play(.failure)
                 return false
@@ -624,7 +624,7 @@ final class Sessions: ObservableObject {
         if event == "sessions" {
             let l: Lists
             do { l = try JSONDecoder().decode(Lists.self, from: Data(data.utf8)) }
-            catch { Hub.fail("sessions-frame-undecodable", ["error": String(describing: error).prefix(160).description]); return }
+            catch { Hub.fail("sessions-frame-undecodable", ["error": error]); return }
             apply(l)
             // How late the list reached the wrist: a session started while this page is open should
             // appear within seconds, and a frame held up on the way (the phone's relay) is the failure.

@@ -14,6 +14,7 @@ struct StatusHubWatchApp: App {
     @StateObject private var router = Router.shared
 
     init() {
+        CrashReport.start(ownerOnly: true) { Hub.ended($0) }
         // Activate WatchConnectivity at launch so a token the phone already sent is picked up at once.
         PhoneLink.shared.start()
         Net.shared.start()

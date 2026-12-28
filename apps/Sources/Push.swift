@@ -65,7 +65,7 @@ enum HubAPI {
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             // A notification action that did not land (a STOP, a snooze, an approval) is a failure; a 5xx
             // the hub reported itself.
-            if let err { ClientLog.fail("action-failed", ["path": path, "error": ClientLog.describe(err)]) }
+            if let err { ClientLog.fail("action-failed", ["path": path, "error": err]) }
             else if !(200..<300).contains(code) && code < 500 { ClientLog.fail("action-failed", ["path": path, "error": "HTTP \(code)"]) }
             applyBadge(data); DispatchQueue.main.async(execute: done)
         }.resume()
@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().setNotificationCategories([Self.reminderCategory, Self.alarmCategory, Self.answerCategory,
                                                                        Self.promptCategory])
-        Diagnostics.shared.start()  // the app's own crashes and hangs -> /api/clientlog (Diagnostics.swift)
+        CrashReport.start(ownerOnly: true) { ClientLog.ended($0) }  // how earlier runs ended -> /api/clientlog
         WatchLink.shared.start()   // hands the hub token to the watch app
         HealthSync.shared.start()  // Apple Health -> the hub, and SleepSync after it (docs/HEALTH.md, docs/SLEEP.md)
         LocationTrail.shared.start()  // every position -> the hub's location history (docs/LOCATION.md)
@@ -150,7 +150,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFailToRegisterForRemoteNotificationsWithError error: Error) {
         // No token means no reminder, alarm or answer ever reaches the phone.
-        ClientLog.fail("push-register-failed", ["error": ClientLog.describe(error)])
+        ClientLog.fail("push-register-failed", ["error": error])
     }
 
     // Show the banner even when the app is foregrounded.

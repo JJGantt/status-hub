@@ -43,7 +43,7 @@ struct DoorSheet: View {
     private func load() async {
         busy = true
         do { state = try await DoorAPI.get(); failed = false }
-        catch { failed = true; Hub.log("door-read-failed", ["error": String(describing: error).prefix(120).description]) }
+        catch { failed = true; Hub.log("door-read-failed", ["error": error]) }
         busy = false
     }
 
@@ -52,7 +52,7 @@ struct DoorSheet: View {
         busy = true
         Task {
             do { state = try await DoorAPI.set(locked: !s.locked); failed = false }
-            catch { failed = true; Hub.log("door-set-failed", ["error": String(describing: error).prefix(120).description]) }
+            catch { failed = true; Hub.log("door-set-failed", ["error": error]) }
             busy = false
         }
     }

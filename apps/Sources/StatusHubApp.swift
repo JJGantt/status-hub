@@ -92,11 +92,11 @@ enum AlarmAudio {
             do {
                 try s.setCategory(.playback, mode: .default, options: [])
                 try s.setActive(true)
-            } catch { ClientLog.fail("alarm-audio-failed", ["step": "claim", "error": ClientLog.describe(error)]) }
+            } catch { ClientLog.fail("alarm-audio-failed", ["step": "claim", "error": error]) }
         } else {
             guard let (category, mode, options) = found else { return }
             found = nil
-            do { try s.setCategory(category, mode: mode, options: options) } catch { ClientLog.fail("alarm-audio-failed", ["step": "restore", "error": ClientLog.describe(error)]) }
+            do { try s.setCategory(category, mode: mode, options: options) } catch { ClientLog.fail("alarm-audio-failed", ["step": "restore", "error": error]) }
         }
     }
 }
@@ -515,6 +515,7 @@ struct HubWebView {
         // Once the authenticated hub has loaded, hand the web view to PushManager so it can register
         // the APNs token via a same-origin (cookie-authed) fetch.
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            CrashReport.step("page-loaded")
             PushManager.shared.attach(webView)
             GuidedAccess.shared.attach(webView)   // the page cannot see this for itself; its beacon reports it
             AudioInterruption.shared.attach(webView)   // nor this: a recording pauses through it

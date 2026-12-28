@@ -122,7 +122,7 @@ final class Speaker: NSObject, ObservableObject {
             try session.setActive(true)
             completion(true)
         } catch {
-            Hub.log("speak-failed", ["error": String(describing: error).prefix(120).description])
+            Hub.log("speak-failed", ["error": error])
             completion(false)
         }
     }
@@ -152,7 +152,7 @@ final class Speaker: NSObject, ObservableObject {
                 if i == 0 { Task { await Hub.ttsTiming(["first_ms": ms(), "of": of]) } }
             } catch {
                 guard this == turn, speaking else { return }
-                Hub.fail("speak-failed", ["chunk": i, "error": String(describing: error).prefix(120).description])
+                Hub.fail("speak-failed", ["chunk": i, "error": error])
                 if buffers.isEmpty { finished("failed"); return }
                 break
             }
@@ -218,7 +218,7 @@ final class Speaker: NSObject, ObservableObject {
         do {
             if !engine.isRunning { try engine.start() }
         } catch {
-            Hub.log("speak-failed", ["error": String(describing: error).prefix(120).description])
+            Hub.log("speak-failed", ["error": error])
             finished("failed")
             return
         }

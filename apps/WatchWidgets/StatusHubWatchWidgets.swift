@@ -4,6 +4,10 @@ import WidgetKit
 
 @main
 struct StatusHubWatchWidgets: WidgetBundle {
+    init() {
+        CrashReport.start(ownerOnly: true) { r in Task { await DoorAPI.ended(r) } }
+    }
+
     var body: some Widget {
         RecordComplication()
         RecordSilenceComplication()

@@ -21,6 +21,8 @@ struct RecordControl: ControlWidget {
 // means a new bundle id, which needs a provisioning profile this account can't currently issue).
 @main
 struct StatusHubControlsBundle: WidgetBundle {
+    init() { CrashReport.start(ownerOnly: true) { ClientLog.ended($0) } }
+
     var body: some Widget {
         RecordControl()
         RecordWidget()

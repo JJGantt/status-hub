@@ -78,7 +78,7 @@ final class Alarm: ObservableObject {
                 Hub.log("alarm-feed-cancelled")
                 return
             }
-            Hub.log("alarm-feed-failed", ["error": String(describing: error).prefix(120).description])
+            Hub.log("alarm-feed-failed", ["error": error])
             return
         }
         settle()

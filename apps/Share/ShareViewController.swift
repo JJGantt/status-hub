@@ -13,6 +13,11 @@ import UniformTypeIdentifiers
 // (status-hub CLAUDE.md). A few downscaled JPEGs take a second or two, well inside an extension's time.
 @objc(ShareViewController)
 final class ShareViewController: SLComposeServiceViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        CrashReport.start(ownerOnly: true) { ClientLog.ended($0) }
+    }
+
     override func isContentValid() -> Bool { true }
 
     override func didSelectPost() {

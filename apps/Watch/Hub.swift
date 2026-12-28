@@ -708,7 +708,7 @@ enum Hub {
                 }
                 log("stream-end", ["path": path])
             } catch {
-                if !Task.isCancelled { log("stream-error", ["path": path, "error": String(describing: error).prefix(120).description]) }
+                if !Task.isCancelled { log("stream-error", ["path": path, "error": error]) }
             }
             guard !Task.isCancelled else { return }
             // From here on any open is a reconnect, a first attempt that failed included: whatever the
@@ -743,8 +743,8 @@ enum Hub {
     /// **A log line is kept on the watch until the hub has it** (`LogOutbox`), stamped with the watch's
     /// own time. Sent once and forgotten, every line written while the watch had no connection, or just
     /// before it slept, was gone, and those are exactly the moments a lost command has to be traced.
-    static func log(_ event: String, _ fields: [String: Any] = [:]) {
-        guard let text = line(event, fields) else { return }
+    static func log(_ event: String, _ fields: [String: Any] = [:], file: String = #fileID, at: Int = #line) {
+        guard let text = line(event, fields, file, at) else { return }
         Task { await LogOutbox.shared.add(text) }
     }
 
@@ -754,12 +754,16 @@ enum Hub {
     /// incident. Use it for every way something on the watch did not happen — a request, the mic, the
     /// speaker, HealthKit — and `log` for everything else. A line named `…-failed` / `…-broken` is
     /// reported even through `log`, but `fail` says it.
-    static func fail(_ event: String, _ fields: [String: Any] = [:]) {
-        log(event, fields.merging(["level": "error"]) { _, b in b })
+    /// `fields["error"]` is the Error itself where there is one: its whole chain goes with the line.
+    static func fail(_ event: String, _ fields: [String: Any] = [:], file: String = #fileID, at: Int = #line) {
+        log(event, fields.merging(["level": "error"]) { _, b in b }, file: file, at: at)
     }
 
-    static func logNow(_ event: String, _ fields: [String: Any] = [:]) async {
-        guard let text = line(event, fields) else { return }
+    /// How an earlier run ended (`CrashReport.start`): a crash, or stopping in front with nothing said.
+    static func ended(_ r: CrashReport) { fail("app-\(r.kind)", ["diagnostic": r.json]) }
+
+    static func logNow(_ event: String, _ fields: [String: Any] = [:], file: String = #fileID, at: Int = #line) async {
+        guard let text = line(event, fields, file, at) else { return }
         await LogOutbox.shared.add(text)
     }
 
@@ -774,8 +778,21 @@ enum Hub {
         return f
     }()
 
-    private static func line(_ event: String, _ fields: [String: Any]) -> String? {
+    private static func line(_ event: String, _ fields: [String: Any], _ file: String, _ at: Int) -> String? {
+        // Each line is also a step, so a failure says which came before it. The names are the code's own.
+        Trail.shared.add(event, nil)
         var body = fields
+        let error = fields["error"] as? Error
+        if let error { body["error"] = String(describing: error).prefix(160).description }
+        // The lines the hub raises (server lib/clientfail.js) carry what the watch knew: the errors, this file and
+        // line, the steps.
+        if body["diagnostic"] == nil, body["level"] as? String != "warn",
+           body["level"] as? String == "error" || event == "error" || event.hasSuffix("-failed") || event.hasSuffix("-broken") {
+            var d = CrashReport.failure(error, file: file, line: at)
+            if let place = fields["at"] as? String { d.at = place }   // Watchset's own
+            body["diagnostic"] = d.json
+            body["at"] = nil
+        }
         body["src"] = "watch"
         body["ev"] = event
         body["t"] = stamp.string(from: Date())
@@ -829,7 +846,7 @@ enum Hub {
     static func json<T: Decodable>(_ path: String, timeout: TimeInterval = 20) async throws -> T {
         let data = try await call(path, timeout: timeout)
         do { return try JSONDecoder().decode(T.self, from: data) }
-        catch { fail("decode-failed", ["path": path, "error": String(describing: error).prefix(160).description]); throw error }
+        catch { fail("decode-failed", ["path": path, "error": error]); throw error }
     }
 
     /// One path segment, escaped: session ids go into URLs.
@@ -853,6 +870,7 @@ enum Hub {
         do {
             let r = try request(path, method: method, body: body, timeout: timeout)
             let (data, resp) = try await resending(note: path != "/api/clientlog") { try await session.data(for: r) }
+            CrashReport.step("request", (resp as? HTTPURLResponse)?.statusCode ?? 0)
             try await check(resp)
             return data
         } catch {
@@ -872,7 +890,7 @@ enum Hub {
         if let e = error as? URLError, e.code == .cancelled { return }
         if case HubError.noToken = error { return }
         let text = String(describing: error).prefix(120).description
-        var fields: [String: Any] = ["method": method, "path": String(path.prefix(120)), "error": text]
+        var fields: [String: Any] = ["method": method, "path": String(path.prefix(120)), "error": error]
         // No route while the app was out of front: watchOS denies a backgrounded app the network (`net`
         // `Path was denied by NECP policy`), so a request left waiting for connectivity runs out its
         // resource limit while suspended and fails the next time the watch wakes the app, with nobody
@@ -1009,7 +1027,9 @@ actor LogOutbox {
         while true {
             let lines = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
             guard !lines.isEmpty else { return }
-            let sending = Array(lines.prefix(singly > 0 ? 1 : Self.batch))
+            // A crash's line holds a stack, so a batch is also bounded in bytes.
+            var size = 0
+            let sending = Array(lines.prefix(singly > 0 ? 1 : Self.batch).prefix { l in defer { size += l.utf8.count }; return size == 0 || size + l.utf8.count < 500_000 })
             switch await Hub.sendLog(sending) {
             case .unsent: return
             case .taken: drop(sending)

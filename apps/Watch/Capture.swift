@@ -206,7 +206,7 @@ final class Capture: ObservableObject {
                 // Cancelled is the recording ending on its own. Anything else leaves this recording with
                 // only the watch's own silence to end it.
                 if !Task.isCancelled && (error as? URLError)?.code != .cancelled {
-                    Hub.fail("live-end-failed", ["id": id, "error": String(describing: error).prefix(120).description])
+                    Hub.fail("live-end-failed", ["id": id, "error": error])
                 }
             }
         }
@@ -400,7 +400,7 @@ final class Capture: ObservableObject {
             } catch {
                 arming = false
                 reset()
-                Hub.log("mic-failed", ["error": String(describing: error).prefix(120).description])
+                Hub.log("mic-failed", ["error": error])
                 onFailure(error)
                 return
             }
@@ -501,7 +501,7 @@ final class Capture: ObservableObject {
         do {
             try recorder.resume()
         } catch {
-            var line: [String: Any] = ["ok": false, "how": how, "error": String(describing: error).prefix(120).description]
+            var line: [String: Any] = ["ok": false, "how": how, "error": error]
             if WKApplication.shared().applicationState != .active {
                 line["level"] = "warn"
                 Hub.log("mic-resume", line)
@@ -616,7 +616,7 @@ final class Capture: ObservableObject {
                 if heard.id != nil { WKInterfaceDevice.current().play(.success) }
                 Hub.log("listener-sent", ["id": heard.id ?? "", "words": (heard.transcript ?? "").count])
             } catch {
-                Hub.log("listener-failed", ["error": String(describing: error).prefix(120).description])
+                Hub.log("listener-failed", ["error": error])
             }
             try? FileManager.default.removeItem(at: clip.url)
         }

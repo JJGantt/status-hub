@@ -95,7 +95,7 @@ final class StayAwake {
             engine.inputNode.removeTap(onBus: 0)
             holding = false
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            Hub.log("stay-awake-failed", ["error": String(describing: error).prefix(120).description])
+            Hub.log("stay-awake-failed", ["error": error])
         }
     }
 

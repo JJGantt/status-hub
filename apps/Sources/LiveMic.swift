@@ -138,7 +138,7 @@ final class LiveMic: NSObject, URLSessionWebSocketDelegate {
             try engine.start()
             return true
         } catch {
-            ClientLog.fail("livemic-failed", ["error": String(describing: error).prefix(120).description])
+            ClientLog.fail("livemic-failed", ["error": error])
             stopCapture()
             return false
         }
@@ -234,7 +234,7 @@ final class LiveMic: NSObject, URLSessionWebSocketDelegate {
                 case .success:
                     self.receive(task, attempt: this)
                 case .failure(let error):
-                    ClientLog.fail("livemic-socket-ended", ["error": String(describing: error).prefix(120).description])
+                    ClientLog.fail("livemic-socket-ended", ["error": error])
                     self.reconnect()
                 }
             }

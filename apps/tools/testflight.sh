@@ -42,6 +42,9 @@ xcodebuild -project StatusHub.xcodeproj -scheme StatusHub -configuration Release
   archive 2>&1 | grep -E "error:|ARCHIVE" || true
 [ -d "$OUT/StatusHub.xcarchive" ] || { echo "archive failed"; exit 1; }
 
+# What reads a crash of this build back to its line, kept for good; a build without it is not uploaded.
+"$HOME/repos/health/responder/bin/keep-symbols" "$OUT/StatusHub.xcarchive"
+
 cat > "$OUT/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

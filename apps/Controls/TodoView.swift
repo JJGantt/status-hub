@@ -216,7 +216,7 @@ enum TodoAPI {
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if !(200..<300).contains(code) && code < 500 { ClientLog.fail("widget-action-failed", ["path": path, "error": "HTTP \(code)"]) }
         } catch {
-            ClientLog.fail("widget-action-failed", ["path": path, "error": ClientLog.describe(error)])
+            ClientLog.fail("widget-action-failed", ["path": path, "error": error])
         }
     }
 }

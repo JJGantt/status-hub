@@ -178,7 +178,7 @@ final class LiveListen: ObservableObject {
             if !engine.isRunning { try engine.start() }
             return true
         } catch {
-            Hub.log("live-listen-failed", ["error": String(describing: error).prefix(120).description])
+            Hub.log("live-listen-failed", ["error": error])
             return false
         }
     }
@@ -378,7 +378,7 @@ final class LiveListen: ObservableObject {
                 }
                 Hub.log("live-listen-end")
             } catch {
-                if !Task.isCancelled { Hub.fail("live-listen-error", ["error": String(describing: error).prefix(120).description]) }
+                if !Task.isCancelled { Hub.fail("live-listen-error", ["error": error]) }
             }
             if lostAt == nil { lostAt = Date() }
             guard !Task.isCancelled else { return }

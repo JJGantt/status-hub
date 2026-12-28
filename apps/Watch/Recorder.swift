@@ -141,7 +141,7 @@ final class Recorder {
         } catch {
             input.removeTap(onBus: 0)
             sink.discard()
-            Hub.log("mic-start-error", ["step": "engine", "error": String(describing: error).prefix(120).description])
+            Hub.log("mic-start-error", ["step": "engine", "error": error])
             throw Failure.notStarted
         }
         observe(session)
@@ -202,7 +202,7 @@ final class Recorder {
                         try self.engine.start()
                         Hub.log("mic-engine-restart", ["ok": true])
                     } catch {
-                        Hub.fail("mic-engine-restart", ["ok": false, "error": String(describing: error).prefix(120).description])
+                        Hub.fail("mic-engine-restart", ["ok": false, "error": error])
                     }
                 }
             },

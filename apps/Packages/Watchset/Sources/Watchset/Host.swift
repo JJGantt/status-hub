@@ -37,8 +37,9 @@ public struct WatchsetHost: Sendable {
 
     /// A failure, as a line the app's log reports (`level: error`). Every way a set, a report edit, a
     /// recording or the rep sounds did not happen goes through here.
-    static func fail(_ event: String, _ fields: [String: String] = [:]) {
-        current?.log(event, fields.merging(["level": "error"]) { _, b in b })
+    /// `at` is the file and line it is said from.
+    static func fail(_ event: String, _ fields: [String: String] = [:], file: String = #fileID, line: Int = #line) {
+        current?.log(event, fields.merging(["level": "error", "at": "\(file):\(line)"]) { _, b in b })
     }
 
     /// The queues' lines (SessionCore), in the levels the app's log knows.

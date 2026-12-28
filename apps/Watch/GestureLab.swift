@@ -141,7 +141,7 @@ final class GestureLab: ObservableObject {
             Hub.log("gesture-sent", ["path": path, "samples": (body["samples"] as? [Any])?.count ?? 0])
         } catch {
             phase = .failed
-            Hub.log("gesture-failed", ["error": String(describing: error).prefix(120).description])
+            Hub.log("gesture-failed", ["error": error])
         }
         releaseMic()
     }
@@ -186,7 +186,7 @@ final class GestureLab: ObservableObject {
             holdingMic = true
         } catch {
             engine.inputNode.removeTap(onBus: 0)
-            Hub.log("gesture-mic-failed", ["error": String(describing: error).prefix(120).description])
+            Hub.log("gesture-mic-failed", ["error": error])
         }
     }
 

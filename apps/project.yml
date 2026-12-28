@@ -157,6 +157,7 @@ targets:
       - path: Share
       - path: Shared/Auth.swift
       - path: Shared/ClientLog.swift   # "Not sent" is reported, from the extension's own outbox
+      - path: Shared/CrashReport.swift
     entitlements:
       path: StatusHubShare.entitlements
       properties:
@@ -204,6 +205,7 @@ targets:
       - path: WatchWidgets/HubToken.swift   # the token the phone hands over, shared with the extension
       - path: WatchWidgets/DoorAPI.swift   # the front door, for the door sheet
       - path: Shared/Auth.swift   # Auth.host only — the watch's token comes from the phone, not a password
+      - path: Shared/CrashReport.swift   # crashes, and what goes with every failure
       - path: Shared/LocationTrail.swift   # a point per use into the location history (docs/LOCATION.md)
       - path: Controls/RingsView.swift   # the /api/rings types and the card palette; its widget views go unused
       - path: AssetsWatch.xcassets
@@ -258,6 +260,7 @@ targets:
     sources:
       - path: WatchWidgets
       - path: Shared/Auth.swift   # Auth.host, for DoorAPI
+      - path: Shared/CrashReport.swift
     entitlements:
       path: StatusHubWatchWidgets.entitlements
       properties:

@@ -102,7 +102,7 @@ final class HealthSync {
                     guard let self else { return done() }
                     if let error {
                         if !self.locked(error, "health-sync-failed") {
-                            ClientLog.fail("health-sync-failed", ["step": "observer", "error": ClientLog.describe(error)])
+                            ClientLog.fail("health-sync-failed", ["step": "observer", "error": error])
                         }
                         return done()
                     }
@@ -163,7 +163,7 @@ final class HealthSync {
     private var retryOnUnlock: NSObjectProtocol?
     private func locked(_ error: Error, _ event: String) -> Bool {
         guard (error as? HKError)?.code == .errorDatabaseInaccessible else { return false }
-        ClientLog.warn(event, ["step": "query", "error": ClientLog.describe(error)])
+        ClientLog.warn(event, ["step": "query", "error": error])
         DispatchQueue.main.async {
             guard self.retryOnUnlock == nil else { return }
             self.retryOnUnlock = NotificationCenter.default.addObserver(
@@ -194,7 +194,7 @@ final class HealthSync {
     private func page(from anchor: HKQueryAnchor?, then done: @escaping () -> Void) {
         let descriptors = Self.allTypes.map { HKQueryDescriptor(sampleType: $0, predicate: nil) }
         let q = HKAnchoredObjectQuery(queryDescriptors: descriptors, anchor: anchor, limit: Self.pageSize) { [weak self] _, added, deleted, next, error in
-            if let error, self?.locked(error, "health-sync-failed") != true { ClientLog.fail("health-sync-failed", ["step": "query", "error": ClientLog.describe(error)]) }
+            if let error, self?.locked(error, "health-sync-failed") != true { ClientLog.fail("health-sync-failed", ["step": "query", "error": error]) }
             guard let self, error == nil, let next else { return done() }
             self.queue.async {
                 let rows = (added ?? []).compactMap(self.row)

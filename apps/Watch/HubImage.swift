@@ -47,7 +47,7 @@ struct HubImage: View {
                 // Out of front with no route: counted (lib/clientfail.js), and loaded again on return.
                 if Hub.outOfFront(error) {
                     Hub.log("reply-image-deferred", ["level": "warn", "path": path,
-                                                     "error": String(describing: error).prefix(160).description])
+                                                     "error": error])
                     return
                 }
                 failed = true

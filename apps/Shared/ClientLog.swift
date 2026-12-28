@@ -14,9 +14,20 @@ enum ClientLog {
     private static var sending = false
 
     /// Every way something on the phone did not happen: a request, a notification action, the audio
-    /// session, HealthKit. `fields["error"]` is what went wrong.
-    static func fail(_ event: String, _ fields: [String: Any] = [:]) {
+    /// session, HealthKit. `fields["error"]` is what went wrong: the Error itself where there is one, whose whole
+    /// chain then goes with the line. Every failure also carries this file and line and the last steps (CrashReport).
+    static func fail(_ event: String, _ fields: [String: Any] = [:], file: String = #fileID, at: Int = #line) {
+        var fields = fields
+        fields["diagnostic"] = CrashReport.failure(fields["error"] as? Error, file: file, line: at).json
         add(event, fields, level: "error")
+    }
+
+    /// How an earlier run ended (`CrashReport.start`): a crash, a hang, a kill, or stopping in front with nothing said.
+    static func ended(_ r: CrashReport) {
+        let events = ["crash": "app-crash", "hang": "app-hang", "cpu": "app-cpu-exception", "disk": "app-disk-exception"]
+        var fields: [String: Any] = ["diagnostic": r.json]
+        if CrashReport.isExtension, let id = Bundle.main.bundleIdentifier { fields["page"] = id.split(separator: ".").last.map(String.init) }
+        add(events[r.kind] ?? "app-\(r.kind)", fields, level: "error")
     }
 
     /// A failure the app outlasts by itself (a retry already scheduled): the hub counts it at the responder
@@ -39,7 +50,10 @@ enum ClientLog {
     }()
 
     private static func add(_ event: String, _ fields: [String: Any], level: String?) {
+        // Each line is also a step, so a failure says which came before it. The names are the code's own.
+        Trail.shared.add(event, nil)
         var line = fields
+        if let error = fields["error"] as? Error { line["error"] = describe(error) }
         line["src"] = "phone"
         line["ev"] = event
         if let level { line["level"] = level }
@@ -65,8 +79,11 @@ enum ClientLog {
     /// On `queue`. One batch in flight; a batch leaves the outbox only once the hub has answered for it.
     private static func send() {
         guard !sending, let token = Auth.token(), let url = URL(string: Auth.host + "/api/clientlog") else { return }
-        let lines = UserDefaults.standard.stringArray(forKey: key) ?? []
-        guard !lines.isEmpty else { return }
+        let all = UserDefaults.standard.stringArray(forKey: key) ?? []
+        guard !all.isEmpty else { return }
+        // A crash with every thread is about 100 KB, and the hub reads 2 MB at once.
+        var size = 0
+        let lines = Array(all.prefix { l in defer { size += l.utf8.count }; return size == 0 || size + l.utf8.count < 500_000 })
         let objects = lines.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
         var r = URLRequest(url: url)
         r.httpMethod = "POST"

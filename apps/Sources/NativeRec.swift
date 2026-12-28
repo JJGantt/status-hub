@@ -156,7 +156,7 @@ final class NativeRec: NSObject {
             emit(["state": "rec", "pauses": true])
             log("nativerec-start", ["stream": chunks.id])
         } catch {
-            ClientLog.fail("nativerec-failed", ["error": String(describing: error).prefix(160).description,
+            ClientLog.fail("nativerec-failed", ["error": error,
                                                 "active": UIApplication.shared.applicationState == .active,
                                                 "otherAudio": s.isOtherAudioPlaying,
                                                 "sinceActive": sinceActive])

@@ -510,7 +510,7 @@ final class Chat: ObservableObject {
             let trips = Hub.requestMark()
             do { try await Hub.read(id) } catch {
                 let away = Hub.backgrounded(error, since: trips)
-                var fields: [String: Any] = ["id": id, "error": String(describing: error).prefix(120).description]
+                var fields: [String: Any] = ["id": id, "error": error]
                 // Left waiting while the watch put the app away: the transport counted it
                 // (`Hub.requestFailed`), and the mark is sent again below or by `resendReads`.
                 if away {
@@ -675,7 +675,7 @@ final class Chat: ObservableObject {
                 failure = .noToken
             } catch {
                 if Task.isCancelled { return }
-                Hub.log("send-failed", ["error": String(describing: error).prefix(120).description])
+                Hub.log("send-failed", ["error": error])
                 update(msgId) { $0.failed = true }
                 failure = .message(error.localizedDescription)
                 WKInterfaceDevice.current().play(.failure)

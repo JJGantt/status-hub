@@ -34,7 +34,7 @@ final class SleepSync {
                 guard let self else { return done() }
                 if let error {
                     if !self.locked(error, "sleep-sync-failed") {
-                        ClientLog.fail("sleep-sync-failed", ["step": "observer", "error": ClientLog.describe(error)])
+                        ClientLog.fail("sleep-sync-failed", ["step": "observer", "error": error])
                     }
                     return done()
                 }
@@ -55,7 +55,7 @@ final class SleepSync {
     private var retryOnUnlock: NSObjectProtocol?
     private func locked(_ error: Error, _ event: String) -> Bool {
         guard (error as? HKError)?.code == .errorDatabaseInaccessible else { return false }
-        ClientLog.warn(event, ["step": "query", "error": ClientLog.describe(error)])
+        ClientLog.warn(event, ["step": "query", "error": error])
         DispatchQueue.main.async {
             guard self.retryOnUnlock == nil else { return }
             self.retryOnUnlock = NotificationCenter.default.addObserver(
@@ -87,7 +87,7 @@ final class SleepSync {
     // its anchor before the next is asked for.
     private func page(from anchor: HKQueryAnchor?, then done: @escaping () -> Void) {
         let q = HKAnchoredObjectQuery(type: type, predicate: nil, anchor: anchor, limit: 500) { [weak self] _, added, deleted, next, error in
-            if let error, self?.locked(error, "sleep-sync-failed") != true { ClientLog.fail("sleep-sync-failed", ["step": "query", "error": ClientLog.describe(error)]) }
+            if let error, self?.locked(error, "sleep-sync-failed") != true { ClientLog.fail("sleep-sync-failed", ["step": "query", "error": error]) }
             guard let self, error == nil, let next else { return done() }
             let samples = (added ?? []).compactMap { $0 as? HKCategorySample }.compactMap(Self.row)
             let gone = (deleted ?? []).map { $0.uuid.uuidString }

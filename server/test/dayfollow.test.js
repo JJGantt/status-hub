@@ -27,3 +27,14 @@ test('today stays selected while the day does not change, and a frame without a 
   assert.equal(followToday('2026-12-27', '2026-12-27', '2026-12-27'), '2026-12-27');
   assert.equal(followToday('2026-12-27', '2026-12-27', undefined), '2026-12-27');
 });
+
+test('an open day is read again only when its rows changed, or it is old', async () => {
+  const { dayStale, DAY_KEEP_MS } = await load;
+  const got = { date: '2026-12-27', rev: 'a.1', at: 1000 };
+  assert.equal(dayStale(null, '2026-12-27', 'a.1', 2000), true);
+  assert.equal(dayStale(got, '2026-12-27', 'a.1', 2000), false);
+  assert.equal(dayStale(got, '2026-12-27', 'a.2', 2000), true);
+  assert.equal(dayStale(got, '2026-12-28', 'a.1', 2000), true);
+  assert.equal(dayStale(got, '2026-12-27', undefined, 2000), true);
+  assert.equal(dayStale(got, '2026-12-27', 'a.1', 1000 + DAY_KEEP_MS), true);
+});

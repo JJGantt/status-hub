@@ -5,6 +5,7 @@ const { createSurfAlarms } = require('../lib/surfalarm');
 const crypto = require('crypto');
 const express = require('express');
 const ops = require('../lib/report');
+const { shareRuns } = require('../lib/atmost');
 const { createSurfLog } = require('../lib/surflog');
 const { getTZ, localDate, nowNaiveLocal } = require('../lib/dates');
 const { getWeather } = require('../lib/weather');
@@ -12,7 +13,7 @@ const { fail } = require('../lib/httpfail');
 
 module.exports = function (ctx) {
   const {
-    PING, SUPABASE_KEY, SUPABASE_URL, SURF_HTML, alarmLog, etNowString, etStringAt, gated,
+    PING, SUPABASE_KEY, SUPABASE_URL, SURF_HTML, addressOf, alarmLog, etNowString, etStringAt, gated,
     pub, sb, sbRange, sbWrite, settingsAll,
   } = ctx;
 
@@ -472,12 +473,10 @@ module.exports = function (ctx) {
 
 
   // Public, with the rest of the surf app's feeds (THE SURF APP'S PAGE AND FEEDS ARE PUBLIC, above).
-  pub.get('/api/surf/history', async (req, res) => {
-    try {
-      if (surfHistCache.body && Date.now() - surfHistCache.at < SURFHIST_BACKSTOP_MS)
-        return res.json(surfHistCache.body);
+  const surfHistory = shareRuns(async () => {
+      if (surfHistCache.body && Date.now() - surfHistCache.at < SURFHIST_BACKSTOP_MS) return surfHistCache.body;
       const rows = await sbRange('surf_hours?select=ts,rk,s_min,s_max,s_plus,s_raw_max&order=ts.asc');
-      if (!rows.length) return res.json({ t0: null, hours: 0 });
+      if (!rows.length) return { t0: null, hours: 0 };
 
       const nowH = Math.floor(Date.now() / 3600000) * 3600;
       const ahead = Math.max(0, rows[rows.length - 1].ts - nowH);
@@ -490,7 +489,7 @@ module.exports = function (ctx) {
       const first = rows[0].ts, fh = etHour(first);
       const from = fh === 0 ? first : first + (24 - fh) * 3600;
       const win = rows.filter((r) => r.ts >= from);
-      if (!win.length) return res.json({ t0: null, hours: 0 });
+      if (!win.length) return { t0: null, hours: 0 };
       // Where the card sits before anyone scrolls. Twelve days back plus whatever Surfline forecasts
       // ahead (about nine) is three weeks, which is what fills the wall's grid box at ~18px per day
       // now that weather has taken the right-hand third of the card. Widen this and the columns get
@@ -567,10 +566,11 @@ module.exports = function (ctx) {
                      bandColors: SURF_BAND_COLORS, bandLabels: SURF_BAND_LABELS,
                      sizeColors, sizeLabels };
       Object.assign(surfHistCache, { at: Date.now(), body });
-      res.json(body);
-    } catch (e) {
-      fail(res, e, 502, { error: 'could not read surf history' });
-    }
+      return body;
+  });
+  pub.get('/api/surf/history', async (req, res) => {
+    try { res.json(await surfHistory()); }
+    catch (e) { fail(res, e, 502, { error: 'could not read surf history' }); }
   });
 
   pub.get('/api/surf/live', async (req, res) => {
@@ -595,14 +595,28 @@ module.exports = function (ctx) {
       res.json(out);
     } catch (e) { fail(res, e); }
   });
+  // Public, so bounded: an address holds a few pages' worth, and all of them together stay well inside what
+  // the hub's one core can push to.
+  const STREAMS_PER_ADDRESS = 20, STREAMS_MAX = 200;
+  const streamsFrom = new Map();   // address -> open streams
+  let streamsFull = false;         // said once each time they fill up, not once per caller turned away
   pub.get('/api/surf/stream', async (req, res) => {
+    const from = addressOf(req), held = streamsFrom.get(from) || 0;
+    if (held >= STREAMS_PER_ADDRESS || surfClients.size >= STREAMS_MAX) {
+      if (surfClients.size >= STREAMS_MAX && !streamsFull) { streamsFull = true; console.error(`[surf] ${STREAMS_MAX} live streams are open; refusing more`); }
+      return res.set('Retry-After', '60').status(429).json({ error: 'too many streams' });
+    }
+    streamsFrom.set(from, held + 1);
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
               Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
     surfClients.add(res);
     // Before the first frame is awaited, so a client that leaves meanwhile is still removed.
     const ka = setInterval(() => { try { res.write(PING); } catch {} }, 25000);
-    req.on('close', () => { clearInterval(ka); surfClients.delete(res); });
+    req.on('close', () => { clearInterval(ka); surfClients.delete(res);
+      if (surfClients.size < STREAMS_MAX / 2) streamsFull = false;
+      const n = streamsFrom.get(from) - 1;
+      if (n) streamsFrom.set(from, n); else streamsFrom.delete(from); });
     try { res.write('event: surf\ndata: ' + JSON.stringify(await surfLive()) + '\n\n'); } catch (e) { console.error('[surf] first live frame failed:', e); }
   });
   // The surf app's own failures (lib/surflog.js): public, because that app has no credential.

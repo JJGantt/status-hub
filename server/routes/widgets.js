@@ -8,8 +8,8 @@ module.exports = function (ctx) {
   } = ctx;
 
   // A single day's sets, grouped by exercise — for the heatmap day click-through.
-  // Cached like /api/nutrition-day: the client re-fetches the open day on every SSE frame, which
-  // re-queried the day's sets ~every 30s all day. Sets only change on writes — realtime (`sets` is in
+  // Cached like /api/nutrition-day: every open page re-fetches the day at once when it changes
+  // (`day_rev` on the status frame). Sets only change on writes — realtime (`sets` is in
   // changed()) covers external writers, and the hub's own set writes dirty it synchronously.
   const workoutDayCache = new Map();   // date -> { body, at }
   const WORKOUTDAY_BACKSTOP_MS = 15 * 60 * 1000;

@@ -141,6 +141,7 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
 | Key | Feeds | Built by |
 |---|---|---|
 | `today` | the 4am-origin day string everything is scoped to | `lib/dates.nutritionWindow()` |
+| `day_rev` | a mark per day log (`nutrition`, `workout`) that moves when its rows may have changed; a card re-reads its open day only then, or after 15 minutes (`dayStale` in `public/dayfollow.js`) | `lib/streams.dayRev()` |
 | `nutrition` | Today·Nutrition card (Cal/P/C/F pace rings + produce) | intake rollup + `lib/pace` |
 | `pace` | the drain/refill state + colors for the rings, and the staged-meal arcs | `lib/pace.computePace()` |
 | `maintenance` | the calorie-target card + the maintenance-window viz | `lib/maintenance` (§4) |
@@ -366,7 +367,7 @@ fails stays on the phone and resends on the photo outbox's triggers — boot, re
 `online`, `pageshow`. The resend carries the capture-time `client_now` and the clip's id as
 `client_msg_id`, which the server de-dupes, so a send whose answer was lost is not enqueued twice: a
 copy arriving after the first was handled is answered `duplicate` with the first's id, and one arriving
-while the first is still being transcribed waits for it and is answered the same (`claimMsgId` in
+while the first is still being transcribed (never while its audio is still arriving) waits for it and is answered the same (`claimMsgId` in
 routes/voice.js; a first copy that failed lets the resend through).
 
 Clips go oldest first. A network failure ends the pass, because everything behind it would fail the
@@ -707,7 +708,7 @@ what a client fetches when a frame's seq shows a gap) · `/api/reports`
 (list only — `html` is never selected) · `/api/surf/history` (the whole hourly archive as one
 character per hour; `defaultT0` marks the window the card lands on before it is scrolled back) ·
 `/api/wind` (the frame's `wind`, plus the last few hours of six-minute readings) ·
-`/api/surf/live` (the surf app's payload: the surf card's data, `wind`, `buoys`, and the forecast's next twelve hours ready to paint) · `/api/surf/stream` (the same, PUSHED on each wind reading, buoy reading or forecast) ·
+`/api/surf/live` (the surf app's payload: the surf card's data, `wind`, `buoys`, and the forecast's next twelve hours ready to paint) · `/api/surf/stream` (the same, PUSHED on each wind reading, buoy reading or forecast; public, so an address holds at most 20 and everyone together 200, past which it answers 429) ·
 `/api/surf/log` (POST, the surf app's failures, § 6f) ·
 `/api/attachment`.
 
@@ -748,8 +749,8 @@ matched to the menu and renamed in place) and `POST /api/cg/orders/done` (`{id}`
 Supabase `cg_orders`, which has no anon policy. A `POST /api/cg/orders` whose `interaction_id` already has rows answers with those rows and writes nothing, so a retried or fallback write never lists a recording twice. Writes under
 one id run one at a time in this process, which is enough because the hub is one machine. A single item whose name is the whole
 transcript (the watch's fallback when its first pass fails) is stored already standardized, since the menu pass
-would rename it to one of the dishes in it. `/standardize` never empties a row's note, and keeps one that names an
-allergy word for word. The watch's own model runs both passes; which model each
+would rename it to one of the dishes in it. `/standardize` keeps a row's note word for word, and
+takes the pass's own only when the row has none. The watch's own model runs both passes; which model each
 uses is `cg_orders_model_first` / `cg_orders_model_second` (§7).
 
 Its **inventory changes** are behind that check too, each a POST that names the fields it accepts: `/api/cg/restock`

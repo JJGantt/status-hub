@@ -25,7 +25,13 @@ const sessionClients = new Set();
 // /api/day-stream clients: told, with a bodiless `nutrition` or `workout` frame, when that day may have
 // changed. Every path that can change one already dirties its day cache, so that is where they fire.
 const dayClients = new Set();
+// How many times each day has changed, sent on the status frame (`day_rev`) so an open day detail is read
+// again only when it did. Prefixed by this process's start, so a restart reads as a change.
+const BOOT = Date.now().toString(36);
+const dayChanges = { nutrition: 0, workout: 0 };
+const dayRev = () => ({ nutrition: `${BOOT}.${dayChanges.nutrition}`, workout: `${BOOT}.${dayChanges.workout}` });
 function pushDay(kind) {
+  if (kind in dayChanges) dayChanges[kind]++;
   for (const c of dayClients) { try { c.write(`event: ${kind}\ndata: {}\n\n`); } catch {} }
 }
 
@@ -68,5 +74,5 @@ function pushLists(data = {}) {
   for (const res of listClients) { try { res.write(frame); } catch {} }
 }
 
-module.exports = { PING, sseClients, voiceClients, listClients, sessionClients, dayClients, pushDay, pushVoice, pushLists,
+module.exports = { PING, sseClients, voiceClients, listClients, sessionClients, dayClients, dayRev, pushDay, pushVoice, pushLists,
   heardStart, heardEnd, hearing };

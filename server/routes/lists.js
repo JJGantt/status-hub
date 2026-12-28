@@ -646,9 +646,9 @@ module.exports = function (ctx) {
         }
       }
 
-      if (dayOnly) return res.json({ today: todayKey, dayline, ...(ahead ? { ahead } : {}), ...(overdue ? { overdue } : {}), next_transition: transition });
+      if (dayOnly) return res.json({ today: todayKey, now: nowET, dayline, ...(ahead ? { ahead } : {}), ...(overdue ? { overdue } : {}), next_transition: transition });
       res.json({
-        today: todayKey,
+        today: todayKey, now: nowET,
         dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
         count,
         // How many mini-month columns the wall lays the grid out in — geometry is decided here, not

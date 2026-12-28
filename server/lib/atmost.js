@@ -16,4 +16,20 @@ function atMost(max, job) {
   };
 }
 
-module.exports = { atMost };
+// ONE RUN AT A TIME FOR CALLERS WHO NEED THE ANSWER. A call while a run is going shares the run after it,
+// never the one under way: that one may have read its rows before the change this caller has to see.
+function shareRuns(job) {
+  let running = null, next = null;
+  function start() {
+    const run = Promise.resolve().then(job).finally(() => { if (running === run) running = null; });
+    running = run;
+    return run;
+  }
+  return function ask() {
+    if (!running) return start();
+    if (!next) next = running.catch(() => {}).then(() => { next = null; return running || start(); });
+    return next;
+  };
+}
+
+module.exports = { atMost, shareRuns };

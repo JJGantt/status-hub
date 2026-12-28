@@ -108,8 +108,8 @@ const watchBattery = createWatchBattery({ sbUpsert });
 const { alarmLog, noteRinger, ringerReport } = createAlarmLog({ sbWrite });
 
 const { buildSurf, dirtySurfHist, liveBuoy, liveWind, pushSurfLive, surfAlarms } = require('./routes/surf')({
-  PING, SUPABASE_KEY, SUPABASE_URL, SURF_HTML, alarmLog, etNowString, etStringAt, gated, pub, sb, sbRange,
-  sbWrite, settingsAll,
+  PING, SUPABASE_KEY, SUPABASE_URL, SURF_HTML, addressOf: auth.addressOf, alarmLog, etNowString, etStringAt, gated, pub, sb,
+  sbRange, sbWrite, settingsAll,
 });
 
 const {

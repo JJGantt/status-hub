@@ -13,6 +13,7 @@ const { computeScore } = require('./score');
 const { buildVariants } = require('./variants');
 const { buildWatchBattery, WATCH_DEVICE } = require('./watchbattery');
 const { buildLitter } = require('./litter');
+const { dayRev } = require('./streams');
 
 // Weeks of heat map the HOME wall shows, against the health wall's 20. Trimming is what makes the two
 // maps NARROWER at an unchanged cell size, and that freed width is the muscle column beside them --
@@ -449,7 +450,7 @@ function createDashboard(ctx) {
     }
 
     const { last_set_at, session_start_at, sets_today } = train;
-    return { today, litter, feeder, surf, wind: liveWind.view((surfRows || [])[0]), buoys: liveBuoy.view(), weather: getWeather(), nutrition, maintenance, pace: paceData, volume, heatmap, nutrition_log,
+    return { today, day_rev: dayRev(), litter, feeder, surf, wind: liveWind.view((surfRows || [])[0]), buoys: liveBuoy.view(), weather: getWeather(), nutrition, maintenance, pace: paceData, volume, heatmap, nutrition_log,
       heatmap_home, nutrition_log_home, weight_plot, weight_plot_phone,
       last_set_at, session_start_at, sets_today, rep_watcher, routing, mics, logins, score, desk_focus: deskFocus,
       claude_usage: buildUsage(usageRow), watch_battery,

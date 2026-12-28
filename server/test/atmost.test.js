@@ -2,7 +2,7 @@
 // How many dashboard builds run at once, and that no change goes without one (lib/atmost.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { atMost } = require('../lib/atmost');
+const { atMost, shareRuns } = require('../lib/atmost');
 
 const settle = () => new Promise((r) => setImmediate(r));
 function rig(max) {
@@ -38,4 +38,26 @@ test('a run that fails is reported and still frees its slot', async (t) => {
   await r.finish('rej');
   assert.equal(r.started(), 2);
   assert.equal(err.mock.callCount(), 1);
+});
+
+test('callers who ask while a run is going share one run after it, and each gets an answer', async () => {
+  const open = [];
+  let n = 0;
+  const ask = shareRuns(() => { const id = ++n; return new Promise((res, rej) => open.push({ ok: () => res(id), no: () => rej(new Error('x')) })); });
+  const first = ask(); await settle();
+  const later = [ask(), ask(), ask()]; await settle();
+  assert.equal(n, 1);
+  open.shift().ok();
+  assert.equal(await first, 1);
+  await settle();
+  assert.equal(n, 2);
+  open.shift().ok();
+  assert.deepEqual(await Promise.all(later), [2, 2, 2]);
+  const bad = ask(); await settle();
+  const after = ask(); await settle();
+  open.shift().no();
+  await assert.rejects(bad);
+  await settle();
+  open.shift().ok();
+  assert.equal(await after, 4, 'a failed run does not fail the ones waiting on the next');
 });

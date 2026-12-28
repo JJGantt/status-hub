@@ -4,7 +4,7 @@ const { unconfirmedThread } = require('../lib/outcomes');
 const crypto = require('crypto');
 const express = require('express');
 const { NAME: MACHINE_NAME, STAYS, createDesk, failoverOrder, machineOf, routeCommand, settle } = require('../lib/failover');
-const { atMost } = require('../lib/atmost');
+const { atMost, shareRuns } = require('../lib/atmost');
 const { fail } = require('../lib/httpfail');
 const { signDeskCommand } = require('../lib/rowsign');
 
@@ -344,8 +344,16 @@ module.exports = function (ctx) {
     } catch (e) { fail(res, e); }
   });
 
+  // Each shape of the list is built once at a time, however many pages ask at once (every one of them does
+  // after a deploy, when their streams reconnect together).
+  const listBuilds = new Map();   // 'brief|all' -> its shared build
+  function sharedList(brief, all) {
+    const key = `${brief}|${all}`;
+    if (!listBuilds.has(key)) listBuilds.set(key, shareRuns(() => buildSessions({ brief, parked: all ? Infinity : PARKED })));
+    return listBuilds.get(key)();
+  }
   gated.get('/api/sessions', async (req, res) => {
-    try { res.json(await buildSessions({ brief: req.query.brief === '1', parked: req.query.parked === 'all' ? Infinity : PARKED })); }
+    try { res.json(await sharedList(req.query.brief === '1', req.query.parked === 'all')); }
     catch (e) { fail(res, e); }
   });
 

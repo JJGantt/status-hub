@@ -171,10 +171,6 @@ changing anything. File and line are as of that day.
 **Phone page**
 - `trace()` in voiceagent.js:338 and `/api/tapdebug` (settings.js:102) are debugging left in.
 
-**Cards and walls**
-- The day detail is refetched on every status frame; cards/dayline.js (`tick`) compares
-  the device's date with the server's, so in another time zone it re-reads every minute.
-
 **Watch app**
 - The fixes of 2026-12-27 (Alarm.swift, Hub.swift `listen` and `LogOutbox`, Chat.swift, StayAwake.swift, Remote.swift)
   are in the source and reach the watch with the next build.
@@ -191,15 +187,6 @@ changing anything. File and line are as of that day.
   still running, each reading every `desk_sessions` row (895, 487 KB, over 0.1 s of CPU on the Mac). It is one
   at a time now. `lib/dates.js` also made a new formatter per call (0.1 ms on the Mac), which the surf
   and message lists did per row; they are kept now (the rain grid's own is still made per call).
-- `GET /api/sessions` still runs its own build per request, so many pages reconnecting at once build at once.
-  `/api/surf/history` does the same until its cache is filled.
-- `heldSeconds` (lib/chunkstream.js) joins and re-reads the whole recording at every chunk, so its cost grows
-  with the square of a recording's length.
-
-**Server, smaller**
-- `/api/surf/stream` is public with no cap on the number of connections.
-
-**Behaviours with no test**: the chat sheet's attach tray. `test/controls.test.js` is where it goes.
 
 **Watchset, the rep counter page**:
 - The view layer's presses (Start, Stop, Discard, + / −, ✕) are tested at the session loop and the queues

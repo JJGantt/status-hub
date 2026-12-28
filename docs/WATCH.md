@@ -611,7 +611,7 @@ workout is saved to Apple Health. The end is one sleep to a deadline held in mem
 - Lines: `workout-hold` with `on` and `why` (`set`, `phone`, `watchset`, `idle`, `watchset-off`,
   `ended-elsewhere`, `failed`);
   failures are `ev: error` (`page: workout-hold`), which the hub reports. The phone logs
-  `watch-workout-launch`, or an error with `page: watch-workout`.
+  `watch-workout-launch`, or the error `watch-workout-launch-failed`.
 
 ### The Watchset page
 

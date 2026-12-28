@@ -86,6 +86,29 @@ test('an added item is on the list at once, and refused words go back in the box
   await js(`${box}.value = ''`);
 });
 
+test('a dated item names its list from the tap, and its own row arriving early is not drawn twice', opts, async () => {
+  const twins = `[...document.querySelectorAll('#todopane .txt')].filter((e) => e.textContent === 'dentist').length`;
+  await net('hangwrites');
+  await js(`(()=>{ const w = document.querySelector('[data-k="due-at"]'), b = document.querySelector('[data-k="due"]'); w.value = '2099-01-01T09:00'; b.value = 'dentist';
+    b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); })()`);
+  assert.equal(await js(twins), 2, 'in Due and on its list');
+  assert.equal(await js(`document.querySelector('#todopane li[data-id^="adding-"] .where').textContent`), 'todo');
+  supa.tables.list_items.push({ id: 'dent', list_id: 'l_todo', list_name: 'todo', text: 'dentist', due: '2099-01-01T09:00',
+    scheduled_at: '2099-01-01T09:00', deleted: false, completed_at: null, priority: 0 });
+  await js(`document.dispatchEvent(new CustomEvent('hub:lists', { detail: {} }))`);
+  await until(`!!document.querySelector('#todopane li[data-id="dent"]')`, 'the row');
+  assert.equal(await js(`document.querySelectorAll('#todopane li[data-id^="adding-"]').length`), 0);
+});
+
+test('an empty box being typed in keeps the keyboard when the lists repaint', opts, async () => {
+  await js(`document.querySelector('[data-k="list:l_todo"]').focus()`);
+  supa.tables.list_items.push({ id: 'late', list_id: 'l_todo', list_name: 'todo', text: 'late', due: null, deleted: false, completed_at: null, priority: 0 });
+  await js(`document.dispatchEvent(new CustomEvent('hub:lists', { detail: {} }))`);
+  await until(has('late'), 'the change');
+  assert.equal(await js('document.activeElement.dataset.k'), 'list:l_todo');
+  await js('document.activeElement.blur()');
+});
+
 test('a change made elsewhere reaches the list, and what is being typed survives it', opts, async () => {
   await js(`document.querySelector('#todopane input[data-k="list:l_todo"]').value = 'half a th'`);
   supa.tables.list_items.push({ id: 'voice', list_id: 'l_todo', list_name: 'todo', text: 'said aloud', due: null, deleted: false, completed_at: null, priority: 0 });
@@ -206,4 +229,34 @@ test('Reset context clears the thread at the tap, and a refused one brings it ba
   await net('refuse');
   await tap('#ai-reset');
   await until(`${status}.includes('Reset failed')`, 'the refusal');
+});
+
+// The chat sheet's pictures. Picks one, as the file sheet would.
+const pick = () => js(`(async()=>{ const c = document.createElement('canvas'); c.width = c.height = 4; const b = await new Promise((r) => c.toBlob(r));
+  const dt = new DataTransfer(); dt.items.add(new File([b], 'a.png', { type: 'image/png' }));
+  const f = document.querySelector('.ai-input input[type=file]'); f.files = dt.files; f.dispatchEvent(new Event('change')); })()`);
+const TRAY = `document.querySelectorAll('.ai-tray-item').length`;
+const texts = `window.__posts.filter((p) => /voice-text/.test(p[0])).map((p) => { const b = JSON.parse(p[1]); return [b.text, b.attachments || []]; })`;
+const box = `(document.querySelector('.ai-input textarea') || document.querySelector('.ai-input input:not([type=file])'))`;
+
+test('a picture joins the chat tray at once, leaves it at the ✕, and its message waits for the upload', opts, async () => {
+  await net('hangwrites');
+  await pick();
+  assert.equal(await js(TRAY), 1, 'in the tray before anything is uploaded');
+  quick(await took('.ai-tray-x', `${TRAY} === 0`), 'the ✕');
+  await pick();
+  await js(`${box}.value = 'what is this', document.querySelector('.ai-send').click()`);
+  await sleep(300);
+  assert.deepEqual(await js(texts), [], 'nothing goes without its picture');
+});
+
+test('a chat picture whose upload fails keeps the words and the picture, and sends nothing', opts, async () => {
+  await js(`document.querySelectorAll('.ai-tray-x').forEach((x) => x.click()), ${box}.value = ''`);
+  await net('refuse');
+  await pick();
+  await until(`!!document.querySelector('.ai-tray-item.ai-fail')`, 'the failure marked');
+  await js(`${box}.value = 'and this', document.querySelector('.ai-send').click()`);
+  await until(`${box}.value === 'and this'`, 'the words back');
+  assert.equal(await js(TRAY), 1);
+  assert.deepEqual(await js(texts), []);
 });

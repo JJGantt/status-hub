@@ -110,11 +110,17 @@ function html(d) {
   return `<div class="todo">${out}</div>`;
 }
 
+// Every row of the hub's last answer, once per place it is drawn.
+const rowsOf = (d) => [...(d.due || []), ...(d.lists || []).flatMap((l) => l.items || [])];
+
 function shown() {
+  // The hub's own row for an item added here can arrive before its write answers; the overlay then gives way.
+  const landed = (a) => rowsOf(last).some((i) => i.list_id === a.list_id && i.text === a.text && !a.before.has(i.id));
+  const waiting = adding.filter((a) => !landed(a));
   const left = (items) => (items || []).filter((i) => !going.has(String(i.id)));
   return {
-    due: [...left(last.due), ...adding.filter((i) => i.due)],
-    lists: (last.lists || []).map((l) => ({ ...l, items: [...left(l.items), ...adding.filter((i) => i.list_id === l.id)] })),
+    due: [...left(last.due), ...waiting.filter((i) => i.due)],
+    lists: (last.lists || []).map((l) => ({ ...l, items: [...left(l.items), ...waiting.filter((i) => i.list_id === l.id)] })),
   };
 }
 
@@ -123,12 +129,13 @@ function paint() {
   const el = document.getElementById('todopane');
   if (!el || !last) return;
   const typed = new Map([...el.querySelectorAll('input[data-k]')].filter((i) => i.value).map((i) => [i.dataset.k, i.value]));
-  const at = el.contains(document.activeElement) && document.activeElement.value ? document.activeElement.dataset.k : null;
+  const box = el.contains(document.activeElement) ? document.activeElement : null, at = box && box.dataset.k;
+  const caret = box && box.type === 'text' ? [box.selectionStart, box.selectionEnd] : null;
   const open = [...el.querySelectorAll('li.sw.open')].map((li) => li.dataset.id);
   el.innerHTML = html(shown());
   for (const i of el.querySelectorAll('input[data-k]')) {
     if (typed.has(i.dataset.k)) i.value = typed.get(i.dataset.k);
-    if (i.dataset.k === at) i.focus();
+    if (at && i.dataset.k === at) { i.focus(); if (caret) i.setSelectionRange(...caret); }
   }
   for (const li of el.querySelectorAll('li.sw')) if (open.includes(li.dataset.id)) li.classList.add('open');
   wire(el);
@@ -188,7 +195,8 @@ async function finish(path, id) {
 
 let added = 0;
 async function add(item, k) {
-  const mine = { ...item, id: 'adding-' + (++added) };
+  const list = ((last && last.lists) || []).find((l) => l.id === item.list_id);
+  const mine = { ...item, id: 'adding-' + (++added), list_name: list ? list.name : '', before: new Set(last ? rowsOf(last).map((i) => i.id) : []) };
   adding.push(mine);
   paint();
   const ok = await post('/api/todos/add', item);
@@ -240,6 +248,7 @@ function wire(el) {
     const due = inp.parentElement.querySelector('input[data-due]');
     if (due && due.value) { body.due = due.value; due.value = ''; }
     inp.value = '';
+    inp.blur();
     add(body, inp.dataset.k);
   }));
 }

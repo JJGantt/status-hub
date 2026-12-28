@@ -2,9 +2,11 @@
 // defaulting to today; plus a rest timer (time since last set, hidden once past 5 min).
 import { state, esc, localNowNaive, paintScrolled, heatPick, scrollableX } from '../shared.js';
 import { withHistory } from '../heathistory.js';
-import { followToday } from '../dayfollow.js';
+import { dayStale, followToday } from '../dayfollow.js';
 import { exerciseVolumeChips } from './muscle.js';
 let heatSelDate=null, heatReq=0, heatToday=null;
+let dayGot=null;   // { date, rev, at } of the detail on screen (dayStale)
+const revOf=(s)=>s&&s.day_rev&&s.day_rev.workout;
 // date -> sets, for every cell the map has drawn: what the SETS tally reads for a day picked on the
 // map. Merged on each render rather than rebuilt, because the sheet draws a longer history than the
 // card behind it, and a day picked in the sheet stays picked after it closes with its cell gone.
@@ -46,7 +48,7 @@ export function render(s){
  const follow=followToday(heatSelDate,heatToday,s.today);
  if(s.today)heatToday=s.today;
  if(follow!==heatSelDate)selectDay(follow);
- else if(heatSelDate){ markHeatCell(heatSelDate); if(heatSelDate===s.today)loadHeatDay(heatSelDate); } // live-refresh today's sets
+ else if(heatSelDate){ markHeatCell(heatSelDate); if(heatSelDate===s.today&&dayStale(dayGot,heatSelDate,revOf(s)))loadHeatDay(heatSelDate); } // live-refresh today's sets
  tickRest();
  tellWatch();
 }
@@ -176,8 +178,10 @@ async function loadHeatDay(date){
  // A surface can take the heatmap without the day-detail panel. Bail before the fetch, not after it.
  if(!document.getElementById('heatinfo'))return;
  const tok=++heatReq;
- let j; try{ j=await (await fetch('/api/workout-day?date='+date)).json(); }catch(_){ return; }
+ const rev=revOf(state.last);
+ let j; try{ const r=await fetch('/api/workout-day?date='+date); j=await r.json(); if(!r.ok)return; }catch(_){ return; }
  if(tok!==heatReq)return; // a newer cell was selected mid-flight — drop this stale response
+ dayGot={date,rev,at:Date.now()};
  const hi=document.getElementById('heatinfo');
  // `data-recent` asks for ONE exercise: the one whose set was logged last, with its whole grouping,
  // exactly as the full panel draws it. The wall has room for a line, not a workout.

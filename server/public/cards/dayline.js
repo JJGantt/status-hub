@@ -173,7 +173,7 @@ function project(col) {
   const H = box.clientHeight;
   if (!H) return;
   const R = H / 2;
-  const now = new Date();
+  const now = clock(col);
   const nowT = now.getHours() + now.getMinutes() / 60;
   const angle = (t) => clamp((t - nowT) / SPAN, -1, 1) * (Math.PI / 2);
   const y = (t) => R + R * Math.sin(angle(t));
@@ -393,10 +393,21 @@ function paintOverdue(col, items, rowH) {
   if (el.innerHTML !== html) el.innerHTML = html;
 }
 
+// THE COLUMN'S CLOCK IS THE HUB'S. The day, its hours and the next transition are all in the hub's display
+// zone, so a screen in another zone reads its own clock moved by whole quarter hours to that zone's;
+// compared raw, its date would never match the day it was sent and it would re-read every minute.
+const QUARTER = 15 * 60000;
+export function skewOf(hubNow, now = Date.now()) {
+  const t = Date.parse(String(hubNow || '').slice(0, 19));   // no offset: read as this device's wall clock
+  return Number.isFinite(t) ? Math.round((t - now) / QUARTER) * QUARTER : 0;
+}
+const clock = (col) => new Date(Date.now() + (col.skew || 0));
+
 async function load(col) {
   let d;
   try { d = await (await fetch(col.url)).json(); } catch (_) { return; }
   if (!d || d.error) return;
+  col.skew = skewOf(d.now);
   if (col.onload) col.onload(d);
   // With a dock, the response's FIRST ahead day is today: it feeds the dock and the look-ahead
   // column takes the days after it. One request answers both, so the two cannot disagree about
@@ -413,7 +424,7 @@ async function load(col) {
   if (!col.el || !d.dayline) return;
   col.dl = d.dayline;
   col.el.innerHTML = dayHtml(d.dayline);
-  col.hour = new Date().getHours();   // which hour this window was built around
+  col.hour = clock(col).getHours();   // which hour this window was built around
   project(col);
   paintEdges(col);
   if (col.centre) centreOnNow(col.el);
@@ -460,6 +471,7 @@ function tick() {
   const now = new Date();
   setTimeout(tick, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()));
   for (const col of columns) {
+    const now = clock(col);
     // Look-ahead only, no hour column. Nothing here moves with the minute hand — a day box is a
     // list — so the only reasons to re-read are the two the clock brings on its own: the day
     // rolling over, and a chip reaching the moment it changes colour.

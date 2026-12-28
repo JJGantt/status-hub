@@ -30,8 +30,8 @@ module.exports = function (ctx) {
   }
 
   // A single 4am→4am nutrition day's food entries — for the nutrition-log day click-through.
-  // Cached: the client re-fetches the open day on EVERY SSE status frame (its "live-refresh"), which
-  // re-ran five Supabase queries — one of them a full-history scan — every ~30s all day. The response
+  // Cached: every open page re-fetches the day at once when it changes (`day_rev` on the status frame), and a
+  // build is five Supabase queries, one of them a full-history scan. The response
   // only changes when nutrition data changes, and every path that changes it dirties this cache:
   // realtime events cover external writers (voice/MCP), and the hub's own write endpoints dirty it
   // synchronously so their immediate client re-fetch can't race the realtime round-trip.

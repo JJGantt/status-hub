@@ -3,10 +3,12 @@
 // expands to its ingredient breakdown + actions (log-again / change-quantity / delete).
 import { esc, dualPlot, state, localNowNaive, paintScrolled, heatPick, scrollableX } from '../shared.js';
 import { withHistory } from '../heathistory.js';
-import { followToday } from '../dayfollow.js';
+import { dayStale, followToday } from '../dayfollow.js';
 
 const CAL_COLOR='#3b82f6', W_COLOR='#a78bfa';
 let nutSelDate=null, nutReq=0, nutToday=null;
+let dayGot=null;   // { date, rev, at } of the detail on screen (dayStale)
+const revOf=(s)=>s&&s.day_rev&&s.day_rev.nutrition;
 let lastDayEntries=null, lastDayDate=null; // last day-detail loaded (for add-popup lookups)
 const goingIds=new Set(); // entries being committed or deleted: dimmed from the tap until the hub has answered
 const expandedIds=new Set(); // entry ids whose ingredient breakdown is open — persists across SSE re-renders until closed by hand
@@ -78,7 +80,7 @@ export function render(s){
  const follow=followToday(nutSelDate,nutToday,s.today);
  if(s.today)nutToday=s.today;
  if(follow!==nutSelDate)selectNutDay(follow);
- else if(nutSelDate){ markNutCell(nutSelDate); if(nutSelDate===s.today)loadNutDay(nutSelDate); } // live-refresh today's log
+ else if(nutSelDate){ markNutCell(nutSelDate); if(nutSelDate===s.today&&dayStale(dayGot,nutSelDate,revOf(s)))loadNutDay(nutSelDate); } // live-refresh today's log
 }
 
 function markNutCell(date){
@@ -102,8 +104,10 @@ function macroChips(o){
 }
 async function loadNutDay(date){
  const tok=++nutReq;
- let j; try{ j=await (await fetch('/api/nutrition-day?date='+date)).json(); }catch(_){ return; }
+ const rev=revOf(state.last);
+ let j; try{ const r=await fetch('/api/nutrition-day?date='+date); j=await r.json(); if(!r.ok)return; }catch(_){ return; }
  if(tok!==nutReq)return; // a newer cell was selected mid-flight — drop this stale response
+ dayGot={date,rev,at:Date.now()};
  // THE RINGS FOLLOW THIS DAY (cards/nutrition.js). Announced before the entry list is built, and from
  // here rather than from the cell handler, because this is where the day's own totals and its own
  // goals exist — the goal is per-day, so the rings cannot be drawn from the date alone. Today is

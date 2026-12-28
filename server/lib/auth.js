@@ -292,7 +292,7 @@ function createAuth({ password, deviceToken, styleSearchToken, signingKey, supab
   }
 
   return { PASSWORD_TOKEN, start, onChange, identify, refused, mayGuess, failGuess, authed, upgradeRefusal, isDeviceToken,
-           deviceRequest, styleSearchRequest, setDeviceCookie, login, upgrade, list, revoke, clientIp };
+           deviceRequest, styleSearchRequest, setDeviceCookie, login, upgrade, list, revoke, clientIp, addressOf };
 }
 
 // The auth gate, mounted by server.js between `pub` and `gated`. A credential is any of the three above,

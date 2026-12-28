@@ -27,8 +27,7 @@
 <script>
 const KINDS = [['north', 'North'], ['main', 'Main'], ['south', 'South'], ['block', 'Block']];
 const COLORS = { north: '#e33', main: '#39f', south: '#fb2' };
-const home = [30.326257, -81.576023];
-const map = L.map('map', { zoomControl: false, maxZoom: 21 }).setView(home, 19);
+const map = L.map('map', { zoomControl: false, maxZoom: 21 }).setView([39, -98], 4);   // until the saved pins and blocks are read
 const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
   { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri' }).addTo(map);
 const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 21, maxNativeZoom: 19, attribution: 'OSM' });
@@ -100,6 +99,8 @@ document.getElementById('save').onclick = async () => {
 Promise.all([fetch('/api/lobby/entrances').then((r) => r.json()), fetch('/api/lobby/blocks').then((r) => r.json())]).then(([saved, bl]) => {
   for (const [k, p] of Object.entries(saved || {})) if (p && p.lat && COLORS[k]) place(k, L.latLng(p.lat, p.lng));
   for (const poly of bl || []) { const b = { pts: poly.map((p) => L.latLng(p.lat, p.lng)) }; blocks.push(b); drawBlock(b); }
+  const at = [...Object.values(markers).map((m) => m.getLatLng()), ...blocks.flatMap((b) => b.pts)];
+  if (at.length) map.fitBounds(L.latLngBounds(at).pad(0.2), { maxZoom: 19 });
   status('Saved');
 }).catch(() => status('Could not load saved pins'));
 paintKinds();

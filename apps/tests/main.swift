@@ -88,17 +88,17 @@ check(TP.mode(current: .low, activity: .stationary, stationarySince: 0, now: 10)
 check(TP.mode(current: .best, activity: .unknown, stationarySince: nil, now: 0) == .best, "an unknown activity keeps the current mode")
 check(TP.mode(current: .low, activity: .unknown, stationarySince: nil, now: 0) == .low, "an unknown activity keeps low too")
 
-// The lobby approach (Sources/EntranceApproach.swift), on the real building: its outline as a block and
-// the three door pins. Walks are simulated a fix a second, in metres east (x) and north (y) of its centre.
+// The lobby approach (Sources/EntranceApproach.swift), on a building's outline as a block and its
+// three door pins, placed at an arbitrary spot. Walks are simulated a fix a second, in metres east (x) and north (y) of its centre.
 typealias EA = EntranceApproach
-let c0 = EA.LatLng(lat: 30.3261965, lng: -81.57587885)
+let c0 = EA.LatLng(lat: 40.0000000, lng: -100.0000000)
 func ll(_ x: Double, _ y: Double) -> EA.LatLng {
     EA.LatLng(lat: c0.lat + y / 110_540, lng: c0.lng + x / (cos(c0.lat * .pi / 180) * 111_320))
 }
-let building = [EA.LatLng(lat: 30.3263615, lng: -81.5760666), EA.LatLng(lat: 30.3263615, lng: -81.5756911),
-                EA.LatLng(lat: 30.3260315, lng: -81.5756911), EA.LatLng(lat: 30.3260315, lng: -81.5760666)]
-let doorPins = ["north": EA.LatLng(lat: 30.3263742, lng: -81.5758735), "main": EA.LatLng(lat: 30.3261635, lng: -81.575675),
-                "south": EA.LatLng(lat: 30.3260014, lng: -81.5758628)]
+let building = [EA.LatLng(lat: 40.0001650, lng: -100.0002116), EA.LatLng(lat: 40.0001650, lng: -99.9997884),
+                EA.LatLng(lat: 39.9998350, lng: -99.9997884), EA.LatLng(lat: 39.9998350, lng: -100.0002116)]
+let doorPins = ["north": EA.LatLng(lat: 40.0001777, lng: -99.9999940), "main": EA.LatLng(lat: 39.9999670, lng: -99.9997703),
+                "south": EA.LatLng(lat: 39.9998049, lng: -99.9999819)]
 let mainXY = EA.project(doorPins["main"]!, c0)
 /// Walks the waypoints at `speed` m/s, a fix a second; answers each door fired with the second it fired.
 func walk(_ pts: [(Double, Double)], speed: Double = 1.4, accuracy: Double = 6, walking: Bool = true,
@@ -142,22 +142,22 @@ if let d = EA(doors: doorPins, blocks: [], leadS: 25).distances(ll(0, -40)), let
 // The walkway block he drew the case for: the building and its planted border out to the walkway, with a
 // corridor in to each door, so it is notched (inward corners).
 let walkway = [
-    EA.LatLng(lat: 30.3264141, lng: -81.5761538),
-    EA.LatLng(lat: 30.3264141, lng: -81.5758909),
-    EA.LatLng(lat: 30.3263649, lng: -81.5758909),
-    EA.LatLng(lat: 30.3263649, lng: -81.5758574),
-    EA.LatLng(lat: 30.3264141, lng: -81.5758574),
-    EA.LatLng(lat: 30.3264141, lng: -81.575624),
-    EA.LatLng(lat: 30.326178, lng: -81.575624),
-    EA.LatLng(lat: 30.326178, lng: -81.5756945),
-    EA.LatLng(lat: 30.326149, lng: -81.5756945),
-    EA.LatLng(lat: 30.326149, lng: -81.575624),
-    EA.LatLng(lat: 30.3259742, lng: -81.575624),
-    EA.LatLng(lat: 30.3259742, lng: -81.5758473),
-    EA.LatLng(lat: 30.3260205, lng: -81.5758473),
-    EA.LatLng(lat: 30.3260205, lng: -81.5758809),
-    EA.LatLng(lat: 30.3259742, lng: -81.5758809),
-    EA.LatLng(lat: 30.3259742, lng: -81.5761538)]
+    EA.LatLng(lat: 40.0002176, lng: -100.0003098),
+    EA.LatLng(lat: 40.0002176, lng: -100.0000136),
+    EA.LatLng(lat: 40.0001684, lng: -100.0000136),
+    EA.LatLng(lat: 40.0001684, lng: -99.9999758),
+    EA.LatLng(lat: 40.0002176, lng: -99.9999758),
+    EA.LatLng(lat: 40.0002176, lng: -99.9997128),
+    EA.LatLng(lat: 39.9999815, lng: -99.9997128),
+    EA.LatLng(lat: 39.9999815, lng: -99.9997923),
+    EA.LatLng(lat: 39.9999525, lng: -99.9997923),
+    EA.LatLng(lat: 39.9999525, lng: -99.9997128),
+    EA.LatLng(lat: 39.9997777, lng: -99.9997128),
+    EA.LatLng(lat: 39.9997777, lng: -99.9999645),
+    EA.LatLng(lat: 39.9998240, lng: -99.9999645),
+    EA.LatLng(lat: 39.9998240, lng: -100.0000023),
+    EA.LatLng(lat: 39.9997777, lng: -100.0000023),
+    EA.LatLng(lat: 39.9997777, lng: -100.0003098)]
 let wa = EA(doors: doorPins, blocks: [walkway], leadS: 25)
 check(EA.bends(walkway.map { EA.project($0, c0) }).count == 10, "a notched block bends only at its ten outer corners")
 if let d = wa.distances(ll(mainXY.x + 20, mainXY.y)), let m = d["main"] { check(abs(m - 20) < 0.5, "straight down the main corridor is a straight line") }

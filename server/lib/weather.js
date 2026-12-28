@@ -20,13 +20,13 @@
 // value is repeated across its own interval rather than interpolated between neighbours. Six
 // identical hours are what the forecast actually claims; a curve through them would be this file
 // inventing detail the source does not have.
-const { getTZ } = require('./dates');
+const { formatter, getTZ } = require('./dates');
 
 const GRIDPOINT = process.env.NWS_GRIDPOINT
   ? `https://api.weather.gov/gridpoints/${process.env.NWS_GRIDPOINT}` : null;
 if (!GRIDPOINT) console.error('[weather] NWS_GRIDPOINT is not set: the rain grid stays empty.');
-// NWS asks for a contactable agent and answers 403 to the default fetch one.
-const UA = 'jared-status-hub (jared.gantt@gmail.com)';
+// NWS answers 403 to the default fetch agent, so the hub names itself.
+const UA = 'status-hub/1.0';
 
 const DAYS = 7;
 // The hours the grid draws. The night is always empty here and was taking a third of the box; 5a-10p
@@ -57,7 +57,7 @@ const rgb = ([r, g, b]) => '#' + [r, g, b].map((v) => v.toString(16).padStart(2,
 const COLORS = Array.from({ length: STEPS }, (_, i) => rampColor((i / (STEPS - 1)) * 100));
 
 const localParts = (d) => {
-  const f = new Intl.DateTimeFormat('en-CA', {
+  const f = formatter('en-CA', {
     timeZone: getTZ(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false });
   const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hour: +p.hour % 24 };

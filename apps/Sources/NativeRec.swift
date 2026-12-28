@@ -1,6 +1,7 @@
 #if os(iOS)
 import AVFoundation
 import AudioToolbox
+import CallKit
 import UIKit
 import UserNotifications
 import WebKit
@@ -34,6 +35,8 @@ import WebKit
 /// here rather than reading the raw notification (`pauses` on the first `rec` says so).
 /// An end that arrives with the app in the background can be refused (`!int`); the resume is then retried
 /// when the app is next active (`nativerec-resume-deferred`, then `nativerec-resumed` with `foreground`).
+/// An end that never arrives does not leave it paused: with the app in front and no call, the recorder takes
+/// the microphone back itself (`RetakeRule`), counted as `nativerec-retaken`.
 /// Every confirmed pause has its end: `nativerec-resumed` when the microphone comes back, and a recording
 /// that finishes still paused is reported (`nativerec-interrupt-unended`).
 ///
@@ -62,6 +65,9 @@ final class NativeRec: NSObject {
     private var interrupted = false
     private var activeSince: Date?  // when the app last came to the front, logged with a refused activation
     private var pausedAt: Date?     // when the confirmed interruption began, for its matching end
+    private var retake = RetakeRule()
+    private var atPause: [String: Any] = [:]   // `audioNow` when the interruption was confirmed
+    private let calls = CXCallObserver()
     /// What the recording is, for the hub: its source label, and whether it is a dictation rather than a
     /// command (a dictation is never enqueued from its stream).
     private var source = "web"
@@ -147,7 +153,7 @@ final class NativeRec: NSObject {
             let engine = AVAudioEngine()
             self.engine = engine
             try startEngine(engine)
-            banked = 0; since = Date(); interrupted = false; pausedAt = nil
+            banked = 0; since = Date(); interrupted = false; pausedAt = nil; retake = RetakeRule()
             q.sync { frames.n = 0 }
             tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
                 MainActor.assumeIsolated { self.stream?.flush(secs: self.recorded, state: self.interrupted ? "paused" : "rec") }
@@ -260,7 +266,10 @@ final class NativeRec: NSObject {
         // A confirmed interruption is a start whose end is the system handing the microphone back. A
         // recording that finishes still paused never got that end.
         if interrupted, let at = pausedAt {
-            ClientLog.fail("nativerec-interrupt-unended", ["secs": secs, "paused": Date().timeIntervalSince(at), "deliver": deliver])
+            ClientLog.fail("nativerec-interrupt-unended", [
+                "secs": secs, "paused": Date().timeIntervalSince(at), "deliver": deliver,
+                "tries": retake.tries, "taken": retake.taken, "refusal": retake.refusal ?? "none",
+            ].merging(pauseFacts()) { a, _ in a })
         }
         interrupted = false; pausedAt = nil
         teardown()
@@ -319,14 +328,74 @@ final class NativeRec: NSObject {
                     if let s = self.since { self.banked += at.timeIntervalSince(s) }
                     self.since = nil
                     self.stream?.flush(secs: self.recorded, state: "paused")
-                    self.log("nativerec-interrupted", ["secs": self.recorded, "reason": reason])
+                    self.atPause = self.audioNow()
+                    self.log("nativerec-interrupted", ["secs": self.recorded, "reason": reason].merging(self.atPause) { a, _ in a })
                     self.emit(["state": "paused"])
+                    self.retake.paused()
+                    Task { await self.takeBack(rid, at) }
                 }
             }
             return
         }
         guard interrupted else { return }
         resume(engine, foreground: false)
+    }
+
+    /// What iOS will say about who has the audio. It never names the interrupter, so these are what tells a
+    /// call, another app's sound and one of our own apart.
+    private func audioNow() -> [String: Any] {
+        let s = AVAudioSession.sharedInstance()
+        return ["active": UIApplication.shared.applicationState == .active,
+                "otherAudio": s.isOtherAudioPlaying,
+                "silenceHint": s.secondaryAudioShouldBeSilencedHint,
+                "calls": liveCalls,
+                "input": s.currentRoute.inputs.first?.portType.rawValue ?? "none",
+                "sinceActive": sinceActive]
+    }
+
+    private var liveCalls: Int { calls.calls.filter { !$0.hasEnded }.count }
+
+    /// `audioNow` at the pause (`p_`) beside now (`n_`).
+    private func pauseFacts() -> [String: Any] {
+        var out: [String: Any] = [:]
+        for (k, v) in atPause { out["p_\(k)"] = v }
+        for (k, v) in audioNow() { out["n_\(k)"] = v }
+        return out
+    }
+
+    /// Takes the microphone back from an interruption that has not said it ended, as `RetakeRule` allows.
+    /// Ends when the recording resumes by any route or finishes. The activation runs off the main thread,
+    /// which it can hold while iOS decides.
+    private func takeBack(_ rid: String, _ at: Date) async {
+        while true {
+            try? await Task.sleep(nanoseconds: UInt64(RetakeRule.every * 1e9))
+            guard interrupted, id == rid, pausedAt == at else { return }
+            switch retake.step(pausedFor: Date().timeIntervalSince(at), active: UIApplication.shared.applicationState == .active, calls: liveCalls) {
+            case .stop: return
+            case .wait: continue
+            case .take: break
+            }
+            do {
+                try await Task.detached { try AVAudioSession.sharedInstance().setActive(true) }.value
+                guard interrupted, id == rid, pausedAt == at, let engine else { return }
+                try startEngine(engine)
+            } catch {
+                retake.refused(ClientLog.describe(error))
+                continue
+            }
+            retake.took()
+            ClientLog.warn("nativerec-retaken", ["secs": recorded, "paused": Date().timeIntervalSince(at), "tries": retake.tries,
+                                                 "taken": retake.taken].merging(pauseFacts()) { a, _ in a })
+            carryOn()
+            return
+        }
+    }
+
+    /// Capturing again after a pause, into the same file.
+    private func carryOn() {
+        interrupted = false; pausedAt = nil
+        since = Date()
+        emit(["state": "rec"])
     }
 
     /// iOS refuses to reactivate the session from the background while the app that interrupted still
@@ -337,11 +406,8 @@ final class NativeRec: NSObject {
         do {
             try AVAudioSession.sharedInstance().setActive(true)
             try startEngine(engine)
-            interrupted = false
             log("nativerec-resumed", ["secs": recorded, "paused": pausedAt.map { Date().timeIntervalSince($0) } ?? 0, "foreground": foreground])
-            pausedAt = nil
-            since = Date()
-            emit(["state": "rec"])
+            carryOn()
         } catch {
             let err = String(describing: error).prefix(160).description
             if !foreground && UIApplication.shared.applicationState != .active {

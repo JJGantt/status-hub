@@ -10,6 +10,7 @@
 		09ECD41B51EB9F304B7B6306 /* HealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5381BDCB65D60B40634510 /* HealthSync.swift */; };
 		0A405A9C2335E55FE66C39DB /* RingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A86CE732DC51F6BC6973C5F0 /* RingsView.swift */; };
 		0C6EDE683DFC99BC5DD60409 /* RecordIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F198CD20CEADF9EC7C93F50C /* RecordIntent.swift */; };
+		0D1E2B243C1D5878A4B08C36 /* RetakeRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0020DC851922645D8E0DBC6A /* RetakeRule.swift */; };
 		0E69DD82E7A03FBF6DC8305C /* RingsWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AD761F7ECC2DBF3FA1641B0 /* RingsWidget.swift */; };
 		0F13CF9CFA7602FE6562864D /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D90424F70095351BD348487 /* HistoryView.swift */; };
 		0F141CDE69394C33EB49DFAE /* TodoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 824876CC8A2DF46BE8BF406A /* TodoView.swift */; };
@@ -93,6 +94,7 @@
 		9E515CC9B4B7DE81D5FDE1E4 /* ElevatorUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFEE3FF677694CD6E81410DE /* ElevatorUnlock.swift */; };
 		9F6DFFB0796E9EE6B110235A /* RecordIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62C833499BAA9A4A1C9F660 /* RecordIntent.swift */; };
 		A30AD3DC0321A172ECEB9CC5 /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D699B5FDC0F7476374CF07 /* Auth.swift */; };
+		A4CEA8E4EB5E6859648F47DD /* RetakeRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0020DC851922645D8E0DBC6A /* RetakeRule.swift */; };
 		A4E6D950656AE1A3B80EECAA /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835C09DFE3C581C0FCD41116 /* Push.swift */; };
 		A5629E82AC55C81EF51B3691 /* DoorAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0253684380F784DE235D4F43 /* DoorAPI.swift */; };
 		A6CD65A33C52E52F9B17D7C7 /* RecordLaunchRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = A693CD85E62BAD78B63D34CB /* RecordLaunchRule.swift */; };
@@ -211,6 +213,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0020DC851922645D8E0DBC6A /* RetakeRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetakeRule.swift; sourceTree = "<group>"; };
 		00882FF56FFCD793EF960A19 /* GestureLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GestureLab.swift; sourceTree = "<group>"; };
 		011F77A80F4DF604831A2925 /* LiveListen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveListen.swift; sourceTree = "<group>"; };
 		01225D88DDA6CA36478FE1CA /* DayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayView.swift; sourceTree = "<group>"; };
@@ -376,6 +379,7 @@
 				835C09DFE3C581C0FCD41116 /* Push.swift */,
 				F198CD20CEADF9EC7C93F50C /* RecordIntent.swift */,
 				A693CD85E62BAD78B63D34CB /* RecordLaunchRule.swift */,
+				0020DC851922645D8E0DBC6A /* RetakeRule.swift */,
 				4168C979F589902E2FE8470D /* RetriedRead.swift */,
 				8500D56F95DF5A6D21132960 /* SleepSync.swift */,
 				DBE4FD566029B00F912457DA /* StatusHubApp.swift */,
@@ -817,6 +821,7 @@
 				A4E6D950656AE1A3B80EECAA /* Push.swift in Sources */,
 				FB6B5DF33E6070D5348F0E27 /* RecordIntent.swift in Sources */,
 				A6CD65A33C52E52F9B17D7C7 /* RecordLaunchRule.swift in Sources */,
+				A4CEA8E4EB5E6859648F47DD /* RetakeRule.swift in Sources */,
 				D041E88F85F7FC669F2863C9 /* RetriedRead.swift in Sources */,
 				6E741EA6022469DE675FB215 /* SleepSync.swift in Sources */,
 				ED30317D3B77A590C83D95BC /* StatusHubApp.swift in Sources */,
@@ -845,6 +850,7 @@
 				EE1E28331D9AE8401BEE3601 /* Push.swift in Sources */,
 				0C6EDE683DFC99BC5DD60409 /* RecordIntent.swift in Sources */,
 				17DA70B24C3F6FF463986857 /* RecordLaunchRule.swift in Sources */,
+				0D1E2B243C1D5878A4B08C36 /* RetakeRule.swift in Sources */,
 				354FB2B6E5C70292F7D49946 /* RetriedRead.swift in Sources */,
 				D75951639D8E19EF3004D9E2 /* SleepSync.swift in Sources */,
 				80C001EA5124225A4538240B /* StatusHubApp.swift in Sources */,

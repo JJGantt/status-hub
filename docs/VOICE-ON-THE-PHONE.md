@@ -85,7 +85,17 @@ buffer reached the file meanwhile, logging `nativerec-interrupt-ignored` otherwi
 `paused` and `rec` on `hub:nativerec`, and the page shows the button `armed` with `Paused` only on that,
 logging `voice-paused` with `native: true`. Its `rec` takes `Paused` down again on every surface, including the
 failure-only status lines (the chat sheet, the session composer). The resume logs `nativerec-resumed`,
-and a recording that finishes still paused is reported as `nativerec-interrupt-unended`. App builds older than that (no `pauses` on their first
+and a recording that finishes still paused is reported as `nativerec-interrupt-unended`.
+
+iOS does not always send the end of an interruption, so with the app in front and no call in progress the
+recorder also takes the microphone back itself, trying once a second for a minute and at most three times
+in one recording (`RetakeRule.swift`, `apps/tests/run-retake-rule.sh`). That is logged `nativerec-retaken`,
+an occurrence. iOS never names what interrupted, so that line and the unended one carry what it does say,
+at the pause (`p_`) and at the line (`n_`): `active` (the app in front), `otherAudio` (another app playing),
+`silenceHint`, `calls` (calls in progress), `input` (the microphone in use) and `sinceActive`; and `tries`, `taken` and
+`refusal`, the last error iOS gave a try.
+
+App builds older than the recorder's own pauses (no `pauses` on their first
 `rec`) are still read from the raw `hub:audiointerrupt`. A tap while paused sends what was recorded before the interruption.
 
 **The page's own sound is one of the interrupters, so it is kept off while the app records.** WebKit

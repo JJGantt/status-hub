@@ -10,8 +10,9 @@
 // app runs on its saved copy and sends an order again by itself.
 
 const HUB_REPORTED = /\bhttp\((422|5\d\d)\)/;
-const HTTP_5XX = /^HTTP 5\d\d\b/;
-const ANTHROPIC_BODY = /"type":\s*"error"/;
+// The app writes one either way: `HTTP 502: {…}`, or Swift's own `httpError(502, "{\"error\":…}")`, quotes escaped.
+const HTTP_5XX = /^HTTP 5\d\d\b|^(?:\w+\.)*httpError\(5\d\d,/;
+const ANTHROPIC_BODY = /\\?"type\\?":\s*\\?"error\\?"/;
 const NETWORK = /NSURLErrorDomain|timed out|connection was lost|appears to be offline|could not connect to the server|hostname could not be found|secure connection to the server cannot be made/i;
 
 const clip = (v, n) => String(v == null ? '' : v).slice(0, n);

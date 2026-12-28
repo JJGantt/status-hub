@@ -82,7 +82,7 @@ describe('matching to the menu', () => {
     { id: ROW, kind: 'dish', item_id: 'Seared Salmon', name: 'Seared Salmon', ...(note === undefined ? {} : { note }) }, { id: ROW2 }] });
 
   test('a matched row takes the menu name; one left as heard only stops waiting', async () => {
-    seed('medium');
+    seed(null);
     await match('med');
     const [a, b] = orders();
     assert.deepEqual([a.name, a.kind, a.item_id, a.note], ['Seared Salmon', 'dish', 'Seared Salmon', 'med']);
@@ -96,11 +96,13 @@ describe('matching to the menu', () => {
       assert.equal(orders()[0].note, 'no butter');
     }
   });
-  test('a note naming an allergy is kept word for word', async () => {
-    seed('medium, she is allergic to tree nuts');
-    await match('medium');
-    assert.equal(orders()[0].note, 'medium, she is allergic to tree nuts');
-    assert.equal(orders()[0].name, 'Seared Salmon');
+  test('a note already there is kept word for word, whatever it says', async () => {
+    for (const note of ['medium, she is allergic to tree nuts', 'celiac', 'gluten free, sauce on the side', 'no nuts']) {
+      seed(note);
+      await match('medium');
+      assert.equal(orders()[0].note, note);
+      assert.equal(orders()[0].name, 'Seared Salmon');
+    }
   });
 });
 
@@ -132,10 +134,12 @@ describe('failure reports', () => {
     assert.match(menuFailure({ ...base, kind: 'brand_new_failure' }).message, /^menu watch brand_new_failure/);
   });
   test('what the hub already reported is not reported twice; what Anthropic or Supabase answered is', () => {
-    for (const error of ['http(502)', 'http(422)', 'HTTP 502: {"error":"supabase POST cg_orders -> 500"}']) {
+    for (const error of ['http(502)', 'http(422)', 'HTTP 502: {"error":"supabase POST cg_orders -> 500"}',
+      String.raw`httpError(502, "{\"error\":\"supabase POST cg_orders -> 500\"}")`]) {
       assert.equal(menuFailure({ ...base, kind: 'k', error }), null, error);
     }
-    for (const error of ['HTTP 529: {"type":"error","error":{"type":"overloaded_error"}}', 'Supabase HTTP 503: x', 'HTTP 400: {"error":"bad item"}']) {
+    for (const error of ['HTTP 529: {"type":"error","error":{"type":"overloaded_error"}}', String.raw`httpError(529, "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}")`,
+      String.raw`httpError(400, "{\"error\":\"bad item\"}")`, 'Supabase HTTP 503: x', 'HTTP 400: {"error":"bad item"}']) {
       assert.equal(menuFailure({ ...base, kind: 'k', error }).occurrence, false, error);
     }
   });

@@ -227,8 +227,8 @@ module.exports = function (ctx) {
   // The second pass: each row the first pass wrote, matched to the menu ({id, kind, item_id, name, note}) or
   // left as heard ({id} alone). Either way the row is marked standardized.
   //
-  // A note only ever gets rewritten, never emptied: how an item was asked for is part of the order. One that
-  // names an allergy is kept word for word, because a rewrite that drops it could harm the guest.
+  // A note already on the row is kept word for word: it is how the guest asked, and a rewrite that drops a
+  // restriction (an allergy, celiac, no nuts) could harm them. The pass's own note is taken only when the row has none.
   pub.post('/api/cg/orders/standardize', express.json({ limit: '64kb' }), async (req, res) => {
     if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
     const ups = Array.isArray(req.body && req.body.updates) ? req.body.updates : [];
@@ -245,7 +245,7 @@ module.exports = function (ctx) {
           patch.item_id = String(u.item_id).slice(0, 200);
           patch.name = String(u.name).trim().slice(0, 200);
           const note = typeof u.note === 'string' ? u.note.trim().slice(0, 300) : '';
-          if (note && !/allerg/i.test(notes.get(String(u.id).toLowerCase()) || '')) patch.note = note;
+          if (note && !(notes.get(String(u.id).toLowerCase()) || '').trim()) patch.note = note;
         }
         await sbWrite(`cg_orders?id=eq.${u.id}`, 'PATCH', patch);
       }
@@ -265,7 +265,7 @@ module.exports = function (ctx) {
   });
   // {failures: [{at, device, build, kind, tool?, error, interaction_id}]}: every failed step on the owner's
   // phone or watch, which has no reporter of its own (lib/menufail.js). The app keeps them until this answers.
-  pub.post('/api/cg/failures', express.json({ limit: '256kb' }), (req, res) => {
+  pub.post('/api/cg/failures', express.json({ limit: '1mb' }), (req, res) => {
     if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
     const sent = (req.body || {}).failures;
     if (!Array.isArray(sent)) return res.status(400).json({ error: 'failures' });

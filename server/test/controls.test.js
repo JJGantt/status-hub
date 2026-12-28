@@ -97,7 +97,7 @@ test('a dated item names its list from the tap, and its own row arriving early i
     scheduled_at: '2099-01-01T09:00', deleted: false, completed_at: null, priority: 0 });
   await js(`document.dispatchEvent(new CustomEvent('hub:lists', { detail: {} }))`);
   await until(`!!document.querySelector('#todopane li[data-id="dent"]')`, 'the row');
-  assert.equal(await js(`document.querySelectorAll('#todopane li[data-id^="adding-"]').length`), 0);
+  assert.equal(await js(twins), 2, 'the row alone, in the same two places');
 });
 
 test('an empty box being typed in keeps the keyboard when the lists repaint', opts, async () => {

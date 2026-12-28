@@ -107,6 +107,19 @@ test('a broken stream is recovered only when no command names it within the grac
   assert.equal(b.sent('sent'), null);
 });
 
+test('a first upload that dies does not take away the mark its resend left', async () => {
+  const b = new BrokenStreams({ graceMs: 10, keepMs: 1000 });
+  let recovered = 0, skipped = 0;
+  b.broke('s', { recover: async () => { recovered++; }, skipped: () => { skipped++; } });
+  b.sent('s'); b.sent('s'); b.unsent('s');
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual([recovered, skipped], [0, 1]);
+  b.broke('t', { recover: async () => { recovered++; }, skipped: () => { skipped++; } });
+  b.sent('t'); b.unsent('t');
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual([recovered, skipped], [1, 1], 'with every upload dead, the stream is acted on');
+});
+
 test('a recovery that fails is logged and remembers nothing', async () => {
   const b = new BrokenStreams({ graceMs: 5, keepMs: 1000 });
   b.broke('x', { recover: async () => { throw new Error('boom'); } });

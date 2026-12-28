@@ -120,3 +120,29 @@ test('the speech cache is bounded in bytes and keeps what was used last', () => 
   c.set('a', Buffer.alloc(10));
   assert.equal(c.bytes, 50);
 });
+
+test('a stream measured chunk by chunk, cut anywhere, reads as the whole does', () => {
+  const { lengthMeter, webmSeconds } = require('../lib/chunkstream');
+  const { adtsSeconds } = require('../lib/livestream');
+  const web = webm(Array.from({ length: 300 }, (_, i) => i * 20)), aac = frames(300);
+  for (const [type, whole, want] of [['webm', web, webmSeconds(web)], ['aac', aac, adtsSeconds(aac)]]) {
+    for (const size of [1, 7, 333, 4096]) {
+      const m = lengthMeter(type);
+      let held = null;
+      for (let i = 0; i < whole.length; i += size) held = m.add(whole.subarray(i, i + size)) ?? held;
+      assert.ok(Math.abs(held - want) < 1e-6, `${type} in ${size}s: ${held} against ${want}`);
+    }
+  }
+});
+
+test('measuring a long recording costs its own bytes, not the square of them', () => {
+  const { lengthMeter } = require('../lib/chunkstream');
+  // An hour of one-second chunks: re-reading the whole at each took minutes of the hub's one core.
+  const m = lengthMeter('aac'), second = frames(16, 400);
+  const t = process.cpuUsage();
+  let held = 0;
+  for (let i = 0; i < 3600; i++) held = m.add(second);
+  const { user, system } = process.cpuUsage(t);
+  assert.ok(held > 3600);
+  assert.ok((user + system) / 1000 < 1000, `${Math.round((user + system) / 1000)} ms of CPU`);
+});

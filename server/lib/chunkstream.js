@@ -12,7 +12,7 @@
 // This file is the pure part: measuring what arrived, and the rules a stream follows. The route, the
 // timers and what a lost stream becomes live in routes/voice.js.
 
-const { adtsSeconds } = require('./livestream');
+const { adtsMeter } = require('./livestream');
 
 // Seconds of audio a WebM stream holds, read off its block timestamps — the same timestamps ffmpeg
 // counts, so a capture that drops frames (whose timestamps close up over the gap) measures short here
@@ -36,33 +36,48 @@ function vint(b, i, keepMarker) {
   return { v, len, unknown: !keepMarker && allOnes };
 }
 
-function webmSeconds(buffers) {
-  const b = Buffer.isBuffer(buffers) ? buffers : Buffer.concat(buffers);
-  if (b.length < 4 || b.readUInt32BE(0) !== EBML_HEADER) return null;
-  let i = 0, scale = 1e6, cluster = 0, max = -Infinity, min = Infinity;
-  while (i < b.length) {
-    const id = vint(b, i, true); if (!id) break;
-    const size = vint(b, i + id.len, false); if (!size) break;
-    const body = i + id.len + size.len;
-    if (CONTAINERS.has(id.v)) { i = body; continue; }          // descend: its children follow inline
-    if (size.unknown || body + size.v > b.length) break;      // cut off here; what came before stands
-    if (id.v === TIMECODE_SCALE || id.v === CLUSTER_TIMECODE) {
-      let v = 0;
-      for (let k = 0; k < size.v; k++) v = v * 256 + b[body + k];
-      if (id.v === TIMECODE_SCALE) scale = v; else cluster = v;
-    } else if (id.v === SIMPLE_BLOCK || id.v === BLOCK) {
-      const track = vint(b, body, false);
-      if (track && body + track.len + 2 <= b.length) {
-        const t = cluster + b.readInt16BE(body + track.len);
-        if (t > max) max = t;
-        if (t < min) min = t;
-      }
+function webmMeter() {
+  let tail = Buffer.alloc(0), opened = false, dead = false, notWebm = false;
+  let scale = 1e6, cluster = 0, max = -Infinity, min = Infinity;
+  const secs = () => (max === -Infinity ? 0 : ((max - Math.min(min, 0)) * scale) / 1e9 + OPUS_FRAME_S);
+  return { add(chunk) {
+    if (notWebm) return null;
+    if (dead) return secs();
+    const b = tail.length ? Buffer.concat([tail, chunk]) : chunk;
+    if (!opened) {
+      if (b.length < 4) { tail = b; return null; }
+      if (b.readUInt32BE(0) !== EBML_HEADER) { notWebm = true; return null; }
+      opened = true;
     }
-    i = body + size.v;
-  }
-  if (max === -Infinity) return 0;
-  return ((max - Math.min(min, 0)) * scale) / 1e9 + OPUS_FRAME_S;
+    let i = 0;
+    while (i < b.length) {
+      const id = vint(b, i, true);
+      const size = id && vint(b, i + id.len, false);
+      // Cut off here, and read on when the rest arrives; a length nothing can have is where reading ends.
+      if (!size) { dead = b[id ? i + id.len : i] === 0; break; }
+      const body = i + id.len + size.len;
+      if (CONTAINERS.has(id.v)) { i = body; continue; }          // descend: its children follow inline
+      if (size.unknown) { dead = true; break; }
+      if (body + size.v > b.length) break;
+      if (id.v === TIMECODE_SCALE || id.v === CLUSTER_TIMECODE) {
+        let v = 0;
+        for (let k = 0; k < size.v; k++) v = v * 256 + b[body + k];
+        if (id.v === TIMECODE_SCALE) scale = v; else cluster = v;
+      } else if (id.v === SIMPLE_BLOCK || id.v === BLOCK) {
+        const track = vint(b, body, false);
+        if (track && body + track.len + 2 <= b.length) {
+          const t = cluster + b.readInt16BE(body + track.len);
+          if (t > max) max = t;
+          if (t < min) min = t;
+        }
+      }
+      i = body + size.v;
+    }
+    tail = dead ? Buffer.alloc(0) : b.subarray(i);
+    return secs();
+  } };
 }
+const webmSeconds = (buffers) => webmMeter().add(Buffer.isBuffer(buffers) ? buffers : Buffer.concat(buffers));
 
 // A WAV stream (the Mac's command key records with sox, which writes the header before it knows the
 // length): where its samples start and how many bytes a second of them is. null when it is not WAV yet.
@@ -77,11 +92,20 @@ function wavLayout(b) {
   }
   return null;
 }
-function wavSeconds(buffers) {
-  const b = Buffer.isBuffer(buffers) ? buffers : Buffer.concat(buffers);
-  const w = wavLayout(b);
-  return w ? Math.max(0, b.length - w.data) / w.byteRate : null;
+function wavMeter() {
+  let head = Buffer.alloc(0), layout = null, bytes = 0;
+  return { add(chunk) {
+    bytes += chunk.length;
+    if (!layout) {
+      head = Buffer.concat([head, chunk]);
+      layout = wavLayout(head);
+      if (!layout) return null;
+      head = null;
+    }
+    return Math.max(0, bytes - layout.data) / layout.byteRate;
+  } };
 }
+const wavSeconds = (buffers) => wavMeter().add(Buffer.isBuffer(buffers) ? buffers : Buffer.concat(buffers));
 // The same bytes with the header's two lengths made true, so a stream cut off anywhere is a playable file.
 function sealWav(b) {
   const w = wavLayout(b);
@@ -92,12 +116,9 @@ function sealWav(b) {
   return out;
 }
 
-// Seconds held by a stream's audio, by its type.
-function heldSeconds(type, parts) {
-  if (!parts.length) return 0;
-  const f = type === 'aac' ? adtsSeconds : type === 'wav' ? wavSeconds : webmSeconds;
-  return f(parts) ?? null;
-}
+// Measures a stream as it arrives, by its type: `add(chunk)` answers the seconds held so far (null while it
+// cannot be read). Each chunk's cost is its own bytes, however long the recording already is.
+const lengthMeter = (type) => (type === 'aac' ? adtsMeter() : type === 'wav' ? wavMeter() : webmMeter());
 
 // A capture that keeps under half of the time it recorded is DAMAGED — the same line the finished clip is
 // judged by (/api/voice-command), measured here while it is still recording. Judged only once there is
@@ -128,4 +149,4 @@ function sequence(next, seq) {
   return 'gap';
 }
 
-module.exports = { webmSeconds, wavSeconds, sealWav, heldSeconds, isDamaged, addsWords, sequence, SILENT_LOST_MS, PAUSED_LOST_MS, DAMAGED_MIN_S };
+module.exports = { webmSeconds, wavSeconds, sealWav, lengthMeter, isDamaged, addsWords, sequence, SILENT_LOST_MS, PAUSED_LOST_MS, DAMAGED_MIN_S };

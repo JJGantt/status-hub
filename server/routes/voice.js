@@ -48,15 +48,20 @@ module.exports = function (ctx) {
   }
   // A resend that arrives while the first copy is still being handled (a clip takes seconds to transcribe,
   // and a dropped connection resends at once) waits for that copy to end, then finds its id in seenMsgIds.
-  // Only a send with the same client_msg_id ever waits here.
+  // Only a send with the same client_msg_id ever waits here, and never on one whose audio is still arriving:
+  // a clip is claimed once it is in hand, so a connection that died mid-upload holds nothing up.
   const handlingMsgIds = new Map();   // client_msg_id -> a promise settled when its handler ends
   async function claimMsgId(msgId) {
     if (!msgId) return () => {};
-    while (handlingMsgIds.has(msgId)) await handlingMsgIds.get(msgId);
-    if (seenMsgIds.has(msgId)) return null;
+    for (;;) {
+      if (seenMsgIds.has(msgId)) return null;
+      if (!handlingMsgIds.has(msgId)) break;
+      await handlingMsgIds.get(msgId);
+    }
     let done;
-    handlingMsgIds.set(msgId, new Promise((r) => { done = r; }));
-    return () => { handlingMsgIds.delete(msgId); done(); };
+    const mine = new Promise((r) => { done = r; });
+    handlingMsgIds.set(msgId, mine);
+    return () => { if (handlingMsgIds.get(msgId) === mine) handlingMsgIds.delete(msgId); done(); };
   }
 
   // Where the user was when speaking, if the device sent it: numbers from the watch's or the browser's
@@ -426,8 +431,8 @@ module.exports = function (ctx) {
       // transcript lands in the text box so the user sends text + photos together when they're ready.
       const dry = String(req.query.dry || '') === '1';
       const msgId = String(req.query.client_msg_id || '').slice(0, 64);
-      release = await claimMsgId(dry ? '' : msgId);
-      if (!release) { inHand = true; req.resume(); return res.json({ enqueued: true, duplicate: true, id: seenMsgIds.get(msgId) }); }
+      const answerDuplicate = () => { inHand = true; req.resume(); res.json({ enqueued: true, duplicate: true, id: seenMsgIds.get(msgId) }); };
+      if (!dry && msgId && seenMsgIds.has(msgId)) return answerDuplicate();
       // The navbar mic sends ?quick=1, which tags the request's source `web-quick`.
       const quick = String(req.query.quick || '') === '1';
       // A listener names itself, so a new device is a label rather than a code change here. Unknown or
@@ -519,6 +524,8 @@ module.exports = function (ctx) {
         return false;
       };
       if (fromLive && judge(await probe)) return;
+      release = await claimMsgId(dry ? '' : msgId);
+      if (!release) return answerDuplicate();
       // THE LAST TRANSCRIBER IS THE MAC. When Groq and OpenAI both fail, a command is not lost while the Mac
       // worker is up: the clip is kept and the row is queued 'untranscribed', which the Mac's worker takes,
       // runs through its local Whisper and turns 'pending' (voice-pipeline worker.py `transcribe_local`).
@@ -683,6 +690,7 @@ module.exports = function (ctx) {
         ...(capture_start ? { capture_start } : {}), ...(capture_end ? { capture_end } : {}),
         ...(client_now ? { client_now } : {}), ...(location ? { location } : {}) });
       markSeen(msgId, id);
+      release();   // a resend is answered from here on, not after the clip below is stored
       // The words, straight onto every screen rather than after the row's realtime echo (which says the same).
       heardEnd(id, { id, text: untranscribed ? '' : transcript, status: untranscribed ? 'transcribing' : 'pending', created_at: new Date(t0).toISOString() });
       if (untranscribed) {
@@ -977,7 +985,7 @@ module.exports = function (ctx) {
       if (seq !== 0) return res.status(410).json({ error: 'unknown stream' });   // the hub restarted under it
       const srcRaw = String(req.query.source || '').toLowerCase();
       e = { id, type, source: /^[a-z0-9][a-z0-9-]{0,23}$/.test(srcRaw) ? srcRaw : 'web',
-        dry: String(req.query.dry || '') === '1', parts: [], bytes: 0, next: 0, secs: 0, held: 0,
+        dry: String(req.query.dry || '') === '1', parts: [], bytes: 0, next: 0, secs: 0, held: 0, meter: chunked.lengthMeter(type),
         state: 'rec', timer: null, consumed: false, recovered: null, recovering: null, damaged: false, capped: false, startedAt: Date.now() };
       chunkStreams.set(id, e);
     }
@@ -986,7 +994,7 @@ module.exports = function (ctx) {
     if (step === 'gap') return res.status(409).json({ error: 'gap', next: e.next });
     if (step === 'take') {
       const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-      if (body.length && e.bytes + body.length <= LIVE_MAX_BYTES) { e.parts.push(body); e.bytes += body.length; }
+      if (body.length && e.bytes + body.length <= LIVE_MAX_BYTES) { e.parts.push(body); e.bytes += body.length; e.held = e.meter.add(body) ?? e.held; }
       else if (body.length && !e.capped) {
         e.capped = true;
         console.log(`[voice-chunk] ${id} passed the ${LIVE_MAX_BYTES >> 20} MiB stream cap at ${e.held.toFixed(1)}s held; `
@@ -998,7 +1006,6 @@ module.exports = function (ctx) {
       // rec and paused move anywhere; an ended stream can still be cancelled (thrown away before its clip
       // went up); cancelled is final.
       if (e.state === 'rec' || e.state === 'paused' || (e.state === 'end' && state === 'cancel')) e.state = state;
-      e.held = chunked.heldSeconds(e.type, e.parts) ?? e.held;
       if (!e.damaged && chunked.isDamaged(e.held, e.secs, e.capped)) {
         e.damaged = true;
         console.error(`[voice-chunk] ${id} DAMAGED while recording on ${e.source}: holds ${e.held.toFixed(2)}s of `

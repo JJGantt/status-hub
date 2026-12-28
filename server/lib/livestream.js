@@ -73,20 +73,27 @@ function endOf({ complete, last, paused, gapMs, limited }) {
 // how many 1024-sample blocks it holds and at what sample rate. Nothing is decoded and no process is
 // started, so it is instant; ffmpeg costs a process start.
 // null when the bytes are not ADTS from the first byte, which says nothing either way.
+// adtsMeter is the same count kept as the stream arrives: `add` reads only the new bytes.
 const ADTS_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
-function adtsSeconds(buffers) {
-  const b = Buffer.isBuffer(buffers) ? buffers : Buffer.concat(buffers);
-  let i = 0, secs = 0;
-  while (i + 7 <= b.length) {
-    if (b[i] !== 0xFF || (b[i + 1] & 0xF0) !== 0xF0) return null;
-    const rate = ADTS_RATES[(b[i + 2] >> 2) & 0x0F];
-    const len = ((b[i + 3] & 0x03) << 11) | (b[i + 4] << 3) | (b[i + 5] >> 5);
-    if (!rate || len < 7) return null;
-    secs += (((b[i + 6] & 0x03) + 1) * 1024) / rate;
-    i += len;
-  }
-  return i === 0 ? null : secs;
+function adtsMeter() {
+  let tail = Buffer.alloc(0), skip = 0, secs = null, broken = false;   // skip: bytes of the last frame still to come
+  return { add(chunk) {
+    if (broken) return null;
+    const b = tail.length ? Buffer.concat([tail, chunk]) : chunk;
+    let i = skip;
+    while (i + 7 <= b.length) {
+      const rate = ADTS_RATES[(b[i + 2] >> 2) & 0x0F];
+      const len = ((b[i + 3] & 0x03) << 11) | (b[i + 4] << 3) | (b[i + 5] >> 5);
+      if (b[i] !== 0xFF || (b[i + 1] & 0xF0) !== 0xF0 || !rate || len < 7) { broken = true; return null; }
+      secs = (secs || 0) + (((b[i + 6] & 0x03) + 1) * 1024) / rate;
+      i += len;
+    }
+    tail = b.subarray(Math.min(i, b.length));
+    skip = Math.max(0, i - b.length);
+    return secs;
+  } };
 }
+const adtsSeconds = (buffers) => adtsMeter().add(Buffer.isBuffer(buffers) ? buffers : Buffer.concat(buffers));
 
 // How long a stream spent PAUSED, timed from when its P and R frames arrive (they carry no payload). A
 // paused recording's file holds only the time it was recording, while the device reports its length as
@@ -113,7 +120,7 @@ const SENT_KEEP_MS = 60 * 60 * 1000;
 class BrokenStreams {
   constructor({ graceMs = RECOVER_GRACE_MS, keepMs = SENT_KEEP_MS } = {}) {
     this.graceMs = graceMs; this.keepMs = keepMs;
-    this.sentIds = new Set();      // streams a command has named
+    this.sentIds = new Map();      // stream id -> how many sends naming it stand
     this.recoveredAs = new Map();  // stream id -> the request the hub recovered from it
     this.waiting = new Set();      // streams inside their grace
   }
@@ -122,13 +129,17 @@ class BrokenStreams {
   _expire(fn) { setTimeout(fn, this.keepMs).unref(); }
   // A command named this stream. Returns the request recovered from it earlier, or null.
   sent(id) {
-    this.sentIds.add(id);
+    this.sentIds.set(id, (this.sentIds.get(id) || 0) + 1);
     this._expire(() => this.sentIds.delete(id));
     return this.recoveredAs.get(id) || null;
   }
   // That command came to nothing: the audio never reached the hub (it answered 409 for the clip, or the
-  // upload died on the way). The stream is again all there is, until a command names it with the audio.
-  unsent(id) { this.sentIds.delete(id); }
+  // upload died on the way). Counted, because a resend of the same clip may stand while the first copy dies;
+  // with none standing, the stream is again all there is until a command names it with the audio.
+  unsent(id) {
+    const n = (this.sentIds.get(id) || 0) - 1;
+    if (n > 0) this.sentIds.set(id, n); else this.sentIds.delete(id);
+  }
   // The stream broke. `recover()` runs after the grace unless a command names the stream first; it
   // resolves to the recovered request's id (or null when nothing was enqueued). `skipped()` runs instead
   // when the watch sent the recording itself.
@@ -161,4 +172,4 @@ function endedBy(events, liveId) {
   return null;
 }
 
-module.exports = { FrameReader, endOf, adtsSeconds, PauseClock, BrokenStreams, endedBy, LOST_GAP_MS, RECOVER_GRACE_MS };
+module.exports = { FrameReader, endOf, adtsMeter, adtsSeconds, PauseClock, BrokenStreams, endedBy, LOST_GAP_MS, RECOVER_GRACE_MS };

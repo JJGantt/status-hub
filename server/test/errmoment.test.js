@@ -1,10 +1,12 @@
 'use strict';
-// A masked "Script error." says nothing itself, so its report carries what the page was doing
+// Every page error carries what the page was doing, which for a masked "Script error." is all there is
 // (public/errmoment.js), through the hub to the ops responder as `context.doing`. A real script from another
 // origin throws in the hub's real page in a headless Chrome.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
 const h = require('./harness');
 const { CHROME, opts, sleep, js, tap, open, close } = require('./phonepage');
 
@@ -47,9 +49,19 @@ test('a masked error reaches the responder with the view, the last press and the
   assert.doesNotMatch(r.context.doing, /token|private/);
 });
 
-test('an error of the page\'s own keeps its stack and carries no description', opts, async () => {
+test('an error of the page\'s own keeps its stack and says what came before it', opts, async () => {
   await js(`setTimeout(() => { throw new Error('own fault') }, 0)`);
   const r = await reported('Uncaught Error: own fault');
   assert.ok(r.stack);
-  assert.equal(r.context.doing, undefined);
+  assert.match(r.context.doing, /before it: .*press button#probe/);
+});
+
+test('a failure inside the bundle names the source file and line, and the requests before it', opts, async () => {
+  await js(`fetch('/api/no-such-route?token=abc').catch(() => {})`);
+  const r = await reported('request failed: GET /api/no-such-route: HTTP 404');
+  const line = fs.readFileSync(path.join(__dirname, '../public/shared.js'), 'utf8').split('\n').findIndex((l) => l.includes("new Error('sent from')")) + 1;
+  assert.match(r.stack, new RegExp(`public/shared\\.js:${line}:`));
+  assert.doesNotMatch(r.stack, /\/dist\//);
+  assert.match(r.context.doing, /GET \/api\/no-such-route 404/);
+  assert.doesNotMatch(r.context.doing, /token/);
 });

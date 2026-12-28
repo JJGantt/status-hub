@@ -143,7 +143,7 @@ enqueued too — a command run twice is the price of never dropping the end of o
 A native recording whose stream went silent in state `rec`, with no `nativerec-end` beside its
 `nativerec-start` in `client_log` and the app's launch lines (`watch-link` `activated`) soon after, is the
 app process ending mid-recording. If it crashed or hung, its `app-crash` / `app-hang` line arrives when the
-app next launches (`apps/Sources/Diagnostics.swift`); with none, it was swiped away or killed for memory.
+app next launches (`apps/Shared/CrashReport.swift`); with none, it was swiped away or killed for memory.
 
 ## The speaker button
 

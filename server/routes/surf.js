@@ -7,6 +7,7 @@ const express = require('express');
 const ops = require('../lib/report');
 const { shareRuns } = require('../lib/atmost');
 const { createSurfLog } = require('../lib/surflog');
+const { createWebStack } = require('../lib/webstack');
 const { getTZ, localDate, nowNaiveLocal } = require('../lib/dates');
 const { getWeather } = require('../lib/weather');
 const { fail } = require('../lib/httpfail');
@@ -620,8 +621,8 @@ module.exports = function (ctx) {
     try { res.write('event: surf\ndata: ' + JSON.stringify(await surfLive()) + '\n\n'); } catch (e) { console.error('[surf] first live frame failed:', e); }
   });
   // The surf app's own failures (lib/surflog.js): public, because that app has no credential.
-  const surfLog = createSurfLog({ report: ops.report, occurrence: ops.occurrence });
-  pub.post('/api/surf/log', express.json({ limit: '16kb' }), (req, res) => { surfLog(req.body); res.sendStatus(204); });
+  const surfLog = createSurfLog({ report: ops.report, occurrence: ops.occurrence, places: createWebStack().places });
+  pub.post('/api/surf/log', express.json({ limit: '1mb' }), (req, res) => { surfLog(req.body); res.sendStatus(204); });
   // The surf app's page (surf-app repo): the live readings and the surf heat map, full screen.
   pub.get('/surf', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');

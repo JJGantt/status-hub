@@ -16,7 +16,8 @@ function keepRow(l, now = Date.now()) {
   if (!l || !l.ev) return null;
   const pageOccurrence = l.src === 'web' && l.ev === 'occurrence';
   if (!pageOccurrence && !(SOURCES.has(l.src) && !SKIP.has(l.ev))) return null;
-  const { src, ev, t, ...data } = l;
+  // What the device knew at a failure (`diagnostic`, a `stack`) is the responder's, on its error row.
+  const { src, ev, t, diagnostic, stack, ...data } = l;
   const at = Date.parse(t);
   // Every row names its time (a batch insert needs the same keys in every row): the device's own clock
   // when it sent one, which is when it happened rather than when it got here.

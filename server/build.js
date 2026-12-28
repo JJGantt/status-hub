@@ -12,12 +12,22 @@
 // Runs inside the Docker build, so the bundle can never be stale against the source it was built
 // from. Local: `npm run build` before `npm start`.
 const esbuild = require('esbuild');
-const { readdirSync, rmSync, mkdirSync, writeFileSync, renameSync } = require('fs');
+const { createHash } = require('crypto');
+const { readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync, renameSync } = require('fs');
 const path = require('path');
 
 const PAGES = path.join(__dirname, 'public', 'pages');
 const OUT = path.join(__dirname, 'public', 'dist');
 const entries = readdirSync(PAGES).filter((f) => f.endsWith('.js')).map((f) => path.join(PAGES, f));
+
+// Which source the bundles came from: the pages send it with an error, and lib/webstack.js reads the error's frames
+// only when it is this server's own. From the source, so two builds of one source have one id.
+const PUBLIC = path.join(__dirname, 'public');
+const hash = createHash('sha1');
+for (const f of readdirSync(PUBLIC, { recursive: true }).map(String).filter((f) => f.endsWith('.js') && !f.startsWith('dist')).sort()) {
+  hash.update(f).update(readFileSync(path.join(PUBLIC, f)));
+}
+const id = hash.digest('hex').slice(0, 12);
 
 // Each file is written beside its place and renamed into it: a page can be loading from this folder while a
 // build runs (test files run in parallel and each builds), and must find every bundle, whole, at every moment.
@@ -42,6 +52,7 @@ esbuild.build({
   format: 'esm',
   target: 'safari16',        // the floor is the user's phone and the Pi's kiosk browser
   minify: true,
+  define: { HUB_BUILD: JSON.stringify(id) },
   sourcemap: true,           // the minified frame in a console error still names the real file and line
   logLevel: 'info',
-}).then(publish).catch((e) => { if (!e.errors) console.error(e); process.exit(1); });
+}).then(({ outputFiles }) => publish({ outputFiles: [...outputFiles, { path: path.join(OUT, 'build.id'), contents: id }] })).catch((e) => { if (!e.errors) console.error(e); process.exit(1); });

@@ -5,7 +5,7 @@ import { openHandoff } from './handoff.js';
 import { handoffLink } from './handofflink.js';
 import { openImage } from './imgview.js';
 import { requestFailureVerdict } from './reqfail.js';
-import { watchMoment, describeMoment } from './errmoment.js';
+import { watchMoment, describeMoment, noteStep } from './errmoment.js';
 
 // One line for the hub's client log. A beacon the phone has no network for is gone without a word, so while the
 // phone is offline the line waits on the device and goes up when the network is back or the page next loads.
@@ -33,10 +33,12 @@ sendHeld();
 // it to the ops responder (health/responder). Here, in the first module every page evaluates, so it is
 // listening before anything else can throw; a beacon, so a page on its way out still gets it sent.
 // `page` names a different page when the error is a framed one's (public/pageframe.js).
-export function reportPageError(message, stack, page = location.pathname, detail = '') {
+// `build` is the bundle's id, which the hub needs to read a minified stack back to its lines (lib/webstack.js).
+const BUILD = typeof HUB_BUILD === 'string' ? HUB_BUILD : 'source';
+export function reportPageError(message, stack, page = location.pathname, detail = describeMoment()) {
   try {
     logLine({ src: 'web', ev: 'error', page, msg: String(message).slice(0, 500),
-      stack: String(stack || '').slice(0, 2000), ...(detail ? { detail } : {}), t: new Date().toISOString() });
+      stack: String(stack || '').slice(0, 12000), build: BUILD, ...(detail ? { detail } : {}), t: new Date().toISOString() });
   } catch (_) { /* nothing left to report it with */ }
 }
 // A failure the page handles by itself, or one a frozen page causes: counted by the responder, raised only
@@ -56,9 +58,9 @@ export function reportPageOccurrence(message, detail) {
 let wokeAt = 0, frozeFor = 0;
 export function noteWake(frozenMs) { wokeAt = Date.now(); frozeFor = frozenMs; }
 watchMoment();
-// An error with no error object (a masked "Script error.") carries what the page was doing instead.
-addEventListener('error', (e) => reportPageError(e.message || 'error', e.error && e.error.stack, location.pathname,
-  e.error ? '' : describeMoment()));
+// The handler's own file and line stand in for a stack when the error has none.
+addEventListener('error', (e) => reportPageError(e.message || 'error',
+  (e.error && e.error.stack) || (e.filename ? `at ${e.filename}:${e.lineno}:${e.colno}` : '')));
 addEventListener('unhandledrejection', (e) => reportPageError((e.reason && e.reason.message) || String(e.reason), e.reason && e.reason.stack));
 
 // A caught failure is reported too: `console.error` is how every module here says one, so it reaches
@@ -97,7 +99,7 @@ window.fetch = async (input, init) => {
   // The hub never answered, so this is the connection: the phone's network dropping every request in
   // flight at once while the hub keeps serving. A card refetches on its next update, so it is counted
   // under one fingerprint, raised past its watch; a hub that is really down is caught by its own beat.
-  const startedAt = Date.now();
+  const startedAt = Date.now(), from = new Error('sent from');
   const say = (why, noAnswer, status) => {
     if (!watched) return;
     lastRequestFailure = { why, at: Date.now() };
@@ -107,13 +109,15 @@ window.fetch = async (input, init) => {
     else if (verdict === 'frozen') reportPageOccurrence(`request failed after the page was frozen ${Math.round(frozeFor / 1000)}s: ${method} ${url.pathname}: ${why}`);
     else if (verdict === 'server') reportPageOccurrence(`reading a ${status} answer failed: ${why}`, `${method} ${url.pathname}`);
     else if (verdict === 'noanswer') reportPageOccurrence(`request got no answer from the network: ${why}`, `${method} ${url.pathname}`);
-    else if (verdict === 'error') reportPageError(`request failed: ${method} ${url.pathname}: ${why}`);
+    else if (verdict === 'error') reportPageError(`request failed: ${method} ${url.pathname}: ${why}`, from.stack);
   };
   let r;
   try { r = await pageFetch(input, init); } catch (e) {
+    if (watched) noteStep(`${method} ${url.pathname} ${e && e.name === 'AbortError' ? 'given up' : 'failed'}`);
     if (!(e && e.name === 'AbortError')) say(e && e.message || String(e), e instanceof TypeError);
     throw e;
   }
+  if (watched) noteStep(`${method} ${url.pathname} ${r.status}`);
   // Reading the answer fails too: a body cut mid-stream by a suspend parses as truncated JSON ("The string did
   // not match the expected pattern"). It goes through the same rule as the request's own failure, and the
   // call site's console.error for it is then held to the console like any other.

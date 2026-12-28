@@ -13,6 +13,7 @@ const { clientFailure, SOURCES: CLIENT_FAIL_SOURCES } = require('../lib/clientfa
 const { createFloodGuard } = require('../lib/clientflood');
 const { keepRow } = require('../lib/clientkeep');
 const { createResendGuard } = require('../lib/clientresend');
+const { createWebStack } = require('../lib/webstack');
 const { vanishedRecordings, RECORD_EVENTS } = require('../lib/outcomes');
 const { FrameReader, endOf, adtsSeconds, PauseClock, BrokenStreams, endedBy, RECOVER_GRACE_MS } = require('../lib/livestream');
 const { EndCheck, settingsFrom: endSettingsFrom } = require('../lib/liveend');
@@ -843,8 +844,9 @@ module.exports = function (ctx) {
   // A batch stored once and sent again because its answer was lost loses the lines already stored
   // (lib/clientresend.js), so a failure in it is not reported twice.
   const resent = createResendGuard();
+  const webStack = createWebStack();   // a page's minified frames, read back to the source
 
-  gated.post('/api/clientlog', express.json({ limit: '256kb' }), async (req, res) => {
+  gated.post('/api/clientlog', express.json({ limit: '2mb' }), async (req, res) => {
     const b = req.body || {};
     // The watch's battery rides its batches (lib/watchbattery.js); a failed store never fails the log.
     if (b.battery && watchBattery) watchBattery.ingest(b.battery);
@@ -862,14 +864,15 @@ module.exports = function (ctx) {
       const keep = [];
       for (const l of lines) {
         if (!admitClientLine(l)) continue;
-        try { console.log('[clientlog]', JSON.stringify(l).slice(0, 900)); } catch (_) {}
+        const { diagnostic, stack, ...said } = l;
+        try { console.log('[clientlog]', JSON.stringify(said).slice(0, 900)); } catch (_) {}
         if (l.ev === 'alarmclock' || l.ev === 'tvring') noteRinger(l, req);
         // A client's own error, sent by the page's global handler (public/shared.js) or by an app, is
         // reported as that client's, not the hub's. The watch's, the phone's and the TV's are decided by lib/clientfail.js.
         if (l.ev === 'error' && !CLIENT_FAIL_SOURCES.has(l.src)) {
           ops.report(String(l.msg || 'client error'), { machine: 'client', service: `${l.src || 'unknown'}${l.page ? `:${l.page}` : ''}`,
-            stack: l.stack ? String(l.stack) : undefined,
-            context: { ua: req.headers['user-agent'], ...(l.detail ? { doing: String(l.detail).slice(0, 400) } : {}) } });
+            stack: l.stack ? webStack.resolve(l.stack, l.build) : undefined,
+            context: { ua: req.headers['user-agent'], at: l.t, build: l.build, ...(l.detail ? { doing: String(l.detail).slice(0, 3000) } : {}) } });
         }
         // A page's counted failure (public/shared.js reportPageOccurrence): kept and counted, raised only past its watch.
         if (l.ev === 'occurrence' && l.src === 'web') {
@@ -879,7 +882,7 @@ module.exports = function (ctx) {
         // can reach the hub again, stamped with its own time.
         const clientFail = clientFailure(l);
         if (clientFail) (clientFail.occurrence ? ops.occurrence : ops.report)(clientFail.message,
-          { machine: 'client', service: clientFail.service, context: clientFail.context });
+          { machine: 'client', service: clientFail.service, context: clientFail.context, stack: clientFail.stack, diagnostic: clientFail.diagnostic, trusted: clientFail.trusted });
         // The phone's voice outbox: an upload that failed, or one that went through only on a later attempt
         // (voice-send-late, which carries the first failure — the failure's own beacon is often lost,
         // because a page suspended mid-upload cannot send one). A network failure with the clip kept, and

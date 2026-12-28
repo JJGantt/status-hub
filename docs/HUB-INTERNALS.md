@@ -1935,17 +1935,28 @@ time since shown, last control pressed, view, frames), which the incident shows 
 counted by the responder, which stores the message alone, and kept 14 days in `client_log` (`src = 'web'`)
 with which request it was in `data->>'detail'` (`lib/clientkeep.js`). The iPhone app's native failures go
 through `ClientLog.fail` (`apps/Shared/ClientLog.swift`, app and widgets, held in an outbox until the hub
-has them), and the app's own crashes, hangs and CPU or disk kills, which iOS hands to MetricKit on the next
-launch, as `app-crash` / `app-hang` / `app-cpu-exception` / `app-disk-exception` (`apps/Sources/Diagnostics.swift`;
-a memory kill leaves no diagnostic). The watch's go through `Hub.fail`, and the bedroom TV's companion app's
+has them), each with a `diagnostic`: the chain of errors, the file and line that reported it and the last steps before
+it (`apps/Shared/CrashReport.swift`, a copy of the health repo's `responder/report/ios`, edited there). How an earlier
+run ended is one too, sent at the next launch: `app-crash` / `app-hang` / `app-cpu` / `app-disk`, with the stacks, and
+`app-ended` for one that stopped in front with nothing said (a memory or watchdog kill), with the steps only. The
+responder reads the stacks back to lines with the symbols `keep-symbols` stores for every build (`apps/tools/testflight.sh`
+and both iOS workflows, which stop without it). `lib/clientfail.js` passes a `diagnostic` on, and `lib/clientkeep.js`
+leaves it out of the stored row. The watch's go through `Hub.fail`, and the bedroom TV's companion app's
 through `Report` (google-tv `app/.../Report.java`, `src: tv`, held in an outbox until the hub has them;
 google-tv docs/VOICE.md § Failures). `lib/clientfail.js` decides which phone, watch and TV lines are
 failures — marked `level: error` or named `…-failed` / `…-broken`, never by a list of events.
 
+**A page error's stack is read back to source on the hub** (`lib/webstack.js`): the page sends its build id (`HUB_BUILD`,
+a hash of the bundle `build.js` stamps), and when that is the build this hub serves, the bundle's own map turns each
+minified frame into `public/<file>.js:line`. A page left open across a deploy keeps its raw frames and says which build it
+was. Every page error also carries the last 40 presses, views and requests (`noteStep`), and a failed request the stack of
+the code that made it.
+
 **The surf app has its own route, `POST /api/surf/log`, because it has no credential** and everything
 else here needs one. It is public, so `lib/surflog.js` passes on nothing a caller wrote: a line is a place and
 an event from its lists plus a few numbers, the sentence is built on the hub, an event not on the list is
-reported as `unlisted`, and at most 30 an hour reach the responder. A new failure in that app needs a line in
+reported as `unlisted`, and at most 30 an hour reach the responder. Its `diagnostic` (as above) goes on unmarked, so the
+responder rebuilds every field by its shape and keeps no words from it. A new failure in that app needs a line in
 `EVENTS`.
 
 A device logging in a loop raises nothing that way, since its lines are plain, so `lib/clientflood.js`

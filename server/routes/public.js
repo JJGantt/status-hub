@@ -265,7 +265,7 @@ module.exports = function (ctx) {
   });
   // {failures: [{at, device, build, kind, tool?, error, interaction_id}]}: every failed step on the owner's
   // phone or watch, which has no reporter of its own (lib/menufail.js). The app keeps them until this answers.
-  pub.post('/api/cg/failures', express.json({ limit: '1mb' }), (req, res) => {
+  pub.post('/api/cg/failures', express.json({ limit: '2mb' }), (req, res) => {
     if (!cgOwner(req)) return res.status(401).json({ error: 'unauthorized' });
     const sent = (req.body || {}).failures;
     if (!Array.isArray(sent)) return res.status(400).json({ error: 'failures' });
@@ -274,7 +274,7 @@ module.exports = function (ctx) {
       if (!failure) continue;
       console.log('[cg-failure]', failure.message);
       (failure.occurrence ? ops.occurrence : ops.report)(failure.message,
-        { machine: 'client', service: 'menu-app', context: failure.context });
+        { machine: 'client', service: 'menu-app', context: failure.context, diagnostic: failure.diagnostic, trusted: failure.trusted });
     }
     res.status(204).end();
   });

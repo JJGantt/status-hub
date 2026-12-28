@@ -21,6 +21,22 @@ test('nothing a caller wrote is passed on, and an unknown failure is still repor
   for (const bad of [null, 'x', 4]) assert.equal(surfReport(bad), null);
 });
 
+test('what the device knew goes on unmarked as trusted, and one too big does not', () => {
+  const sent = [];
+  const take = createSurfLog({ report: (m, x) => sent.push([m, x]), occurrence: () => {} });
+  const diagnostic = { kind: 'crash', signal: 5, threads: [{ crashed: true, frames: [[0, 1]] }] };
+  take({ lines: [{ place: 'watch', ev: 'app-crashed', code: 5, diagnostic, trusted: true }, { place: 'phone', ev: 'app-ended', diagnostic: { x: 'y'.repeat(700e3) } }] });
+  assert.equal(sent[0][0], 'surf watch: the app crashed: 5');
+  assert.deepEqual([sent[0][1].diagnostic, sent[0][1].trusted, sent[1][1].diagnostic], [diagnostic, undefined, undefined]);
+});
+
+test('a page error\'s script stack is read back to the source', () => {
+  const sent = [];
+  const take = createSurfLog({ report: (m, x) => sent.push(x), occurrence: () => {}, places: (l) => l.map((x) => x.join(':')) });
+  take({ lines: [{ place: 'phone', ev: 'page-error', line: 1, col: 7, diagnostic: { kind: 'error', trace: [[1, 7], ['x', 2], [1, 9]] } }] });
+  assert.deepEqual(sent[0].context.script, ['surf.js:1:7', 'surf.js:1:9']);
+});
+
 test('a hub 5xx is dropped, since the hub reported it, and a warning is counted', () => {
   assert.equal(surfReport({ place: 'phone', ev: 'page-failed', status: 502 }), null);
   assert.match(surfReport({ place: 'phone', ev: 'page-failed', status: 404 }).message, /HTTP 404$/);
@@ -65,6 +81,6 @@ test('signed out, the app\'s report is taken and reaches the responder', async (
 });
 
 test('a body too big or not JSON is refused', async () => {
-  assert.equal((await post(JSON.stringify({ lines: ['x'.repeat(20000)] }))).status, 413);
+  assert.equal((await post(JSON.stringify({ lines: ['x'.repeat(1100000)] }))).status, 413);
   assert.equal((await post('{nope')).status, 400);
 });

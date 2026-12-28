@@ -105,3 +105,12 @@ test('the end listener losing its connection is counted; refused by the hub it i
   const refused = l('status(400)');
   assert.ok(refused && !refused.occurrence);
 });
+
+test('what the device knew goes with a failure, apart from its fields, and never with a counted one', () => {
+  const diagnostic = { kind: 'crash', signal: 5 };
+  const r = clientFailure(w('app-crash', { level: 'error', diagnostic }));
+  assert.equal(r.message, 'watch app-crash');
+  assert.deepEqual([r.diagnostic, r.trusted, r.context.fields], [diagnostic, true, undefined]);
+  assert.equal(clientFailure(w('x-failed', { level: 'warn', diagnostic })).diagnostic, undefined);
+  assert.equal(clientFailure({ src: 'tv', ev: 'app-crash', level: 'error', error: 'java.lang.Error', stack: 'at A.b(A.java:3)' }).stack, 'at A.b(A.java:3)');
+});

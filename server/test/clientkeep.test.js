@@ -35,3 +35,7 @@ test('a line with no readable time is stamped when it arrived', () => {
   assert.equal(keepRow({ src: 'phone', ev: 'x' }, now).at, T);
   assert.equal(keepRow({ src: 'phone', ev: 'x', t: 'nonsense' }, now).at, T);
 });
+
+test('what the device knew at a failure is not kept a second time here', () => {
+  assert.deepEqual(keepRow({ src: 'phone', ev: 'app-crash', diagnostic: { kind: 'crash' }, stack: 'x', signal: 5, t: T }).data, { signal: 5 });
+});

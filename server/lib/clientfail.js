@@ -61,11 +61,16 @@ function clientFailure(l) {
     message = `${who} ${l.via === 'control' ? 'door control' : 'door sheet'} ${ev === 'door-set-failed' ? 'could not set' : 'could not read'} the lock: ${clip(l.error)}`;
   } else {
     // Every other field the line carried goes with it: they are what the watch knew at that moment.
-    const { src, ev: _e, t, build, level, error, why: _w, msg, page, ...rest } = l;
+    const { src, ev: _e, t, build, level, error, why: _w, msg, page, diagnostic: _d, stack: _s, ...rest } = l;
     message = `${who} ${ev}${page ? ` (${page})` : ''}${why ? `: ${clip(why)}` : ''}`;
     if (Object.keys(rest).length) context.fields = rest;
   }
-  return occurrence ? { service: who, message, context, occurrence } : { service: who, message, context };
+  if (occurrence) return { service: who, message, context, occurrence };
+  // The errors under it, where it was reported and the steps before it; for a crash, its threads (health
+  // responder/README.md § Crash reports). Trusted: only the owner's devices hold a login to this route.
+  // The TV app sends its stack as text (`stack`).
+  return { service: who, message, context, ...(typeof l.stack === 'string' ? { stack: l.stack.slice(0, 30000) } : {}),
+    ...(l.diagnostic && typeof l.diagnostic === 'object' ? { diagnostic: l.diagnostic, trusted: true } : {}) };
 }
 
 module.exports = { clientFailure, SOURCES };

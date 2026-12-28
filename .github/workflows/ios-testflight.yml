@@ -144,6 +144,15 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD" \
             archive 2>&1 | tail -40
 
+      # What reads a crash of this build back to its line (health repo, responder/README.md § Crash reports). The
+      # token can only add symbols. A build whose symbols could not be kept is not uploaded.
+      - name: Keep the crash symbols
+        env:
+          SYMBOLS_TOKEN: ${{ secrets.SYMBOLS_TOKEN }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $SYMBOLS_TOKEN" https://ops-responder.fly.dev/symbols/tool -o /tmp/keep-symbols
+          node /tmp/keep-symbols /tmp/StatusHub.xcarchive
+
       - name: Export the ipa
         run: |
           cat > /tmp/ExportOptions.plist <<PLIST

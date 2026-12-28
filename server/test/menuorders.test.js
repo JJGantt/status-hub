@@ -10,6 +10,14 @@ const path = require('node:path');
 const h = require('./harness');
 const { menuFailure } = require('../lib/menufail');
 
+test('what the app knew goes on with its failure, trusted behind the owner check, and only when it is an object', () => {
+  const diagnostic = { kind: 'crash', signal: 5, threads: [] };
+  const f = menuFailure({ kind: 'app_crash', device: 'watch', error: 'signal 5', diagnostic });
+  assert.deepEqual([f.diagnostic, f.trusted, f.occurrence], [diagnostic, true, false]);
+  assert.match(f.message, /^menu watch app_crash: signal 5/);
+  assert.equal(menuFailure({ kind: 'x', error: 'y', diagnostic: 'words' }).diagnostic, undefined);
+});
+
 const spool = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'menu-orders-')), 'spool.jsonl');
 const ROW = '11111111-1111-4111-8111-111111111111';
 const ROW2 = '22222222-2222-4222-8222-222222222222';

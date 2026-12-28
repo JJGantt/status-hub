@@ -1376,6 +1376,11 @@ shows the build it started on.
 failure when it carries `level: error` (`Hub.fail`), is the `error` line, or is named `…-failed` /
 `…-broken`. So a new way for something to not happen is `Hub.fail("<what>-failed", …)`, and nothing on
 the server has to name it. A plain `Hub.log` is only for a retry or fallback already handling it.
+- **A failure carries what the watch knew**: the errors under it, the file and line of the `Hub.fail`, and the last steps
+  (every logged line and request is one). Pass the error itself as `error`, not its text, or the chain is lost.
+- **A crash of the watch app is `app-crash` at its next launch**, with the stack of the thread that crashed, written by a
+  signal handler because watchOS has no MetricKit. A run that stopped in front with nothing said is `app-ended`, with its
+  steps and no stack: watchOS ending the app, or a stack overflow. Hangs and the other threads are not reported at all.
 - **Every request through `Hub.call` that fails is a `request-failed` line**, made by the transport, so
   a `try?` at a call site is reported too (a cancelled task and a missing token are not). Its decode
   failing is `decode-failed`. The call site's own line for the same error, within three seconds, is
@@ -1408,8 +1413,8 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
   checked. Each drop is counted as an occurrence; a resend across a hub restart still gets through twice.
 - **Watchset** (`Packages/Watchset`) reports through `WatchsetHost.fail`, which lands in this log with
   `page: watchset`; its requests use their own session, so it says each failure itself.
-- **The widget extension** has no outbox: its only request is the door, and `DoorAPI.report` posts a
-  failure straight to `/api/clientlog`.
+- **The widget extension**'s only request is the door. `DoorAPI.report` posts a failure to `/api/clientlog` and keeps
+  it (`door_log_outbox`) until the hub has it; a crash of the extension goes the same way when it next runs.
 
 | event | what it says |
 |---|---|

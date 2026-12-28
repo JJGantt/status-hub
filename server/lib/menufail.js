@@ -28,6 +28,8 @@ function menuFailure(f) {
     context: { at: clip(f.at, 40), build: clip(f.build, 20), interaction: clip(f.interaction_id, 36),
       look: 'app_logs where interaction_id is that one (Menu CLAUDE.md, app_logs)' },
     occurrence: NETWORK.test(error),
+    // What the app knew (its CrashReport), as it came: the responder rebuilds it. Trusted, behind the owner's token.
+    ...(f.diagnostic && typeof f.diagnostic === 'object' ? { diagnostic: f.diagnostic, trusted: true } : {}),
   };
 }
 

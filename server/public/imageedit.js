@@ -216,33 +216,13 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 // ---- an edit ---------------------------------------------------------------------------------------------
-const surface = (w, h, cs = 'srgb') => {
+const surface = (w, h, cs) => {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const x = c.getContext('2d', { colorSpace: cs });
-  x.imageSmoothingQuality = 'high';
   return [c, x];
 };
 const painted = () => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok)));
-/** The box as it is sent: enlarged or reduced to the plan's size, and mirrored out where the shape is too long. */
-async function cutOut(r, plan) {
-  const part = await createImageBitmap(canvas, r.x, r.y, r.w, r.h, { resizeWidth: plan.w, resizeHeight: plan.h, resizeQuality: 'high' });
-  const [c, x] = surface(plan.W, plan.H);
-  const tile = (i, j) => {              // the (i, j)th copy out from the box, flipped every other one
-    x.save();
-    x.translate(plan.x + i * plan.w + (i & 1 ? plan.w : 0), plan.y + j * plan.h + (j & 1 ? plan.h : 0));
-    x.scale(i & 1 ? -1 : 1, j & 1 ? -1 : 1);
-    x.drawImage(part, 0, 0);
-    x.restore();
-  };
-  const ni = Math.ceil(plan.x / plan.w), nj = Math.ceil(plan.y / plan.h);
-  for (let i = -ni; i <= ni; i++) for (let j = -nj; j <= nj; j++) tile(i, j);
-  part.close();
-  const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.95));
-  const url = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
-  return url.slice(url.indexOf(',') + 1);
-}
-
 let worker = null, asked = 0;
 const answers = new Map();
 function work(op, msg = {}, transfer = []) {
@@ -306,7 +286,7 @@ async function apply() {
   const gone = () => job !== mine;
   try {
     await painted();                    // the spinner is on screen before the cutting starts
-    const plan = sendPlan(r.w, r.h), image = await cutOut(r, plan);
+    const plan = sendPlan(r.w, r.h), { image } = await work('cut', { r, plan });
     if (gone()) return;
     const res = await ask('/api/image-edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: words.value.trim(), image }) });
     const { id } = await res.json();

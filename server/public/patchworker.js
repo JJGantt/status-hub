@@ -11,6 +11,23 @@ const OPS = {
     ctx.drawImage(photo, 0, 0);
     photo.close();
   },
+  // The box as it is sent: enlarged or reduced to the plan's size, and mirrored out where the shape is too long.
+  async cut({ r, plan }) {
+    const part = await createImageBitmap(ctx.canvas, r.x, r.y, r.w, r.h, { resizeWidth: plan.w, resizeHeight: plan.h, resizeQuality: 'high' });
+    const c = new OffscreenCanvas(plan.W, plan.H), x = c.getContext('2d');
+    const tile = (i, j) => {            // the (i, j)th copy out from the box, flipped every other one
+      x.save();
+      x.translate(plan.x + i * plan.w + (i & 1 ? plan.w : 0), plan.y + j * plan.h + (j & 1 ? plan.h : 0));
+      x.scale(i & 1 ? -1 : 1, j & 1 ? -1 : 1);
+      x.drawImage(part, 0, 0);
+      x.restore();
+    };
+    const ni = Math.ceil(plan.x / plan.w), nj = Math.ceil(plan.y / plan.h);
+    for (let i = -ni; i <= ni; i++) for (let j = -nj; j <= nj; j++) tile(i, j);
+    part.close();
+    const url = new FileReaderSync().readAsDataURL(await c.convertToBlob({ type: 'image/jpeg', quality: 0.95 }));
+    return { image: url.slice(url.indexOf(',') + 1) };
+  },
   // The model's picture, cut and scaled to the box, worked into what the photo has there. Nothing is changed yet: the
   // page puts it in with `put`, unless the edit was stopped meanwhile.
   async patch({ blob, plan, r, open }) {

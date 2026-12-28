@@ -12,8 +12,9 @@ here is ever shown on or uploaded to a frame. The one thing in common is the Cha
 
 1. **The page** (`public/imageedit.js`, `image-edit.html`) keeps the photo to itself, on a canvas at full size. That canvas is off
    screen (one that big is rescaled for every frame); what shows is a copy 2048 px long, or the
-   photo itself once zoomed in past that, with each edit laid on it. Apply
-   cuts out the box, scales it to 1536 px on its long side and posts it with the words to `POST /api/image-edit`.
+   photo itself once zoomed in past that, with each edit laid on it. On Apply
+   its worker (step 5) cuts out the box and scales it to 1536 px on its long side, and the page posts it with the words to
+   `POST /api/image-edit`. The scaling holds whichever thread does it, about 50 ms on a slow machine, so it stays off the page's.
 2. **The hub** (`server/routes/imageedit.js`) stores the part in the private `image-edits` bucket as `<id>-in.jpg`
    and writes a `home_requests` row, kind `image_edit`, with the same id.
 3. **The Mac** (data-layer `src/imageEdit.ts`, in the home agent) runs Codex's image tool on it and stores

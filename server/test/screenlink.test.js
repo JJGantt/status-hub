@@ -40,7 +40,7 @@ const STUB = `(() => {
 const LAST = 'window.__pcs[window.__pcs.length-1]';
 const VEIL = `document.querySelector('.scr-veil').classList.contains('on')`;
 const LIVE = `!!document.querySelector('.scr-veil') && !${VEIL} && ${LAST}.connectionState === 'connected'`;
-const key = () => js(`[...document.querySelectorAll('.scr button')].find((b)=>b.textContent==='Esc').click()`);
+const key = () => js(`[...document.querySelectorAll('.scr button')].find((b)=>b.textContent==='esc').click()`);
 const keys = (i) => js(`window.__pcs[${i}].sent.filter((m)=>m.t==='key').length`);
 
 let supa, hub;
@@ -122,7 +122,7 @@ test('a start cut by the page being suspended is reported on, and leaves the nex
 test('closing the view keeps the connection until the Mac has heard the bye, or 2 s', opts, async () => {
   const shut = async () => {
     const i = await js('window.__pcs.length - 1');
-    await js(`[...document.querySelectorAll('.scr button')].find((b)=>b.textContent==='Close').click()`);
+    await js(`[...document.querySelectorAll('.scr button')].find((b)=>b.getAttribute('aria-label')==='Close').click()`);
     assert.equal(await js(`window.__pcs[${i}].sent.at(-1).t`), 'bye');
     await sleep(300);
     assert.equal(!!(await js(`window.__pcs[${i}].closed`)), false);

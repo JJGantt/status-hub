@@ -1378,9 +1378,10 @@ failure when it carries `level: error` (`Hub.fail`), is the `error` line, or is 
 the server has to name it. A plain `Hub.log` is only for a retry or fallback already handling it.
 - **A failure carries what the watch knew**: the errors under it, the file and line of the `Hub.fail`, and the last steps
   (every logged line and request is one). Pass the error itself as `error`, not its text, or the chain is lost.
-- **A crash of the watch app is `app-crash` at its next launch**, with the stack of the thread that crashed, written by a
-  signal handler because watchOS has no MetricKit. A run that stopped in front with nothing said is `app-ended`, with its
-  steps and no stack: watchOS ending the app, or a stack overflow. Hangs and the other threads are not reported at all.
+- **A crash of the watch app is `app-ended` at its next launch**, with its steps and no stack: watchOS has no MetricKit,
+  and a real watch ends an app the moment it asks to handle a crash signal. Only an exception is `app-crash`, with the stack
+  of where it was thrown. A run that died before it had finished starting is `app-ended` with `front` false. The stack is in
+  the crash log the watch hands the phone: health `responder/bin/phone-crashes`. Hangs are not reported at all.
 - **Every request through `Hub.call` that fails is a `request-failed` line**, made by the transport, so
   a `try?` at a call site is reported too (a cancelled task and a missing token are not). Its decode
   failing is `decode-failed`. The call site's own line for the same error, within three seconds, is

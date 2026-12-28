@@ -84,9 +84,10 @@ function makeOutputs({ sb, sbWrite, uuid }) {
           return { ...state, at };
         }
         // No item on record, but one may exist: the write that records it comes after the one that makes it,
-        // and can fail alone. That morning's item is taken up again rather than given a twin.
+        // and can fail alone. That morning's open item is taken up again rather than given a twin; one he has
+        // already stopped is finished, and setting the alarm again wants a new one.
         const day = alarm.day;
-        const [had] = await sb(`list_items?text=eq.${encodeURIComponent(ITEM_TEXT)}&deleted=eq.false&due=gte.${day}T00:00&due=lte.${day}T23:59:59` +
+        const [had] = await sb(`list_items?text=eq.${encodeURIComponent(ITEM_TEXT)}&deleted=eq.false&completed_at=is.null&due=gte.${day}T00:00&due=lte.${day}T23:59:59` +
           '&select=id,due&limit=1');
         if (had) return this.apply({ alarm, at, now, state: { id: had.id, at: had.due } });
         if (!at) return {};

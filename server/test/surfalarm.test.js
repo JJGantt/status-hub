@@ -98,3 +98,16 @@ test('an item whose record was never saved is taken up again, not given a twin',
   assert.deepEqual(items.map((i) => i.id), ['new1']);
   assert.equal(record.state.item.id, 'new1');
 });
+
+test('set again on a morning whose alarm was already stopped, it makes a new alarm', async () => {
+  const items = [{ id: 'old', due: '2026-11-05T06:00', deleted: false, completed_at: '2026-11-05T06:01' }];
+  const sb = async (q) => {
+    if (q.startsWith('surf_alarms')) return [{ day: '2026-11-05', engaged: true, outputs: ['item'], rules: [{ hours: [], wake: '07:30' }], state: {}, decided: null }];
+    if (q.startsWith('surf_snapshots')) return [{ captured_at: '2026-11-04T22:00:00Z', rows: [{ ts: Date.parse('2026-11-05T12:00:00Z') / 1000, rating: 'FAIR' }] }];
+    return q.includes('completed_at=is.null') ? items.filter((i) => !i.completed_at) : items;
+  };
+  const alarms = createSurfAlarms({ sb, sbWrite: async (path, method, body) => { if (path === 'list_items') items.push(body); }, uuid: () => 'fresh',
+    nowLocal: () => '2026-11-05T06:05:00', today: () => '2026-11-05', tz: () => 'America/New_York', log: () => {}, error: () => {} });
+  await alarms.tick('test');
+  assert.deepEqual(items.map((i) => [i.id, i.due]), [['old', '2026-11-05T06:00'], ['fresh', '2026-11-05T07:30']]);
+});

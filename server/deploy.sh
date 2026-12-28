@@ -35,10 +35,14 @@ git -C .. archive HEAD server | tar -x -C "$BUILD" || { echo "could not export $
   || { echo "build FAILED"; exit 1; }
 IMAGE="registry.fly.io/jared-status-hub:$SHA"
 DL=$( [ -d "$HOME/repos/data-layer/supabase" ] && echo "$HOME/repos/data-layer" || echo "$HOME/data-layer" )
+MUTED="select value from app_settings where key = 'voice_muted'"
 recording() {
-  # --read-only: a CLI run by an agent refuses any other statement, which reads here as "not recording".
-  (cd "$DL" 2>/dev/null && supabase db query --linked --read-only \
-    "select value from app_settings where key = 'voice_muted'" 2>/dev/null) | grep -q '"value": "1"'
+  # The CLI from v3 refuses an agent's query without --read-only, and v2 does not know the flag: try both.
+  local out
+  out=$(cd "$DL" 2>/dev/null && { supabase db query --linked --read-only "$MUTED" 2>/dev/null \
+    || supabase db query --linked "$MUTED" 2>/dev/null; })
+  case "$out" in *'"value"'*) ;; *) echo "note: could not read whether a command is being recorded" >&2 ;; esac
+  grep -q '"value": "1"' <<<"$out"
 }
 uploading() {
   ../bin/hub GET /api/voice-inflight 2>/dev/null | grep -qE '"inflight": *[1-9]'

@@ -3,9 +3,9 @@
 // phone app it lives in a session TAB (cards/repos.js), opened from the session bar or by a Mac handoff's
 // push. It is the only view of the Mac: a handoff adds nothing to it, and his input reaches the whole screen.
 //
-// Gestures: a tap clicks there; a long press right-clicks; one finger pans the picture (or, in Drag mode,
-// drags on the Mac); two fingers pinch to zoom, or scroll the Mac when they move together without
-// spreading. The text box sends each character as it is typed.
+// Gestures: ONE FINGER ACTS ON THE MAC, TWO MOVE THE PICTURE. A tap clicks there; a long press right-clicks;
+// one finger dragging scrolls whatever it started on (or, in Drag mode, drags on the Mac); two fingers zoom
+// and pan the picture. The text box sends each character as it is typed.
 
 import { noteWake, reportPageOccurrence } from './shared.js';
 import { pasteText, readClipboard } from './paste.js';
@@ -171,7 +171,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
 
   // ---- touches -----------------------------------------------------------------------------------
   const pts = new Map();
-  let tapAt = null, press = null, two = null, dragging = false, scrollAcc = null;
+  let tapAt = null, press = null, two = null, dragging = false, scroll = null;
   stage.addEventListener('pointerdown', (e) => {
     stage.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -183,11 +183,16 @@ export function openScreen({ mount, session = null, onEnd = null }) {
         if (p) { showMark(p); send({ t: 'click', ...p, button: 'right' }); }
         tapAt = null;
       }, 550);
-    } else { tapAt = null; endDrag(e); startTwo(); }
+    } else { tapAt = null; endDrag(e); endScroll(); startTwo(); }
   });
+  const spread = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
   function startTwo() {
-    const [a, b] = [...pts.values()];
-    two = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, s, tx, ty, mode: null, lx: (a.x + b.x) / 2, ly: (a.y + b.y) / 2 };
+    if (two) endTwo();
+    two = { ...spread(), s, tx, ty, far: 0, moved: false };
+  }
+  function endTwo() {
+    if (two.far > 24) worked('pan', two.moved);
+    two = null;
   }
   function endDrag(e) {
     if (!dragging) return;
@@ -195,64 +200,119 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     const p = at(e.clientX, e.clientY) || {};
     send({ t: 'up', x: p.x ?? 0, y: p.y ?? 0 });
   }
+
+  // ---- scrolling: a finger's distance on the phone, in the Mac's points, sent once a frame.
+  // EVERY STEP GOES TO WHERE THE FINGER STARTED, not to where it is now: the Mac scrolls what is under its
+  // pointer, and a finger scrolling a small list (a dropdown) leaves that list at once, which would hand the
+  // rest of the swipe to the page behind it. A finger that starts off the picture scrolls what the pointer
+  // is already on, the last thing he tapped. It keeps to the direction it set off in, so a swipe down a
+  // list does not also slide it sideways.
+  function startScroll(x, y, dx, dy) {
+    const from = at(x, y);
+    scroll = { from, up: Math.abs(dy) >= Math.abs(dx), dx: 0, dy: 0, due: false, before: from && look(from) };
+    if (from) showMark(from);
+  }
+  function addScroll(dx, dy) {
+    const g = scroll, k = (disp.w || W) / (s * W);
+    if (!W) return;
+    if (g.up) g.dy += dy * k; else g.dx += dx * k;
+    if (g.due) return;
+    g.due = true;
+    requestAnimationFrame(() => {
+      g.due = false;
+      // What rounding leaves over stays for the next step: zoomed in, a slow finger moves under half a
+      // point a frame, and dropping that would scroll nothing at all.
+      const x = Math.round(g.dx), y = Math.round(g.dy);
+      g.dx -= x; g.dy -= y;
+      if (x || y) send({ t: 'scroll', ...(g.from || {}), dx: x, dy: y });
+    });
+  }
+  function endScroll() {
+    const g = scroll; scroll = null;
+    if (!g) return;
+    if (!g.before) { did.scroll++; return; }   // nowhere to look: counted, not judged
+    const id = shareId;
+    setTimeout(() => {
+      const after = alive && id === shareId && !linkDown && look(g.from);
+      if (after) worked('scroll', differs(g.before, after));
+    }, LOOK_MS);
+  }
+
+  // ---- did it work: A GESTURE THAT CHANGES NOTHING IS OTHERWISE SILENT, since every message was sent and
+  // received. A scroll is judged by the Mac's own picture around the finger, before and after; two fingers
+  // by whether the picture moved. One that does nothing is ordinary (the end of a list), so all are counted
+  // in the end report and only STILL_MAX in a row, him trying again and again, is raised.
+  const LOOK_MS = 900, LOOK_W = 160, LOOK_H = 120, STILL_MAX = 3;
+  const lens = document.createElement('canvas'); lens.width = LOOK_W; lens.height = LOOK_H;
+  let did, stillRun, stillTold;
+  function resetDid() { did = { scroll: 0, scroll_still: 0, pan: 0, pan_still: 0 }; stillRun = 0; stillTold = false; }
+  resetDid();
+  function worked(kind, yes) {
+    did[kind]++;
+    if (yes) { stillRun = 0; return; }
+    did[`${kind}_still`]++;
+    if (++stillRun < STILL_MAX || stillTold) return;
+    stillTold = true;
+    console.error(`[screen] ${stillRun} gestures in a row changed nothing, the last a ${kind}: ${JSON.stringify(did)}, zoom ${(s / fitScale()).toFixed(2)}, share ${shareId}`);
+  }
+  // The Mac's picture in the 320x240 pixels around a point, at half size.
+  function look(p) {
+    try {
+      const g = lens.getContext('2d', { willReadFrequently: true });
+      const x = Math.min(Math.max(p.x * W - LOOK_W, 0), Math.max(W - 2 * LOOK_W, 0));
+      const y = Math.min(Math.max(p.y * H - LOOK_H, 0), Math.max(H - 2 * LOOK_H, 0));
+      g.drawImage(video, x, y, 2 * LOOK_W, 2 * LOOK_H, 0, 0, LOOK_W, LOOK_H);
+      return g.getImageData(0, 0, LOOK_W, LOOK_H).data;
+    } catch (_) { return null; }   // no frame to read says nothing either way
+  }
+  // Scrolling changes the picture all the way down; the pointer arriving and the row it lights up change a
+  // strip or two. So it is judged by how many of 15 strips changed.
+  function differs(a, b) {
+    const strips = new Set();
+    for (let i = 0; i < a.length; i += 4) {
+      if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 90) strips.add(Math.floor(i / 4 / LOOK_W / 8));
+    }
+    return strips.size > 5;
+  }
+
   stage.addEventListener('pointermove', (e) => {
     const p = pts.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
-    if (pts.size >= 2 && two) {
-      const [a, b] = [...pts.values()];
-      const r = stage.getBoundingClientRect();
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      // Decided once per gesture: fingers spreading or closing zoom the picture, fingers moving together
-      // scroll the Mac.
-      if (!two.mode) {
-        const spread = Math.abs(d - two.d), moved = Math.hypot(mx - two.mx, my - two.my);
-        if (spread > 14) two.mode = 'zoom';
-        else if (moved > 12) two.mode = 'scroll';
-      }
-      if (two.mode === 'zoom') {
-        s = clampScale(two.s * d / two.d);
-        const px = (two.mx - r.left - two.tx) / two.s, py = (two.my - r.top - two.ty) / two.s;
-        tx = mx - r.left - px * s; ty = my - r.top - py * s;
-        apply();
-      } else if (two.mode === 'scroll' && W && disp.w) {
-        // Finger distance on the phone, in the Mac's points, sent once a frame.
-        const k = disp.w / (s * W);
-        if (!scrollAcc) {
-          scrollAcc = { dx: 0, dy: 0, at: at(mx, my) };
-          requestAnimationFrame(() => {
-            const a = scrollAcc; scrollAcc = null;
-            if (a && (a.dx || a.dy)) send({ t: 'scroll', ...(a.at || {}), dx: Math.round(a.dx), dy: Math.round(a.dy) });
-          });
-        }
-        scrollAcc.dx += (mx - two.lx) * k; scrollAcc.dy += (my - two.ly) * k;
-      }
-      two.lx = mx; two.ly = my;
-    } else if (pts.size === 1) {
-      if (tapAt && Math.hypot(e.clientX - tapAt.x, e.clientY - tapAt.y) > 8) {
-        clearTimeout(press);
-        if (dragMode) {
-          const q = at(tapAt.x, tapAt.y);
-          if (q) { dragging = true; send({ t: 'down', ...q }); }
-        }
-        tapAt = null;
-      }
-      if (tapAt) return;
-      if (dragging) { const q = at(e.clientX, e.clientY); if (q) send({ t: 'move', ...q }); }
-      else { tx += dx; ty += dy; apply(); }
+    if (two) {
+      // Zoom and pan are one gesture: the point of the picture that was between the fingers stays there.
+      const r = stage.getBoundingClientRect(), { d, mx, my } = spread(), was = [s, tx, ty];
+      s = clampScale(two.s * d / two.d);
+      const px = (two.mx - r.left - two.tx) / two.s, py = (two.my - r.top - two.ty) / two.s;
+      tx = mx - r.left - px * s; ty = my - r.top - py * s;
+      apply();
+      two.far = Math.max(two.far, Math.abs(d - two.d), Math.hypot(mx - two.mx, my - two.my));
+      if (Math.abs(s / was[0] - 1) > 0.001 || Math.hypot(tx - was[1], ty - was[2]) > 0.5) two.moved = true;
+      return;
     }
+    if (pts.size !== 1) return;
+    if (tapAt) {
+      const gx = e.clientX - tapAt.x, gy = e.clientY - tapAt.y;
+      if (Math.hypot(gx, gy) <= 8) return;
+      clearTimeout(press);
+      if (dragMode) {
+        const q = at(tapAt.x, tapAt.y);
+        if (q) { dragging = true; send({ t: 'down', ...q }); }
+      } else { startScroll(tapAt.x, tapAt.y, gx, gy); addScroll(gx, gy); }
+      tapAt = null;
+    } else if (scroll) addScroll(dx, dy);
+    if (dragging) { const q = at(e.clientX, e.clientY); if (q) send({ t: 'move', ...q }); }
   });
   const lift = (e) => {
     if (!pts.delete(e.pointerId)) return;
     clearTimeout(press);
-    if (pts.size < 2) two = null;
+    if (two) { endTwo(); if (pts.size >= 2) startTwo(); }   // the finger left behind does nothing
     if (e.type === 'pointerup' && pts.size === 0 && tapAt) {
       const p = at(e.clientX, e.clientY);
       if (p) { showMark(p); send({ t: 'click', ...p }); }
     }
-    if (pts.size === 0) { tapAt = null; endDrag(e); }
+    if (pts.size === 0) { tapAt = null; endDrag(e); endScroll(); }
   };
   stage.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
   stage.addEventListener('pointerup', lift);
@@ -328,7 +388,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     setState('');
     let mine = null;               // this start's own connection, whatever `pc` has become since
     const sid = crypto.randomUUID();   // chosen here, so a start whose reply never comes can still be reported on
-    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0; inputsSent = 0; inputsDropped = 0; linkDrops = 0;
+    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0; inputsSent = 0; inputsDropped = 0; linkDrops = 0; resetDid();
     try {
       const ice = await (await fetch('/api/screen/ice', { signal: AbortSignal.timeout(8000) })).json();
       mine = pc = new RTCPeerConnection({ iceServers: ice.iceServers || [] });
@@ -475,7 +535,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     if (!conn || !id) return;
     const from = Math.max(askedAt, shownAt || 0);
     const out = { why, first_picture_ms: firstAt ? Math.max(0, firstAt - from) : null, unshown_ms: shownAt > askedAt ? shownAt - askedAt : (shownAt ? 0 : null), secs: Math.round((Date.now() - askedAt) / 1000),
-      frozen_ms: froze > 0 ? froze : null, inputs_sent: inputsSent, inputs_dropped: inputsDropped, link_drops: linkDrops, link_down_ms: linkDown ? Date.now() - linkDown : null, input_channel: dc ? dc.readyState : null };
+      frozen_ms: froze > 0 ? froze : null, inputs_sent: inputsSent, inputs_dropped: inputsDropped, gestures: { ...did }, link_drops: linkDrops, link_down_ms: linkDown ? Date.now() - linkDown : null, input_channel: dc ? dc.readyState : null };
     try {
       const st = await conn.getStats();
       st.forEach((x) => {

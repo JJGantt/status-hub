@@ -3,7 +3,7 @@
 One of the capabilities in the shared `~/CLAUDE.md` § What each machine can do (claude-config `shared/CLAUDE.md`), which lists the rest.
 
 The whole Mac display streamed to the phone's session view and driven from it: a tap clicks, a long
-press right-clicks, two fingers moving together scroll, typing goes straight to the Mac. It is a
+press right-clicks, one finger dragging scrolls, typing goes straight to the Mac. It is a
 session tab (`cards/repos.js`, kind `screen`), opened by the monitor button in the session bar or by a
 `mac-screen` / `mac-chrome` handoff's push (docs/HANDOFFS.md). It is the only view of the Mac. Opening
 it from a handoff, or from a session with one waiting, puts that handoff's app or tab in front on the Mac
@@ -76,16 +76,23 @@ it goes through the relay. Listens on UDP and TCP 3478 and TCP 443; relay ports 
 
 ## Phone gestures
 
+**One finger acts on the Mac, two move the picture**, at every zoom. So a scroll never depends on how far in
+he is, and is never taken for a zoom.
+
 | gesture | on the Mac |
 |---|---|
 | tap | left click; two taps close together are a double click |
 | long press (0.55 s) | right click |
-| one finger drag | pans the picture, never past its own edges (smaller than the stage, it stays wholly inside); with **Drag** on, a mouse drag. **Fit** frames it again |
-| two fingers spreading | zooms the picture |
-| two fingers moving together | scrolls whatever is under them |
+| one finger drag | scrolls whatever it started on, up and down or sideways as it set off; with **Drag** on, a mouse drag |
+| two fingers | zoom and pan the picture, never past its own edges (smaller than the stage, it stays wholly inside). **Fit** frames it again |
 | typing in the box | each character as typed; the phone's delete key and ⏎ as keys. The box is reset to one invisible character, never to empty, because iOS sends nothing for delete in an empty box |
 | **Paste** | the phone's clipboard, typed into whatever has focus on the Mac, without a trailing line break; the app reads it (`apps/Sources/ClipboardRead.swift`, message `clipboard`; `public/paste.js`) and iOS asks to allow the paste. The page's own `navigator.clipboard.readText()` was refused on all three tries logged from his iPhone, so it is used only in a browser or an app build without the handler |
 | ⌘ then a key or letter | that shortcut |
+
+Every step of a scroll carries the point where the finger STARTED. The Mac scrolls what is under its pointer,
+and a finger scrolling a dropdown soon leaves it, so sending the finger's current point hands the rest of the
+swipe to the page behind. A finger that starts off the picture scrolls what the pointer is already on, the last
+thing he tapped. `test/screengestures.test.js` drives all of this by touch, with a stand-in for the Mac.
 
 A drag that starts on the picture never swipes back out of the session: the session view's swipe-back
 (`swipeBack` in `cards/repos.js`) ignores any touch that starts inside `.ho-stage`, which the handoff tap
@@ -150,6 +157,12 @@ since its viewer was cut off.
   nothing until that tab is opened, and that wait is `phone_stats.unshown_ms`, not the share's speed.
   A share asked for within 30s of the hub process starting is an occurrence, not an error: its time
   includes the restart (sockets reconnecting, ffmpeg warming), and a deploy mid-share is not a slow share.
+- **A gesture that does nothing** is seen by no other check, since every message was sent and received. The
+  phone judges each scroll by the Mac's picture around the finger, before it and 0.9 s after (`differs` in
+  `screen.js`: a scroll changes the picture all the way down, the pointer and a lit-up row only a strip or
+  two), and two fingers by whether the picture moved. One is ordinary, the end of a list, so all are counted
+  (`phone_stats.gestures`) and three in a row are reported, once per share. A scroll that only lights up
+  rows without moving them can still pass as working.
 - A screen exists on one machine, so there is no fallback machine.
 
 ## When the picture fails

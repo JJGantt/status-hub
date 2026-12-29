@@ -2077,7 +2077,8 @@ wrapper now:
 - **Page → native bridge** (`userContentController`): the page posts `badge` (icon badge count, set
   the instant a reminder is cleared *inside* the web view — a background push can't be relied on) and
   `reloadWidgets` (§9b).
-- **Auth sharing** (`Shared/Auth.swift`): the hub password lives in the Keychain; `token()` derives
+- **Auth sharing** (`Shared/Auth.swift`): the hub password lives in the Keychain, put there when the hub's login
+  page accepts it (`Sources/SignIn.swift`); `token()` derives
   the same `sha256("status-hub:"+password)` the web cookie uses and sends it as `X-Hub-Token`. The
   access group is written out explicitly (`XMH4AVFC78.com.jaredgantt.statushub`, declared in **both**
   targets' entitlements) because the extension has a different bundle id and so a different *default*

@@ -515,6 +515,7 @@ struct HubWebView {
         // Once the authenticated hub has loaded, hand the web view to PushManager so it can register
         // the APNs token via a same-origin (cookie-authed) fetch.
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            MainActor.assumeIsolated { signIn.pageLoaded(webView.url) }
             CrashReport.step("page-loaded")
             PushManager.shared.attach(webView)
             GuidedAccess.shared.attach(webView)   // the page cannot see this for itself; its beacon reports it
@@ -534,6 +535,7 @@ struct HubWebView {
         // Unimplemented, WebKit reloads the page by itself and says nothing, so a recording the reload then
         // drops (`nativerec-orphaned`) has no cause. When to load again is PageProcessRule.swift.
         private var pageProcess = PageProcessRule()
+        let signIn = MainActor.assumeIsolated { SignIn() }
         private var pageWaiting: NSObjectProtocol?
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             let active = UIApplication.shared.applicationState == .active
@@ -625,6 +627,8 @@ struct HubWebView {
         cfg.userContentController.add(coordinator, name: "openURL")        // page -> open a reply's link in Safari
         cfg.userContentController.add(coordinator, name: "workoutSet")     // page -> a set landed; start the watch's workout
         cfg.userContentController.add(coordinator, name: "elevator")       // page -> send the elevator pane its state now
+        cfg.userContentController.add(coordinator.signIn, name: SignIn.name)   // login page -> the password it was given
+        cfg.userContentController.addUserScript(SignIn.script)
         cfg.userContentController.addScriptMessageHandler(ClipboardRead(), contentWorld: .page, name: ClipboardRead.name)   // page -> read the clipboard for Paste
         #endif
         cfg.mediaTypesRequiringUserActionForPlayback = []

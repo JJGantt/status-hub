@@ -134,6 +134,7 @@ data-layer `test/imageEdit.test.mjs`.
 A failure seen only on GitHub's runner can be reproduced here: the page test in a `node:20-bookworm` container with
 `chromium` installed, `docker run --cpus 2 --shm-size 1g`, with `public/dist` built on the Mac and `build.js` emptied
 (its esbuild is the Mac's). `Emulation.setCPUThrottlingRate` 3 in it is about that runner's speed.
+Afterwards `docker rmi` that image and `docker desktop stop`: Docker otherwise stays running on a Mac short of memory and disk.
 
 What holds the page's thread is measured by `holding` (`test/phonepage.js`), a Chrome trace: a failure names each task over 50 ms
 and the longest work inside it, the browser's own included, which no timing of the page's calls shows.

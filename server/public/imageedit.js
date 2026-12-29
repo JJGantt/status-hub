@@ -345,12 +345,6 @@ function addRef(file) {
 $('reffile').addEventListener('change', (e) => { [...e.target.files].forEach(addRef); e.target.value = ''; });
 
 // ---- an edit ---------------------------------------------------------------------------------------------
-const surface = (w, h, cs) => {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const x = c.getContext('2d', { colorSpace: cs });
-  return [c, x];
-};
 const painted = () => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok)));
 let worker = null, asked = 0;
 const answers = new Map();
@@ -374,6 +368,14 @@ async function lay(to, img, x, y, alive = () => true, each = () => {}) {
     to.putImageData(img, x, y, 0, t, img.width, h);
     each(t, h);
   }
+}
+/** What shows of an edit: an image, never a canvas. The browser copies every canvas on screen, whole and on the page's thread, for each
+ *  frame that changes, however it was filled: 48 MB for a whole photo. An image it draws on threads of its own. */
+async function layer(blob) {
+  const el = new Image(), url = URL.createObjectURL(blob);
+  el.src = url;
+  try { await el.decode(); } finally { URL.revokeObjectURL(url); }
+  return el;
 }
 let laying = 0, laid = Promise.resolve();           // one picture after another, so an Undo is never under the edit it takes back
 /** Pixels into the photo: the page's full-size canvas and the worker's copy, both by the strip: copying a whole photo for the worker holds the page too. */
@@ -463,10 +465,8 @@ async function apply() {
     const was = [];
     for (const [i, r] of parts.entries()) {
       const pixels = (b) => new ImageData(new Uint8ClampedArray(b), r.w, r.h, { colorSpace: space });
-      const now = pixels(made[i].out), [el, layer] = surface(r.w, r.h, space);
-      await lay(layer, now, 0, 0);
-      Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px` });
-      await painted();                  // the layer and the full-size photo are filled in two goes, so neither holds the page long
+      const now = pixels(made[i].out), el = await layer(made[i].shown);
+      Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
       if (i ? opening !== photoWas : gone()) return;   // once one part is in, the rest follow
       put(now, r.x, r.y);
       await laid;

@@ -27,6 +27,13 @@ function stamp(map, m, r, n) {
   return map;
 }
 
+/** What shows of an edit, as a file: a big one a JPEG, because a PNG of a whole photo takes seconds, unless some of it is see-through. */
+function picture(c, px) {
+  let exact = c.width * c.height <= 2e6;
+  for (let i = 3; !exact && i < px.length; i += 4) exact = px[i] < 255;
+  return c.convertToBlob(exact ? { type: 'image/png' } : { type: 'image/jpeg', quality: 0.95 });
+}
+
 const OPS = {
   open({ photo, colorSpace }) {
     space = colorSpace;
@@ -98,14 +105,17 @@ const OPS = {
           .forEach((v, i) => { hidden = stamp(hidden || new Uint8Array(r.w * r.h), v, r, i + 1); });
         const open = { left: !r.x, top: !r.y, right: r.x + r.w === W, bottom: r.y + r.h === H };
         const { out } = patch(old.data, x.getImageData(0, 0, r.w, r.h, { colorSpace: space }).data, r.w, r.h, open, inside, hidden);
-        made.push({ r, old, out });
-        ctx.putImageData(new ImageData(out, r.w, r.h, { colorSpace: space }), r.x, r.y);
+        const now = new ImageData(out, r.w, r.h, { colorSpace: space }), one = { r, old, out };
+        made.push(one);
+        ctx.putImageData(now, r.x, r.y);
+        x.putImageData(now, 0, 0);
+        one.shown = await picture(x.canvas, out);
       }
     } finally {
       got.close();
       for (const { r, old } of made.slice().reverse()) ctx.putImageData(old, r.x, r.y);
     }
-    return { made: made.map(({ old, out }) => ({ old: old.data.buffer, out: out.buffer })) };
+    return { made: made.map(({ old, out, shown }) => ({ old: old.data.buffer, out: out.buffer, shown })) };
   },
   put({ data, x, y, w, h }) { ctx.putImageData(new ImageData(new Uint8ClampedArray(data), w, h, { colorSpace: space }), x, y); },
   async encode() { return { blob: await ctx.canvas.convertToBlob({ type: 'image/png' }) }; },

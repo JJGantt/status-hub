@@ -7,7 +7,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const express = require('express');
 const { fakeSide } = require('./imageeditfake');
-const { opts, sleep, cdp, js, touch, middle, tap, open, close } = require('./phonepage');
+const { opts, sleep, cdp, holding, js, touch, middle, tap, open, close } = require('./phonepage');
 
 const W = 4032, H = 3024;
 let side, answerWith = null, sent = [];
@@ -45,7 +45,7 @@ before(async () => {
       side.answer(id, how);
     }, 60);
   };
-  await open(side, `window.__long = []; new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ entryTypes: ['longtask'] });`,
+  await open(side, '',
     '/image-edit', '!!document.body && !!document.body.style.height');
   // A photo with noise, so any re-encoding or resampling of it would show.
   await js(`(async () => {
@@ -112,7 +112,6 @@ test('a drag draws the box, its handles size it, and its inside moves it', opts,
 
 test('Apply answers at once with the hub silent, and Stop ends the wait at once', opts, async () => {
   answerWith = null;
-  await js('window.__long.length = 0');
   quick(await took('#go', `document.querySelector('#go .spin') && document.getElementById('stage').classList.contains('busy')`), 'Apply');
   for (let i = 0; !sent.length && i < 100; i++) await sleep(50);
   quick(await took('#go', `document.getElementById('go').textContent === 'Apply'`), 'Stop');
@@ -127,10 +126,10 @@ test('only the box is sent, in its own shape, and only the box changes', opts, a
   sent = [];
   answerWith = { ok: true, rgb: [220, 30, 200] };
   const b = await box(), p = await js(`(() => { const r = document.getElementById('photo').getBoundingClientRect(); return { x: r.x, y: r.y, k: ${W} / r.width }; })()`);
-  await js('window.__long.length = 0');
-  await tap('#go');
-  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
-  const long = await js('window.__long');
+  const long = await holding(async () => {
+    await tap('#go');
+    await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
+  });
   assert.ok(Math.abs(sent[0][0] / sent[0][1] - b.w / b.h) < 0.03, JSON.stringify([sent, b]));
   assert.equal(Math.max(...sent[0]), 1536);
   const d = await changed();
@@ -138,7 +137,7 @@ test('only the box is sent, in its own shape, and only the box changes', opts, a
   for (const s of ['l', 't']) assert.ok(d[s] >= at[s] - 1 && d[s] < at[s] + 12, `${s}: ${JSON.stringify([d, at])}`);
   for (const s of ['r', 'b']) assert.ok(d[s] <= at[s] + 1 && d[s] > at[s] - 12, `${s}: ${JSON.stringify([d, at])}`);
   assert.ok(d.n > 0.9 * (d.r - d.l) * (d.b - d.t));
-  const layer = await js(`(() => { const e = document.querySelector('#edits canvas').getBoundingClientRect(); return { x: e.x, y: e.y, w: e.width, h: e.height }; })()`);
+  const layer = await js(`(() => { const e = document.querySelector('#edits img').getBoundingClientRect(); return { x: e.x, y: e.y, w: e.width, h: e.height }; })()`);
   for (const k of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(layer[k] - b[k]) < 1, `on screen: ${JSON.stringify([layer, b])}`);
   assert.deepEqual(long, [], 'nothing held the page over 50 ms');
 });
@@ -285,10 +284,11 @@ test('the lasso sends the piece on white, and changes only what is inside the li
   assert.equal(await js(`document.getElementById('loop').hasAttribute('hidden')`), false);
   assert.equal(await js(`document.querySelectorAll('.sel').length === 1 && document.querySelector('.sel').classList.contains('line')`), true);
   sent = []; answerWith = { ok: true, rgb: [220, 30, 200] };
-  await js('window.__long.length = 0');
-  await tap('#go');
-  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
-  assert.deepEqual(await js('window.__long'), [], 'nothing held the page over 50 ms');
+  const held = await holding(async () => {
+    await tap('#go');
+    await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place');
+  });
+  assert.deepEqual(held, [], 'nothing held the page over 50 ms');
   const { args } = side.rows.at(-1);
   assert.match(args.prompt, /hand-drawn line/);
   const [tl, br, middleOf] = await colours(args.input, [[0.02, 0.02], [0.98, 0.98], [0.5, 0.5]]);
@@ -327,10 +327,11 @@ test('several parts are numbered, sent as one sheet, and each changes in its own
   const p = await js(`(() => { const r = document.getElementById('photo').getBoundingClientRect(); return { x: r.x, y: r.y, k: ${W} / r.width }; })()`);
   sent = []; answerWith = { ok: true, rgb: [220, 30, 200] };
   const asked = side.rows.length;
-  await js('window.__long.length = 0');
-  await tap('#go');
-  await until(`document.getElementById('stage').classList.contains('done')`, 'the edits in place');
-  assert.deepEqual(await js('window.__long'), [], 'nothing held the page over 50 ms');
+  const held = await holding(async () => {
+    await tap('#go');
+    await until(`document.getElementById('stage').classList.contains('done')`, 'the edits in place');
+  });
+  assert.deepEqual(held, [], 'nothing held the page over 50 ms');
   assert.equal(side.rows.length, asked + 1, 'one edit for all of them');
   assert.match(side.rows.at(-1).args.prompt, /sheet of 3 parts/);
   const [corner] = await colours(side.rows.at(-1).args.input, [[0.005, 0.005]]);
@@ -440,14 +441,18 @@ test('with only a blackout the whole photo is sent with it black, and what was u
   assert.equal(await js(`document.querySelectorAll('#blacks path').length`), 1);
   assert.equal(await js(`document.getElementById('go').disabled`), false);
   sent = []; answerWith = { ok: true, make: model([220, 30, 200, 255]) };
-  await js(`window.__long.length = 0; window.__given = [];
+  await js(`window.__given = [];
     { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, t) { if (m.data instanceof ArrayBuffer) window.__given.push(m.data.byteLength); return post.call(this, m, t); }; }`);
-  await tap('#go');
-  await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place', 600);
+  const held = await holding(async () => {
+    await tap('#go');
+    await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place', 600);
+  });
   // The time is only as good as the machine; that no one step carries the whole photo holds on all of them.
   const most = await js('Math.max(...window.__given)');
   assert.ok(most > 0 && most <= 8.1e6, `the worker is given the photo in strips: ${most} bytes in one`);
-  assert.deepEqual(await js('window.__long'), [], 'a whole photo is put in without holding the page over 50 ms');
+  // Every canvas on screen is copied whole for each frame that changes, so an edit's layer must not be one.
+  assert.deepEqual(await js(`[...document.getElementById('edits').children].map((e) => [e.tagName, e.naturalWidth, e.naturalHeight])`), [['IMG', W, H]]);
+  assert.deepEqual(held, [], 'a whole photo is put in without holding the page over 50 ms');
   assert.deepEqual(sent.at(-1), [1536, 1152], 'all of it');
   const { args } = side.rows.at(-1), [under, beside] = await colours(args.input, [[0.5, 0.5], [0.1, 0.1]]);
   assert.ok(Math.max(...under) < 6 && Math.min(...beside) > 50, JSON.stringify([under, beside]));

@@ -16,7 +16,7 @@ const CHROME = [
 const opts = { skip: !CHROME && 'no Chrome installed' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let chrome, dir, ws, seq = 0;
+let chrome, dir, ws, seq = 0, traced = null;
 const waiting = new Map();
 const cdp = (method, params = {}) => new Promise((resolve, reject) => {
   const id = ++seq;
@@ -36,6 +36,18 @@ const touch = (type, x, y) => cdp('Input.dispatchTouchEvent', { type, touchPoint
 const middle = (sel) => js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
 async function tap(sel) { const p = await middle(sel); await touch('touchStart', p.x, p.y); await touch('touchEnd'); }
 
+/** Runs `work` and says what held the page's thread over 50 ms in it, by Chrome's own trace: each task's length and the longest things inside it. */
+async function holding(work) {
+  const events = [], over = new Promise((end) => { traced = { events, end }; });
+  await cdp('Tracing.start', { transferMode: 'ReportEvents', categories: 'toplevel,devtools.timeline,blink,cc,v8' });
+  try { await work(); } finally { await cdp('Tracing.end'); await over; traced = null; }
+  const mains = new Set(events.filter((e) => e.name === 'thread_name' && e.args.name === 'CrRendererMain').map((e) => `${e.pid}:${e.tid}`));
+  const on = events.filter((e) => e.ph === 'X' && mains.has(`${e.pid}:${e.tid}`)), ms = (e) => `${e.name} ${Math.round(e.dur / 1000)} ms`;
+  const tasks = on.filter((e) => e.dur > 50000 && /RunTask$/.test(e.name));
+  return tasks.filter((t) => !tasks.some((o) => o !== t && o.ts <= t.ts && o.ts + o.dur >= t.ts + t.dur && (o.dur > t.dur || on.indexOf(o) < on.indexOf(t))))
+    .map((t) => `${ms(t)}: ${on.filter((e) => !/RunTask$/.test(e.name) && e.dur > 8000 && e.ts >= t.ts && e.ts + e.dur <= t.ts + t.dur).sort((a, b) => b.dur - a.dur).slice(0, 8).map(ms).join(', ')}`);
+}
+
 /** Builds the client and opens the page on `hub`; `inject` is a script run before the page's own; `at` another page, up once `ready` holds. */
 async function open(hub, inject, at = '/', ready = '!!window.__showPane') {
   execFileSync(process.execPath, [path.join(__dirname, '../build.js')], { stdio: 'ignore' });
@@ -53,7 +65,10 @@ async function open(hub, inject, at = '/', ready = '!!window.__showPane') {
   const port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
   const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
   ws = new WebSocket(page.webSocketDebuggerUrl);
-  ws.on('message', (d) => { const m = JSON.parse(d); const f = waiting.get(m.id); if (f) { waiting.delete(m.id); f(m); } });
+  ws.on('message', (d) => { const m = JSON.parse(d); const f = waiting.get(m.id);
+    if (m.method === 'Tracing.dataCollected' && traced) for (const e of m.params.value) traced.events.push(e);
+    if (m.method === 'Tracing.tracingComplete' && traced) traced.end();
+    if (f) { waiting.delete(m.id); f(m); } });
   await new Promise((r) => ws.once('open', r));
   await cdp('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -75,4 +90,4 @@ async function close() {
   }
 }
 
-module.exports = { CHROME, opts, sleep, cdp, js, until, touch, middle, tap, open, close };
+module.exports = { CHROME, opts, sleep, cdp, holding, js, until, touch, middle, tap, open, close };

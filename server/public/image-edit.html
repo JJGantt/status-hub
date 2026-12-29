@@ -19,9 +19,9 @@
   button:disabled { color:#4a535f; cursor:default; }
   #stage { position:relative; flex:1; min-height:0; overflow:hidden; touch-action:none; cursor:crosshair; background:#050607; }
   #photo { position:absolute; left:0; top:0; transform-origin:0 0; }
-  #photo img, #edits, #edits canvas { position:absolute; left:0; top:0; pointer-events:none; -webkit-user-drag:none; }
-  #photo img, #far { position:absolute; left:0; top:0; width:100%; height:100%; }
-  #photo:not(.near) img, #photo.near #far { display:none; }
+  #photo img, #edits { position:absolute; left:0; top:0; pointer-events:none; -webkit-user-drag:none; }
+  #photo > img, #far { position:absolute; left:0; top:0; width:100%; height:100%; }
+  #photo:not(.near) > img, #photo.near #far { display:none; }
   #stage.before #edits, #stage.before #marks { visibility:hidden; }
   #refphoto { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; -webkit-user-drag:none; }
   #marks { position:absolute; inset:0; pointer-events:none; }

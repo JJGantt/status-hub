@@ -4,7 +4,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const h = require('./harness');
-const { CHROME, opts, js, until, tap, open, close } = require('./phonepage');
+const { CHROME, opts, js, until, still, tap, open, close } = require('./phonepage');
 
 const at = (min) => new Date(Date.now() - min * 60000).toISOString();
 const row = (id, min, extra = {}) => ({ id, claude_session_id: 'c-' + id, status: 'evicted', worker: 'desk', repo: 'health', label: id,
@@ -48,8 +48,7 @@ test('the phone lists it under Sessions on the red ground, and under Incidents o
   assert.notEqual(await ground('own'), 'rgb(56, 22, 20)');
   const text = await js(`document.querySelector('li.sess[data-id="his"]').textContent`);
   assert.match(text, /What broke in his.*answer of his/);
-  // The pane has slid into place, so the tap lands on the tab.
-  await until(`(()=>{const r=document.querySelector('.sess-tab[data-tab=inc]').getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,e=document.elementFromPoint(x,y);return !!e&&!!e.closest('.sess-tab[data-tab=inc]')})()`, 'the tab under the finger');
+  await still('.sess-tab[data-tab=inc]');
   await tap('.sess-tab[data-tab=inc]');
   await until(`!!document.querySelector('li.sess[data-id="run"]')`, 'the Incidents tab');
   assert.ok(!(await ids()).some((id) => ['his', 'late-his', 'resumed', 'own'].includes(id)));

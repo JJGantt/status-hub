@@ -32,6 +32,18 @@ async function until(expression, what) {
   for (let i = 0; i < 100; i++) { if (await js(expression)) return; await sleep(50); }
   assert.fail('never happened: ' + what + '\n' + await js('document.getElementById("repospane").innerHTML.slice(0,1500)'));
 }
+/** Waits until `sel` is under its own middle and has stopped moving (a pane sliding into place takes the tap as part of the slide). */
+async function still(sel) {
+  let was = null, same = 0;
+  for (let i = 0; i < 100; i++) {
+    const now = await js(`(()=>{const n=document.querySelector(${JSON.stringify(sel)});if(!n)return null;const r=n.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return e&&n.contains(e)?r.x+','+r.y:null})()`);
+    same = now !== null && now === was ? same + 1 : 0;
+    if (same >= 4) return;
+    was = now;
+    await sleep(50);
+  }
+  assert.fail(`${sel} never came to rest`);
+}
 const touch = (type, x, y) => cdp('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
 const middle = (sel) => js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
 async function tap(sel) { const p = await middle(sel); await touch('touchStart', p.x, p.y); await touch('touchEnd'); }
@@ -90,4 +102,4 @@ async function close() {
   }
 }
 
-module.exports = { CHROME, opts, sleep, cdp, holding, js, until, touch, middle, tap, open, close };
+module.exports = { CHROME, opts, sleep, cdp, holding, js, until, still, touch, middle, tap, open, close };

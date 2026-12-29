@@ -1,13 +1,21 @@
 'use strict';
 // The alarm log and the ringers' last word. One instance, made in server.js.
 
-function createAlarmLog({ sbWrite }) {
+function createAlarmLog({ sbWrite, now: clock = Date.now }) {
+  // Timers the hub has ended, and when. A ringer that sounds one after that rang from a list it should have
+  // re-read (alarmclock.js `ringLate`): reported as an error. RACE_MS is a ring already on its way at the end.
+  const ended = new Map();
+  const RACE_MS = 5000, ENDED_KEEP = 50;
   // ---- the alarm log (data-layer 00113) ---------------------------------------------------------
   // What happened to every alarm, durably. Stdout here is a buffer of about a hundred lines, and an
   // alarm is audited the morning after — so without this the phone's half of any alarm was gone
   // within the hour. EVENTS only: a beacon that says nothing new writes nothing (noteRinger). Never
   // throws into the caller.
   function alarmLog(source, ev, detail = {}, itemId = null) {
+    if (ev === 'timer-end' && itemId) {
+      ended.set(String(itemId), clock());
+      if (ended.size > ENDED_KEEP) ended.delete(ended.keys().next().value);
+    }
     sbWrite('alarm_log', 'POST', { source, ev, item_id: itemId, detail })
       .catch((e) => console.error('[alarm-log] write failed:', e.message));
   }
@@ -36,6 +44,8 @@ function createAlarmLog({ sbWrite }) {
     const beat = b.ev === 'tvring' ? b.at === 'beat' : !b.at;
     if (!beat) {
       const { ev, at, ...detail } = b;
+      const over = at === 'ring' && b.id ? clock() - ended.get(String(b.id)) : NaN;
+      if (over > RACE_MS) console.error(`[alarm-log] ${source} rang a timer already over`, JSON.stringify({ id: b.id, when: b.when, over_s: Math.round(over / 1000) }));
       return alarmLog(source, at, detail, b.id || null);
     }
     const state = ringerState(b);

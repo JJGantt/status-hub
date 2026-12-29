@@ -19,6 +19,10 @@ check(claim([Refused(), nil]) == (.mixed, [false, true]), "refused from the back
 check(claim([Refused(), Refused()]) == (nil, [false, true]), "refused both ways: a failure")
 check(claim([Other()]) == (nil, [false]), "refused for another reason: a failure, not tried mixed")
 
+check(AlarmClaim.mixing(category: "AVAudioSessionCategorySoloAmbient", options: 0) == ("AVAudioSessionCategoryAmbient", 0), "solo ambient goes back as ambient")
+check(AlarmClaim.mixing(category: "AVAudioSessionCategoryAmbient", options: 0) == ("AVAudioSessionCategoryAmbient", 0), "ambient already mixes")
+check(AlarmClaim.mixing(category: "AVAudioSessionCategoryPlayAndRecord", options: 8) == ("AVAudioSessionCategoryPlayAndRecord", 9), "any other category keeps its options and mixes")
+
 func parts(_ w: String?) -> [Int]? {
     AlarmMoment.read(w).map { let c = Calendar.current.dateComponents([.day, .hour, .minute, .second], from: $0); return [c.day!, c.hour!, c.minute!, c.second!] }
 }

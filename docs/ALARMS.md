@@ -336,6 +336,17 @@ so `AlarmClaim` asks again with `.mixWithOthers`. That is the occurrence `alarm-
 ways is the error `alarm-audio-failed`. Cases: `apps/tests/run-alarm-rule.sh`. The notification's Stop and the
 bar, once the app is opened, are how such a ring is stopped.
 
+Handing the session back is refused the same way there, so it goes back in the mixing form of what was found
+(`AlarmClaim.mixing`: solo ambient as ambient, anything else with `.mixWithOthers`), which is the occurrence
+`alarm-audio-restored-mixed` with the category it was. Holding the restore until the app is opened would stop
+whatever is playing at that moment.
+
+**A page suspended through a moment asks the hub before it rings.** iOS runs a suspended page's overdue timers
+on waking, against the list it held before: a timer that ended minutes ago would sound. So a ring more than 5 s
+late on an older reading re-reads the feed first (`ringLate` in `alarmclock.js`), and rings anyway when the hub
+has not answered in 4 s. The hub reports a ringer that sounds a timer it has already ended (`lib/alarmlog.js`).
+Cases: `server/test/alarmpage.test.js`, `alarmlog.test.js`.
+
 **Letting go of the session restores its category, and does not deactivate it.** `AlarmAudio.hold`
 in `StatusHubApp.swift` saves the category, mode and options when the alarm (or the bench's
 OSC+SESSION) claims `.playback`, and puts them back on release; left on `.playback`, the session

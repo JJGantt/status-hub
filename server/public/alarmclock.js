@@ -14,6 +14,8 @@ import { esc } from './shared.js';
 const FEED = '/api/due-widget';
 const RELOAD_MS = 120000;     // backstop only; the stream is what makes a 4am change land
 const BEEP_MS = 1400;
+const LATE_MS = 5000;          // this far past its moment, a held alarm is checked against the hub before it rings
+const CHECK_MS = 4000;         // and rings anyway when the hub has not answered in this long
 const SNOOZE_MIN = 9;          // the same on the notification's Snooze and the watch's
 
 // THE MEDIA ELEMENT IS THE PATH THAT SURVIVES GUIDED ACCESS, and that is the whole reason the sound
@@ -32,6 +34,7 @@ const SOUND = (slug) => `/alarm-${slug || 'classic'}.m4a`;
 let items = [], fireT = null, ringT = null, ringing = null, actx = null, lock = null;
 let media = null, slug = 'classic';
 let stopping = false, watchT = null;   // see keepPlaying()
+let readAt = 0, checking = false;      // when the list held was asked for, and see ringLate()
 
 // Built ahead of time and kept, so the bytes are on the device before they are needed rather than
 // being fetched at the moment the alarm is due — over a bad connection that is the difference
@@ -163,7 +166,7 @@ function overlay(title, at, timer) {
       .then(load, (e) => {
         console.error(`[alarmclock] ${what} failed, ringing again:`, e && e.message || e);
         stopped.delete(key);
-        schedule();
+        schedule(true);
       });
   };
   // SNOOZE moves the item's moment SNOOZE_MIN from now, and the feed does the rest: an alarm whose
@@ -252,18 +255,34 @@ const nextItem = () => timed().find((x) => x.at > Date.now()) || null;
 
 // A LOCAL TIMER TO THE MOMENT, never a poll asking whether it has arrived. Nothing changes anywhere
 // when 8:30 happens, so the only thing that can notice is something already awake — which this is.
-function schedule() {
+// `sure` rings what is due without asking the hub again.
+function schedule(sure) {
   clearTimeout(fireT); fireT = null;
-  if (!ringing) { const d = dueNow(); if (d) return startRing(d); }
+  if (!ringing) {
+    const d = dueNow();
+    if (d && !sure && readAt < d.at && Date.now() - d.at > LATE_MS) return ringLate();
+    if (d) return startRing(d);
+  }
   const n = nextItem();
   document.dispatchEvent(new CustomEvent('hub:nextalarm', { detail: n }));
   if (!n) return;
   // setTimeout is capped and drifts over hours, so re-arm in steps and let only the final short hop
   // be the real one. A phone that dozed through part of the gap still lands on the right minute.
   const ms = n.at - Date.now();
-  fireT = setTimeout(schedule, ms > 60000 ? Math.min(ms - 30000, 900000) : Math.max(ms, 0));
+  fireT = setTimeout(() => schedule(), ms > 60000 ? Math.min(ms - 30000, 900000) : Math.max(ms, 0));
+}
+// A TIMER THAT FIRES LATE MEANS THE PAGE WAS SUSPENDED THROUGH THE MOMENT (iOS stops a backgrounded app's
+// timers and runs them on waking), and the list it holds is from before: the alarm may have been stopped, or
+// the timer ended, minutes ago. So the hub is asked first. No answer rings it: silence is the worse mistake.
+async function ringLate() {
+  if (checking) return;
+  checking = true;
+  await Promise.race([load(), new Promise((r) => setTimeout(r, CHECK_MS))]);
+  checking = false;
+  schedule(true);
 }
 async function load() {
+  const asked = Date.now();
   try {
     const [d, cfg] = await Promise.all([
       fetch(FEED, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error(`${FEED} answered ${r.status}`); return r.json(); }),
@@ -276,6 +295,7 @@ async function load() {
     // from under a sound that is currently playing.
     if (!ringing) sound(cfg && cfg.alarm_sound);
     items = d.items.filter((x) => x.alarm && x.when);
+    readAt = asked;
     // DEALT WITH ELSEWHERE IS STILL DEALT WITH. Clearing the item on the watch or another phone drops
     // it from this feed, and a page still beeping about something already handled is noise nobody can
     // trace back to a cause. The feed is the state; STOP is only one way of changing it.

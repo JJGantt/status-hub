@@ -76,6 +76,9 @@ final class AudioInterruption {
 // the page opens the microphone, so leaving the alarm's `.playback` in place made every capture after
 // an alarm run under a category that forbids recording. The category, mode and options are taken when
 // the alarm claims the session and put back when it lets go; a release with nothing claimed does nothing.
+// From behind another app iOS refuses a category that does not mix, for the giving back as for the claim, so
+// there it goes back in its mixing form (`AlarmClaim.mixing`). Waiting for the app to come to the front
+// instead would stop whatever is playing the moment it is opened.
 //
 // It does NOT deactivate the session. WebKit keeps its own idea of whether the session is active and
 // does not re-activate one it believes is already up, so a session switched off behind its back gives
@@ -85,12 +88,14 @@ final class AudioInterruption {
 enum AlarmAudio {
     private static var found: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
 
+    private static func refused(_ e: Error) -> Bool { (e as NSError).code == AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue }
+
     static func hold(_ on: Bool) {
         let s = AVAudioSession.sharedInstance()
         if on {
             if found == nil { found = (s.category, s.mode, s.categoryOptions) }
             do {
-                let how = try AlarmClaim.claim(refused: { ($0 as NSError).code == AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue }) {
+                let how = try AlarmClaim.claim(refused: refused) {
                     try s.setCategory(.playback, mode: .default, options: $0 ? [.mixWithOthers] : [])
                     try s.setActive(true)
                 }
@@ -99,7 +104,14 @@ enum AlarmAudio {
         } else {
             guard let (category, mode, options) = found else { return }
             found = nil
-            do { try s.setCategory(category, mode: mode, options: options) } catch { ClientLog.fail("alarm-audio-failed", ["step": "restore", "error": error]) }
+            let was: [String: Any] = ["category": category.rawValue, "mode": mode.rawValue, "options": options.rawValue]
+            do {
+                let how = try AlarmClaim.claim(refused: refused) {
+                    let to = $0 ? AlarmClaim.mixing(category: category.rawValue, options: options.rawValue) : (category.rawValue, options.rawValue)
+                    try s.setCategory(.init(rawValue: to.0), mode: mode, options: .init(rawValue: to.1))
+                }
+                if how == .mixed { ClientLog.warn("alarm-audio-restored-mixed", was) }
+            } catch { ClientLog.fail("alarm-audio-failed", was.merging(["step": "restore", "error": error]) { _, b in b }) }
         }
     }
 }

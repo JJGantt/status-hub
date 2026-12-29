@@ -9,4 +9,13 @@ enum AlarmClaim {
     static func claim(refused: (Error) -> Bool, activate: (Bool) throws -> Void) throws -> How {
         do { try activate(false); return .alone } catch where refused(error) { try activate(true); return .mixed }
     }
+
+    /// The form of a session's category and options (raw values) that mixes with other apps, for handing the
+    /// session back from the background, where one that does not mix is refused. Solo ambient has no mixing
+    /// option: its mixing form is ambient, which obeys the mute switch the same. Ambient always mixes.
+    static func mixing(category: String, options: UInt) -> (category: String, options: UInt) {
+        let ambient = "AVAudioSessionCategoryAmbient", mixWithOthers: UInt = 1
+        if category == "AVAudioSessionCategorySoloAmbient" || category == ambient { return (ambient, options) }
+        return (category, options | mixWithOthers)
+    }
 }

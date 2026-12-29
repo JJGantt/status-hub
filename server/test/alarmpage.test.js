@@ -28,6 +28,7 @@ before(async () => {
   await open(hub, `(()=>{ const real = window.fetch.bind(window); window.__net = 'real'; window.__posts = [];
     window.fetch = (u, o) => {
       if (window.__net === 'feed500' && String(u).includes('due-widget')) return Promise.resolve(new Response('{"error":"x"}', { status: 500 }));
+      if (window.__net === 'feedhang' && String(u).includes('due-widget')) return new Promise(() => {});
       if (o && o.method === 'POST') { window.__posts.push(String(u));
         if (window.__net === 'hang') return new Promise(() => {});
         if (window.__net === 'refuse') return Promise.resolve(new Response('{}', { status: 500 })); }
@@ -67,6 +68,35 @@ test('a ringing timer shows STOP in a bar that leaves the page usable, and STOP 
   const ms = await js('window.__t');
   assert.ok(ms < 100, `STOP showed in ${Math.round(ms)} ms`);
   assert.deepEqual(await js('window.__posts'), ['/api/todos/complete']);
+});
+
+// iOS suspends a backgrounded page and runs its overdue timers on waking. Here the page's thread is held through
+// the moment, which is the same to the page: its timer runs late, holding the list from before.
+const quietPage = async () => { supa.tables.list_items = []; await js(`window.__net = 'real'`); await reload(); await until(`!(${ringing})`, 'silence'); await sleep(300); };
+const suspend = (ms) => js(`setTimeout(() => { const t = Date.now(); while (Date.now() - t < ${ms}); }, 0), 1`);
+const watchRings = () => js(`window.__rang = 0, window.__mo && window.__mo.disconnect(), (window.__mo = new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.id === 'alarmfire') window.__rang++; })).observe(document.body, { childList: true }), 1`);
+
+test('a page suspended through a timer that has since ended does not ring it on waking', opts, async () => {
+  await quietPage();
+  await watchRings();
+  await alarm('late1', 2, true);
+  await until(`document.getElementById('next').textContent.includes('Wake')`, 'the timer held');
+  supa.tables.list_items = [];
+  await suspend(8500);
+  await sleep(1500);
+  assert.equal(await js('window.__rang'), 0, 'it rang a timer already over');
+});
+
+test('a page suspended through an alarm still in the feed rings it on waking, and with a hub that never answers too', opts, async () => {
+  for (const net of ['real', 'feedhang']) {
+    await quietPage();
+    await alarm('late-' + net, 2);
+    await until(`document.getElementById('next').textContent.includes('Wake')`, 'the alarm held');
+    await js(`window.__net = '${net}'`);
+    await suspend(8500);
+    await until(ringing, `the ring (${net})`);
+  }
+  await quietPage();
 });
 
 for (const [name, sel, path] of [['STOP', '.af-stop', '/api/todos/complete'], ['SNOOZE', '.af-snooze', '/api/todos/snooze']]) {

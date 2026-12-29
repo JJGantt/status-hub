@@ -616,6 +616,20 @@ A Codex session is outlined blue on a dark blue ground in every list above that 
 walls, the watch) and framed blue while open, the treatment an incident run gets in red. The hub
 decides it (`codex` on each row and on `/api/sessions/:id`), and an incident outranks it.
 
+**An incident that is his is listed among his own sessions**, red ground and all, with what broke as its
+name (`sum`) and the agent's last words under it, so he never needs the Incidents tab. The hub ships it as
+`mine`: `desk_sessions.surfaced_at` is set on any row of the conversation. Two things set it (data-layer
+`00424`), and it stays set; the × hides the row as it does any other:
+
+- **He answered it.** A trigger on `desk_commands` stamps the session when `payload.via` says the words are
+  his: `dictated` or `typed` on a device, or `orchestrator` with the voice `request` being answered.
+  Another session's `follow_up` says `session`, and a handoff notice or a message from the responder says
+  nothing, so none of them move it. A new route for his words has to send `via`, or his answer leaves the
+  incident where it was. Words typed into it at the Mac's own keyboard, in a session shown there, are
+  stamped by the orchestrator (`idle.js`); Remote Control into a background session is not recognised.
+- **It needs a decision from him.** `ops escalate` stamps it (health `responder/README.md`), unless the
+  agent says he already knows about the cause.
+
 The phone card is the complex one and stays that way — it is the surface with a keyboard and a
 pointer. Everything else is glanceable and driven by voice, which is why sessions need numbers and
 names that can be said out loud.

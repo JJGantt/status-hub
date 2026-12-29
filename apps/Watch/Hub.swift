@@ -529,7 +529,8 @@ enum Hub {
     static func followUp(_ session: String, text: String, msgId: String, spoken: Bool = false) async throws -> Bool {
         try blockInSimulator("followup")
         let data = try await call("/api/sessions/followup", method: "POST",
-                                  body: ["id": session, "text": text, "client_msg_id": msgId, "spoken": spoken])
+                                  body: ["id": session, "text": text, "client_msg_id": msgId, "spoken": spoken,
+                                         "via": ["how": "dictated", "device": "watch"]])
         let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         return (j?["ignored"] as? Bool) == true
     }

@@ -82,7 +82,7 @@ struct SessionsView: View {
                     .foregroundColor(.gray)
             }
             VStack(alignment: .leading, spacing: 2) {
-                if s.incident == true {
+                if s.incident == true && s.mine != true {
                     // An incident row is the summary of what broke (the hub's `say` for it, as on the
                     // phone's Incidents tab) in place of the name: every incident session is named alike,
                     // so the name says nothing about which one it is. The red ground says "incident".
@@ -100,13 +100,13 @@ struct SessionsView: View {
                         if s.pinned == true {
                             Image(systemName: "pin.fill").font(.system(size: 9)).foregroundColor(.gray)
                         }
-                        Text(s.name)
+                        Text(s.mine == true ? s.sum ?? s.name : s.name)
                             .font(.system(size: 14))
                             .foregroundColor(unread ? .white : Self.name)
                             .lineLimit(2)
                     }
                 }
-                if s.incident != true, let say = s.say, !say.isEmpty {
+                if s.incident != true || s.mine == true, let say = s.say, !say.isEmpty {
                     // Led by how long ago it last spoke or was spoken to, as on the phone's list.
                     ((s.ago.map { Text($0 + "  ").foregroundColor(Self.when) } ?? Text(""))
                         + Text(snippet(say)).foregroundColor(.gray))

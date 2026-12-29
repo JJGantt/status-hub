@@ -100,6 +100,10 @@ module.exports = function (ctx) {
   // `Incident: <title>` (health/responder/server.js `dispatch`), and every launcher carries the label
   // across resumes and moves, so the label is the mark.
   const isIncident = (s) => /^Incident: /.test((s && s.label) || '');
+  // An incident session that is HIS: he answered it, or its agent escalated a decision to him
+  // (desk_sessions.surfaced_at, data-layer 00424). It is listed among his own sessions, still drawn as an
+  // incident. `surfaced` is the conversation's newest stamp, since a resume writes a new row.
+  const isMine = (s, surfaced) => isIncident(s) && surfaced > 0;
   // A session running on Codex rather than Claude (desk_sessions.agent, data-layer 00148), drawn blue on
   // every surface that marks an incident red, so it is plain at a glance that Claude is not doing the work.
   // An incident outranks it: one row carries one alert, and the red one is the louder fact.
@@ -119,15 +123,15 @@ module.exports = function (ctx) {
   // PARKED ROWS ARE CAPPED. Every session ever parked stays resumable, and there are hundreds; every
   // surface drew all of them, and every change to any session pushed the whole list to each one — the
   // watch decoding ~130KB per frame. A list shows the most recent PARKED of each KIND — ordinary sessions
-  // and incident runs counted apart — plus any pinned; `parked_total` says how many there are, and
+  // (his answered incidents among them) and incident runs counted apart — plus any pinned; `parked_total` says how many there are, and
   // `?parked=all` (the phone's pane, scrolled to its end) asks for the rest. One cap across both kinds
-  // lets a burst of incidents fill it, and the phone's Sessions tab, which lists no incidents, is then
+  // lets a burst of incidents fill it, and the phone's Sessions tab, which lists none but his, is then
   // left with a handful of rows and too short to scroll to the end that asks for more.
   const PARKED = 25;
 
   // Every desk_sessions column the list reads, less the reply and the prompt (`withText`).
   const LIST_COLUMNS = ['id', 'claude_session_id', 'label', 'custom_title', 'repo', 'worker', 'status', 'working',
-    'bg_agents', 'bg_shells', 'bg_shell', 'active_at', 'reply_at', 'started', 'seen_at', 'hidden_at', 'summary', 'agent'].join(',');
+    'bg_agents', 'bg_shells', 'bg_shell', 'active_at', 'reply_at', 'started', 'seen_at', 'hidden_at', 'surfaced_at', 'summary', 'agent'].join(',');
   // The ids go in the URL, so a long list (`?parked=all`) is read in batches.
   const TEXT_BATCH = 100;
   async function withText(rows) {
@@ -219,6 +223,14 @@ module.exports = function (ctx) {
     };
     const seenOf = convStamp('seen_at');
     const hiddenOf = convStamp('hidden_at');
+    const surfacedOf = convStamp('surfaced_at');
+    const mine = (s) => isMine(s, surfacedOf(s));
+    // What broke, too, is the conversation's: the row a resume writes has no summary of its own.
+    const summaries = new Map();
+    for (const s of [...(sessions || [])].sort(byActivity)) {
+      const k = s.claude_session_id || s.id;
+      if (s.summary && !summaries.has(k)) summaries.set(k, s.summary);
+    }
     const focus = (state && state.focus && state.focus.session_id) || null;
     const pinned = !!(state && state.focus && state.focus.pinned);
     const pins = new Set((state && state.pins) || []);
@@ -253,6 +265,7 @@ module.exports = function (ctx) {
       unread: !!s.reply_at && Date.parse(s.reply_at) > seenOf(s),
       reply_at: s.reply_at,      // which reply that is, so a page that has shown it knows it has (public/readmarks.js)
       incident: isIncident(s),
+      mine: mine(s),
       codex: isCodex(s),
       // Which machine holds it, as the colour of the thin bar on the right of every row. Decided here so
       // the phone, the walls and the watch paint one colour: gray for the Mac (the common case, so it
@@ -278,11 +291,13 @@ module.exports = function (ctx) {
     // An INCIDENT row says what is broken, never what the agent last said: the summary its agent recorded
     // (health responder `ops summary`, `desk_sessions.summary`), else the incident's own title. Its replies
     // all open "I fixed incident #N", which in one line says nothing about which incident it was.
-    const incidentSay = (s) => (s.summary || String(s.label || '').replace(/^Incident: /, '')).replace(/\s+/g, ' ').slice(0, 300);
+    const incidentSay = (s) => (summaries.get(s.claude_session_id || s.id) || String(s.label || '').replace(/^Incident: /, '')).replace(/\s+/g, ' ').slice(0, 300);
+    // One that is HIS says both: what broke (`sum`) as its name, and under it what the agent last said,
+    // which is the answer he is waiting for.
     // A turn in flight says what it is on now (`live`), the same line the phone's rows draw.
     const brief = (s) => {
       const w = withN(s);
-      return { ...w, say: w.incident ? incidentSay(s) : w.live ? w.live.text.slice(0, SAY) : say(s) };
+      return { ...w, ...(w.mine ? { sum: incidentSay(s) } : {}), say: w.incident && !w.mine ? incidentSay(s) : w.live ? w.live.text.slice(0, SAY) : say(s) };
     };
     // The whole reply goes only to rows something can render in full: everything resident, plus the
     // most recently active parked one, which is what the home wall falls back to when nothing runs.
@@ -294,7 +309,7 @@ module.exports = function (ctx) {
     const full = allBrief ? brief : (s) => ({ ...brief(s), last_reply: cleanSaid(s.last_reply) });
     const parkedAll = listed.filter((s) => s.status === 'evicted').sort(byActivity);
     const kept = { true: 0, false: 0 };
-    const evicted = parkedAll.filter((s) => kept[isIncident(s)]++ < parked || pins.has(s.id));
+    const evicted = parkedAll.filter((s) => kept[isIncident(s) && !mine(s)]++ < parked || pins.has(s.id));
     const resident = listed.filter((s) => s.status === 'resident').sort(byActivity);
     const [, orchestrator] = await Promise.all([withText([...resident, ...evicted]), orchView()]);
     return {
@@ -473,7 +488,7 @@ module.exports = function (ctx) {
     // come back as an event. It rides along wherever the words go.
     // How the words were captured (data-layer desk.ts `Via`), kept on the command so nobody later has to guess.
     const extra = { ...(prompt ? { prompt } : {}), ...(attachments.length ? { attachments } : {}), ...(msgId ? { msg: msgId } : {}),
-                    ...(via && prompt ? { via } : {}) };
+                    ...(via ? { via } : {}) };
     const payload = { session: target.id, prompt, ...extra };
     // Every command written for these words is the one a resend with the same client_msg_id gets back, so
     // a resend while routing is still waiting on a machine does not send them twice.
@@ -514,6 +529,9 @@ module.exports = function (ctx) {
     return reply(409, { error: `${why}, and the session could not be moved (${m.why})`, saved });
   }
 
+  // How words spoken into the watch were captured (data-layer desk.ts `Via`).
+  const WATCH_VIA = { how: 'dictated', device: 'watch' };
+
   // One message id is one delivery, however many requests carry it: a second one while the first is still
   // being handed over (the watch's own post behind the hub's `deliverDictation`) waits for that outcome, and
   // one after it gets the command already written. A delivery that failed is forgotten, so a retry sends again.
@@ -541,7 +559,7 @@ module.exports = function (ctx) {
     try {
       const [row] = await sb(`desk_sessions?id=eq.${encodeURIComponent(id)}&select=*`);
       if (!row) throw new Error('no such session');
-      const r = await deliverOnce(row, opts);
+      const r = await deliverOnce(row, { via: WATCH_VIA, ...opts });
       if (r.status !== 200) throw new Error(r.body.error);
     } catch (e) { console.error(`[sessions] a follow-up spoken to ${id} (msg ${opts.msgId}) was not delivered: ${e.message || e}`); }
   }
@@ -693,6 +711,8 @@ module.exports = function (ctx) {
         const v = (req.body || {}).via || {};
         const via = {};
         for (const k of ['how', 'device', 'stream']) if (typeof v[k] === 'string' && v[k]) via[k] = v[k].slice(0, 64);
+        // Only an app he speaks or types into gives its message an id; a watch build before 293 sends no `via`.
+        if (!via.how && msgId) Object.assign(via, WATCH_VIA);
         const r = await deliverOnce(rowsFull[0], { text, attachments, spoken: (req.body || {}).spoken === true, msgId,
                                                   via: Object.keys(via).length ? via : null });
         return res.status(r.status).json(r.body);

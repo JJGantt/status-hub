@@ -53,6 +53,16 @@ test('a resumed conversation is not listed twice', async () => {
   assert.deepEqual(ids(mergeList(h, f)), ['r2', 'p5', 'p4', 'p3', 'p2']);
 });
 
+test('an incident he answered is held by the window of his own sessions, not the incident runs\'', async () => {
+  const { mergeList } = await load();
+  const h = held();
+  h.evicted[3] = row('p2', 20, 5, { incident: true, mine: true });
+  h.evicted.push(row('i1', 5, 7, { incident: true }));
+  // His window ends at p4; the incident runs' window ends at a much older one.
+  const f = frame([], [row('p5', 50, 1), row('p4', 40, 2), row('i2', 8, 3, { incident: true })], 6);
+  assert.deepEqual(ids(mergeList(h, f)), ['p5', 'p4', 'i2', 'p3', 'p2', 'p1', 'i1']);
+});
+
 test('a pin outside the window does not move the cutoff', async () => {
   const { mergeList } = await load();
   const f = frame([], [row('p5', 50, 1), row('p4', 40, 2), row('p1', 10, 3, { pinned: true })], 5);

@@ -1219,7 +1219,7 @@ Voice/MCP writes them (data-layer tools); the hub surfaces them:
 The phone does not start sessions: they are started by voice (the data MCP's `start_session`) or
 opened by hand in a Terminal. What the hub keeps is the routing behind `POST /api/repos/open` and the
 session verbs, and the sessions pane (`public/cards/repos.js`), which lists what is running and parked
-in two tabs — his own sessions and the ops responder's incident runs (`incident` on the row), the
+in two tabs — his own sessions, with any incident that is his among them (`mine`), and the ops responder's other incident runs (`incident` on the row), the
 Incidents tab carrying the working sweep while any of them is mid-turn.
 
 This server is on Fly — it can't see the Mac's filesystem or reach it over the LAN — so Supabase
@@ -1273,8 +1273,8 @@ session by context rather than by number. Rows hidden with `/api/sessions/hide` 
 hub's list (not the voice tools'), so the hub's order can skip a number. The number is a position, not identity: closing one renumbers the
 rest, which is the price of it being short enough to say.
 
-The list carries only the 25 most recently active PARKED rows of each kind — ordinary sessions and incident
-runs capped apart, because the phone's Sessions tab lists no incidents and a burst of them filling one shared
+The list carries only the 25 most recently active PARKED rows of each kind — his sessions (`mine` incidents among them) and incident
+runs capped apart, because the phone's Sessions tab lists no other incidents and a burst of them filling one shared
 cap left it a few rows, too short to scroll to the end that asks for more — plus any parked row that is pinned, and
 `parked_total` counts them all (`PARKED` in routes/sessions.js); the stream's `sessions` frame is the same
 capped payload. `?parked=all` lists every one — the phone's sessions pane asks for it once the list is

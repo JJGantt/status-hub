@@ -658,7 +658,11 @@ body.tv.phonewall .pane-repos.sv-open #repospane{flex:1 1 auto;min-height:0;disp
 /* An ops-responder incident run (`incident`, routes/sessions.js isIncident): framed red while open. Inset, so the frame never changes the view's size. */
 .sv.incident{box-shadow:inset 0 0 0 2px #d9443a}
 .sv.incident .sv-bar{background:#1f0d0c}
-/* In the sessions pane an incident row needs no mark of its own: the Incidents tab already says what it
+/* An incident that is his (`mine`), listed among his own sessions: the red ground says what it is. */
+.sessions li.sess.incident,.sessions li.sess.incident:active{background:#381614}
+.sessions li.sess.incident.opening{background:#5a2420}
+.sessions li.sess.incident .sess-repo{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+/* Under the Incidents tab a row needs no mark of its own: the tab already says what it
    is. Its text is the summary of what broke, as the row's main line, given up to four lines. */
 .sessions .sess-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;
   font-size:14px;line-height:1.3;color:#e6ebf2}

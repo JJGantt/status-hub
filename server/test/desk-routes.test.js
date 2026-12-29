@@ -116,6 +116,20 @@ describe('words for a session whose machine is down (/api/sessions/followup)', (
     assert.equal(supa.tables.desk_sessions[0].status, 'transferred');
   });
 
+  test('the words say they are his: as the page marked them, or as the watch\'s when only an id came', async () => {
+    const via = async (body) => {
+      supa.tables.desk_commands = [];
+      machines({ pi: true });
+      supa.tables.desk_sessions[0].status = 'resident';
+      supa.tables.desk_sessions[0].worker = 'desk';
+      await post('/api/sessions/followup', { id: 'mac-live1', text: 'carry on', ...body });
+      return supa.tables.desk_commands[0].payload.via;
+    };
+    assert.deepEqual(await via({ client_msg_id: 'v-1', via: { how: 'typed', device: 'phone' } }), { how: 'typed', device: 'phone' });
+    assert.deepEqual(await via({ client_msg_id: 'v-2' }), { how: 'dictated', device: 'watch' });
+    assert.equal(await via({}), undefined);   // a script's
+  });
+
   test('with no home machine up it moves to Fly', async () => {
     machines({});
     const r = await post('/api/sessions/followup', { id: 'mac-live1', text: 'carry on' });

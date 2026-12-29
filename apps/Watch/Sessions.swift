@@ -21,6 +21,10 @@ struct SessionRow: Decodable, Identifiable, Equatable {
     /// An ops-responder incident run, drawn as an alert. The hub decides it from the label the
     /// responder gives every session it dispatches.
     let incident: Bool?
+    /// An incident that is his: he answered it, or it needs his decision. `sum` is what broke, and `say`
+    /// is then what its agent last said, as on any other row.
+    let mine: Bool?
+    let sum: String?
     /// A session running on Codex rather than Claude, drawn blue the way an incident is drawn red. The
     /// hub decides it (`agent`), and never sets both.
     let codex: Bool?

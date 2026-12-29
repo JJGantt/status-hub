@@ -2,7 +2,7 @@
 // the list: its conversation, the turn in flight, and a composer that answers it (openSession, below).
 //
 // Incident runs (the ops responder's agents) are their own tab, so the list he works from is only his
-// own sessions; the Incidents tab carries the working sweep while any of them is mid-turn.
+// own sessions; one he answered, or that needs his decision (`mine`), is among his own, drawn red. The Incidents tab carries the working sweep while any of them is mid-turn.
 //
 // Self-fetching (NOT part of the status stream), like the todo pane. No-ops where #repospane is
 // absent (/page). Every wall's markup carries it, hidden on the kiosk, so it mounts there too.
@@ -59,15 +59,17 @@ function sessionsHtml(s) {
   const at = (x) => (x.at ? `<span class="sess-at">${esc(ago(x.at))}</span>` : '');
   // An incident row is only the summary of what broke (the hub's `say` for it): it sits under the
   // Incidents tab, so a name or a colour saying "incident" would repeat the tab on every row.
-  const main = (x) => x.incident
+  // One that is his (`mine`) sits among his sessions: the summary as its name, then what the agent last said.
+  const run = (x) => x.incident && !x.mine;
+  const main = (x) => run(x)
     ? `<span class="sess-sum">${(x.pinned ? PIN_SVG : '') + at(x)}${esc(x.prompt ? x.prompt.line : (x.say || ''))}</span>`
     : `<span class="sess-repo">` +
-        (x.pinned ? PIN_SVG : '') + `${esc(x.label || x.repo)}` +
-        (x.label && x.repo && x.label !== x.repo ? `<span class="sess-in">${esc(x.repo)}</span>` : '') +
+        (x.pinned ? PIN_SVG : '') + `${esc(x.mine ? x.sum : x.label || x.repo)}` +
+        (!x.mine && x.label && x.repo && x.label !== x.repo ? `<span class="sess-in">${esc(x.repo)}</span>` : '') +
       `</span>` +
       `<span class="sess-say">${at(x)}${esc((x.prompt ? x.prompt.line : (x.say || '')).slice(0, 90))}</span>`;
   const line = (x, live) =>
-    `<li class="sess${live ? ' live' : ''}${x.unread ? ' unread' : ''}${x.working ? ' working' : ''}${!x.working && x.background ? ' bg' : ''}${x.codex ? ' codex' : ''}${x.prompt ? ' asking' : ''}" data-id="${esc(x.id)}"${x.machine_color ? ` style="--mc:${esc(x.machine_color)}"` : ''}>` +
+    `<li class="sess${live ? ' live' : ''}${x.unread ? ' unread' : ''}${x.working ? ' working' : ''}${!x.working && x.background ? ' bg' : ''}${x.mine ? ' incident' : ''}${x.codex ? ' codex' : ''}${x.prompt ? ' asking' : ''}" data-id="${esc(x.id)}"${x.machine_color ? ` style="--mc:${esc(x.machine_color)}"` : ''}>` +
       `<div class="sess-main">${main(x)}</div>` +
       `<button class="sess-x" data-act="hide" aria-label="Hide">\u00d7</button>` +
     '</li>';
@@ -75,7 +77,7 @@ function sessionsHtml(s) {
   // In the server's `n` order, running and parked interleaved: pins first, then by activity alone
   // (buildSessions), the same order every other surface lists them in.
   const all = [...res, ...ev].sort((a, b) => (a.n || 1e9) - (b.n || 1e9));
-  const inc = all.filter((x) => x.incident), own = all.filter((x) => !x.incident);
+  const inc = all.filter(run), own = all.filter((x) => !run(x));
   const busy = inc.some((x) => x.working), unread = inc.some((x) => x.unread);
   const tabBtn = (key, label, cls) =>
     `<button class="sess-tab${tab === key ? ' on' : ''}${cls}" data-tab="${key}">${label}</button>`;

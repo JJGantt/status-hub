@@ -300,7 +300,7 @@ test('the lasso sends the piece on white, and changes only what is inside the li
   assert.equal(outside, 0);
   assert.equal(still, 0);
   await js(`document.getElementById('undo').click()`);
-  assert.equal((await changed()).n, 0);
+  await restored();
   assert.equal(await js(`document.getElementById('loop').hasAttribute('hidden')`), false, 'the line is back');
 });
 
@@ -389,17 +389,24 @@ test('a reference opens on a tap, and with parts marked on it only those are sen
 });
 
 // The fake model: what it was sent, with every pixel that is not black painted `rgb`, and the black left or painted too.
+// It paints in a worker of its own: on the page's thread its work would count as the page held up by the edit.
 const model = (rgb, fill) => async (input) => {
   const b64 = side.files[input].bytes.toString('base64');
-  return Buffer.from(await js(`(async () => {
-    const b = await createImageBitmap(new Blob([Uint8Array.from(atob('${b64}'), (c) => c.charCodeAt(0))]));
-    const c = new OffscreenCanvas(b.width, b.height), x = c.getContext('2d'); x.drawImage(b, 0, 0);
-    const d = x.getImageData(0, 0, b.width, b.height);
-    for (let i = 0; i < d.data.length; i += 4) if (${!!fill} || d.data[i] > 40) d.data.set(${JSON.stringify(rgb)}, i);
-    x.putImageData(d, 0, 0);
-    const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
-    let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s);
-  })()`), 'base64');
+  return Buffer.from(await js(`new Promise((done, no) => {
+    const paint = async ({ data: { b64, rgb, fill } }) => {
+      const b = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+      const c = new OffscreenCanvas(b.width, b.height), x = c.getContext('2d'); x.drawImage(b, 0, 0);
+      const d = x.getImageData(0, 0, b.width, b.height);
+      for (let i = 0; i < d.data.length; i += 4) if (fill || d.data[i] > 40) d.data.set(rgb, i);
+      x.putImageData(d, 0, 0);
+      const u = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); postMessage(btoa(s));
+    };
+    const w = new Worker(URL.createObjectURL(new Blob(['onmessage = ' + paint])));
+    w.onmessage = (e) => { w.terminate(); done(e.data); };
+    w.onerror = (e) => no(new Error('the fake model failed: ' + e.message));
+    w.postMessage({ b64: '${b64}', rgb: ${JSON.stringify(rgb)}, fill: ${!!fill} });
+  })`), 'base64');
 };
 const photoAt = () => js(`(() => { const r = document.getElementById('photo').getBoundingClientRect(); return { x: r.x, y: r.y, k: ${W} / r.width }; })()`);
 /** How much of a rectangle on screen, shrunk by `by` photo pixels, still is the photo's own: 0 to 1. */
@@ -431,7 +438,7 @@ test('with only a blackout the whole photo is sent with it black, and what was u
   await js('window.__long.length = 0');
   await tap('#go');
   await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place', 600);
-  assert.deepEqual((await js('window.__long')).filter((n) => n > 100), [], 'a whole photo is put in without holding the page');
+  assert.deepEqual(await js('window.__long'), [], 'a whole photo is put in without holding the page over 50 ms');
   assert.deepEqual(sent.at(-1), [1536, 1152], 'all of it');
   const { args } = side.rows.at(-1), [under, beside] = await colours(args.input, [[0.5, 0.5], [0.1, 0.1]]);
   assert.ok(Math.max(...under) < 6 && Math.min(...beside) > 50, JSON.stringify([under, beside]));

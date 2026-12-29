@@ -525,7 +525,15 @@ so the watcher above sees a finished turn. Each host therefore publishes `desk_s
 `bg_shell` from Claude Code's own records (`backgroundOf` in `orchestrator/src/discover.js`):
 
 - `bg_shell` is the process record's `status: "shell"`, which Claude Code writes in place of `idle` while a
-  background shell is running and for nothing else. A background agent leaves the record `idle`.
+  background shell is running and for nothing else.
+- A background agent leaves the record `busy` (seen on Claude Code 2.1.358, 2026-12-28): from the turn that
+  started it until it ends, across every turn finished in between. `sessionOf` (discover.js) therefore reads
+  `busy` as a turn in flight only while the transcript shows one: with the last turn ended and a background
+  agent running, the session is between turns (`busy: false`, `agentsOnly: true`). Taken at its word, the
+  row says `working` and every surface hides the background work, which is drawn only once a turn is over. A
+  close or move the session asked for waits for `agentsOnly` to end, since it would kill the agents. `busy`
+  ten minutes past a finished turn with no agent running is reported as an error: the record's meaning has
+  changed again.
 - `bg_shells` names each of those shells. They are the Bash-tool shells under the session's process in
   the process table (Claude Code runs each as `… eval '<command>' < /dev/null …`), each named by the
   `description` of the Bash call that started it, found in the conversation's transcript or a subagent's

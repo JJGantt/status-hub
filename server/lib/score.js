@@ -165,8 +165,9 @@ function naive(s) {
   return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
 }
 const isTimed = (s) => /T\d/.test(String(s || ''));
-/** priority -1: on the schedule, but not a task. Scores nothing and can never be overdue. */
-const isExempt = (i) => (Number(i && i.priority) || 0) < 0;
+/** priority -1: on the schedule, but not a task. Scores nothing and can never be overdue. A timer is the same
+ * whatever list it is on: the hub completes it by itself (lib/jobs.js closeExempt), so nobody did anything. */
+const isExempt = (i) => !!(i && i.timer) || (Number(i && i.priority) || 0) < 0;
 
 // An untimed item is on time any moment before its day ends, so its deadline is the NEXT day's 4am
 // origin. A timed one is its own moment. (Untimed items still FIRE at 9am — when it notifies and
@@ -479,5 +480,5 @@ function lateMoment(due) {
 
 // Exported so the calendar can label a chip with the same numbers the band is actually scored on.
 // One definition, so a chip cannot claim a value the band would not give it.
-module.exports = { computeScore, tasksScore, taskDeadline, lateMoment, completionValue, completionStamp, bandPoints, toPoints,
+module.exports = { computeScore, tasksScore, isExempt, taskDeadline, lateMoment, completionValue, completionStamp, bandPoints, toPoints,
                    TASK_GRACE_MIN, TASK_LATE_ZERO_H, TASK_DRAIN_FULL_H };

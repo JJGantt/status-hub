@@ -132,8 +132,8 @@ function createDashboard(ctx) {
     // with the list.
     tasks: (w) => groupRows('tasks', w.taskWindowStart, async () => {
       const [taskEventRows, openTaskRows] = await Promise.all([
-        sb(`list_items?deleted=eq.false&completed_at=gte.${w.taskWindowStart}T00:00:00&due=not.is.null&select=scheduled_at,due,completed_at,priority`),
-        sb('list_items?deleted=eq.false&completed_at=is.null&due=not.is.null&select=scheduled_at,due,priority'),
+        sb(`list_items?deleted=eq.false&completed_at=gte.${w.taskWindowStart}T00:00:00&due=not.is.null&select=scheduled_at,due,completed_at,priority,timer`),
+        sb('list_items?deleted=eq.false&completed_at=is.null&due=not.is.null&select=scheduled_at,due,priority,timer'),
       ]);
       return { taskEventRows, openTaskRows };
     }),

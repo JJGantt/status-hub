@@ -1,5 +1,5 @@
 'use strict';
-const { tasksScore, taskDeadline, completionValue, completionStamp, bandPoints, toPoints, TASK_GRACE_MIN, TASK_LATE_ZERO_H, TASK_DRAIN_FULL_H } = require('../lib/score');
+const { tasksScore, isExempt, taskDeadline, completionValue, completionStamp, bandPoints, toPoints, TASK_GRACE_MIN, TASK_LATE_ZERO_H, TASK_DRAIN_FULL_H } = require('../lib/score');
 const crypto = require('crypto');
 const express = require('express');
 const { fail } = require('../lib/httpfail');
@@ -258,7 +258,7 @@ module.exports = function (ctx) {
   // doing.
   function chipScore(item, nowLocal, state) {
     const mult = 1 + Math.max(0, Number(item.priority) || 0);
-    if ((item.priority || 0) < 0) return null;                       // exempt
+    if (isExempt(item)) return null;
     const deadline = taskDeadline(item.scheduled_at || item.due);
     if (deadline == null) return null;
     const ms = (stamp) => Date.parse(String(stamp).replace(' ', 'T') + 'Z');
@@ -438,7 +438,7 @@ module.exports = function (ctx) {
         // The one surface that draws COMPLETED items as well as outstanding ones. Seeing a day fill in
         // with things that got done is half the point of marking them done; every other surface is a
         // list of what is left, and a finished item on it is noise.
-        sb('list_items?deleted=eq.false&due=not.is.null&select=id,list_name,text,title,due,scheduled_at,priority,series_id,completed_at,alarm'),
+        sb('list_items?deleted=eq.false&due=not.is.null&select=id,list_name,text,title,due,scheduled_at,priority,series_id,completed_at,alarm,timer'),
       ]);
       const emojiOf = {};
       for (const l of listRows || []) emojiOf[l.name] = l.emoji;

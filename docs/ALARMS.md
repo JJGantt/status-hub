@@ -28,6 +28,7 @@ as it rings an alarm. The ten seconds is not a ringer rule: `closeExempt` in `li
 timer `TIMER_RING_MS` after its moment, on whatever list it is on, and announces it with `quiet`, so the
 TV, every page and the watch app all stop on the same feed change that a Stop makes. The tools take
 `ring: alarm | timer | none`; a ringing item with no list named goes on Alarms, which is exempt.
+A timer scores nothing on any list (`isExempt` in `lib/score.js`), since the hub is what completes it.
 
 ## Answering it: Stop and Snooze, from anywhere
 

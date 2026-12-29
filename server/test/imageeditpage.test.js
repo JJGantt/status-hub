@@ -151,17 +151,22 @@ test('Before shows the photo as it was only while held', opts, async () => {
   await until(`!(${hidden})`, 'the edit again');
 });
 
-test('the saved file is the photo at its full size with every pixel kept', opts, async () => {
+/** Presses Save: the file's name and size, and whether every pixel of it is the page's own copy's (and the original's). */
+async function save() {
+  await js('window.__saved = null');
   await js(`HTMLAnchorElement.prototype.click = function () { window.__saved = { name: this.download, url: this.href }; }; Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true }); 0`);
   quick(await took('#save', `document.querySelector('#save .spin') || window.__saved`), 'Save');
   await until('!!window.__saved', 'the file', 600);
-  const same = await js(`(async () => {
+  return js(`(async () => {
     const b = await createImageBitmap(await (await fetch(window.__saved.url)).blob());
     const c = new OffscreenCanvas(b.width, b.height), x = c.getContext('2d'); x.drawImage(b, 0, 0);
     const a = new Uint32Array(x.getImageData(0, 0, b.width, b.height).data.buffer), d = new Uint32Array(document.getElementById('full').getContext('2d').getImageData(0, 0, ${W}, ${H}).data.buffer);
-    return [window.__saved.name, b.width, b.height, a.every((v, i) => v === d[i])];
+    return [window.__saved.name, b.width, b.height, a.every((v, i) => v === d[i]), a.every((v, i) => v === window.__orig[i])];
   })()`);
-  assert.deepEqual(same, ['beach-edit.png', W, H, true]);
+}
+
+test('the saved file is the photo at its full size with every pixel kept', opts, async () => {
+  assert.deepEqual(await save(), ['beach-edit.png', W, H, true, false]);
 });
 
 test('Undo puts every pixel back at once, with the box where it was', opts, async () => {
@@ -435,9 +440,13 @@ test('with only a blackout the whole photo is sent with it black, and what was u
   assert.equal(await js(`document.querySelectorAll('#blacks path').length`), 1);
   assert.equal(await js(`document.getElementById('go').disabled`), false);
   sent = []; answerWith = { ok: true, make: model([220, 30, 200, 255]) };
-  await js('window.__long.length = 0');
+  await js(`window.__long.length = 0; window.__given = [];
+    { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, t) { if (m.data instanceof ArrayBuffer) window.__given.push(m.data.byteLength); return post.call(this, m, t); }; }`);
   await tap('#go');
   await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place', 600);
+  // The time is only as good as the machine; that no one step carries the whole photo holds on all of them.
+  const most = await js('Math.max(...window.__given)');
+  assert.ok(most > 0 && most <= 8.1e6, `the worker is given the photo in strips: ${most} bytes in one`);
   assert.deepEqual(await js('window.__long'), [], 'a whole photo is put in without holding the page over 50 ms');
   assert.deepEqual(sent.at(-1), [1536, 1152], 'all of it');
   const { args } = side.rows.at(-1), [under, beside] = await colours(args.input, [[0.5, 0.5], [0.1, 0.1]]);
@@ -448,6 +457,19 @@ test('with only a blackout the whole photo is sent with it black, and what was u
   quick(await took('#undo', `document.getElementById('undo').disabled`), 'Undo');
   await restored();
   assert.equal(await js(`document.querySelectorAll('#blacks path').length`), 1, 'it is marked again');
+});
+
+test('Save pressed while a whole photo is still being put back holds all of it', opts, async () => {
+  for (const rgb of [[220, 30, 200, 255], [10, 200, 30, 255]]) {
+    answerWith = { ok: true, make: model(rgb) };
+    await tap('#go');
+    await until(`document.getElementById('stage').classList.contains('busy')`, 'the edit asked for');
+    await until(`document.getElementById('stage').classList.contains('done')`, 'the edit in place', 600);
+  }
+  await js(`document.getElementById('undo').click()`);
+  assert.deepEqual((await save()).slice(1), [W, H, true, false], 'the first edit, whole');
+  await tap('#undo');
+  await restored();
 });
 
 test('a black lasso inside a part goes with that part, and one the model fills in is kept', opts, async () => {

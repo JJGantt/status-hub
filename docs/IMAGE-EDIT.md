@@ -57,6 +57,9 @@ a large photo comes back softer everywhere but under the covers.
 5. **The page** fetches the picture and a worker (`public/patchworker.js`, `patch.js`) decodes it, scales it to the box and
    works it into place, so the page only draws the result. The worker also keeps
    a copy of the photo and encodes the file to save, which on the page itself would freeze it for a third of a second.
+   The page fills its own canvas and hands the worker the same pixels a strip at a time (`put`): copying a whole photo in
+   one go (48 MB at 12 megapixels) holds the page over 50 ms on a slow machine. So whatever reads the worker's copy (a cut, a patch, the
+   file to save) is asked for through `workOnPhoto`, which waits for the last strip; without it a Save just after an Undo holds half of each.
 
 Pictures in the bucket are deleted once a day old, when the next edit is asked for.
 

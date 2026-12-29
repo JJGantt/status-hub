@@ -364,24 +364,34 @@ function work(op, msg = {}, transfer = []) {
   return new Promise((ok, no) => { answers.set(n, { ok, no }); worker.postMessage({ ...msg, op, n }, transfer); });
 }
 
-/** Pixels onto a canvas, a big picture a strip at a time with the page free in between. */
-async function lay(to, img, x, y, alive = () => true) {
+/** Pixels onto a canvas, a big picture a strip at a time with the page free in between. `each` is told of every strip: its first row, and how many. */
+async function lay(to, img, x, y, alive = () => true, each = () => {}) {
   const rows = Math.ceil(AT_ONCE / img.width);
   for (let t = 0; t < img.height; t += rows) {
     if (t) await painted();
     if (!alive()) return;
-    to.putImageData(img, x, y, 0, t, img.width, Math.min(rows, img.height - t));
+    const h = Math.min(rows, img.height - t);
+    to.putImageData(img, x, y, 0, t, img.width, h);
+    each(t, h);
   }
 }
 let laying = 0, laid = Promise.resolve();           // one picture after another, so an Undo is never under the edit it takes back
-/** Pixels into the photo: the page's full-size canvas and the worker's copy. */
+/** Pixels into the photo: the page's full-size canvas and the worker's copy, both by the strip: copying a whole photo for the worker holds the page too. */
 function put(img, x, y) {
-  const to = ctx, now = opening, go = () => lay(to, img, x, y, () => opening === now);
+  let behind = false;
+  const to = ctx, now = opening, w = img.width, go = () => lay(to, img, x, y, () => opening === now, (t, h) => {
+    const data = img.data.slice(t * w * 4, (t + h) * w * 4).buffer;
+    work('put', { data, x, y: y + t, w, h }, [data]).catch((e) => {
+      if (behind) return;
+      behind = true;
+      say(LABEL.failed); reportPageError(`image-edit: the copy to save is behind: ${e.message}`, e.stack);
+    });
+  });
   laying++;
   laid = (laying > 1 ? laid.catch(() => {}).then(go) : go()).finally(() => { laying--; });
-  const data = img.data.slice().buffer;
-  work('put', { data, x, y, w: img.width, h: img.height }, [data]).catch((e) => { say(LABEL.failed); reportPageError(`image-edit: the copy to save is behind: ${e.message}`, e.stack); });
 }
+/** Work that reads the worker's copy of the photo: asked for once every strip on its way there has been sent. */
+const workOnPhoto = (op, msg) => laid.catch(() => {}).then(() => work(op, msg));
 
 /** What is sent of a picture: its marked parts, or all of it when there are none, and the covers that lie on them. */
 function chosen(pic) {
@@ -435,7 +445,7 @@ async function apply() {
   const gone = () => job !== mine;
   try {
     await painted();                    // the spinner is on screen before the cutting starts
-    const plan = layout(parts), { image } = await work('cut', { parts, plan, covers });
+    const plan = layout(parts), { image } = await workOnPhoto('cut', { parts, plan, covers });
     const seen = (await Promise.all(using.map(async (f) => ({
       n: f.n, parts: f.picked, covered: f.covers.length > 0,
       image: f.picked || f.covers.length ? (await work('cut', { parts: f.parts, plan: layout(f.parts), file: f.file, covers: f.covers })).image : await f.ready,
@@ -448,7 +458,7 @@ async function apply() {
     if (gone()) return;
     if (!v.ok) { say(label(v)); return; }
     const got = await ask(`/api/image-edit/${id}/result`);
-    const { made } = await work('patch', { blob: await got.blob(), plan, parts, covers });
+    const { made } = await workOnPhoto('patch', { blob: await got.blob(), plan, parts, covers });
     if (gone()) return;
     const was = [];
     for (const [i, r] of parts.entries()) {
@@ -521,7 +531,7 @@ function changed() {
 function file() {
   if (saved && saved.v === version) return saved.p;
   const v = version;
-  const p = work('encode').then(({ blob }) => new File([blob], `${name}-edit.png`, { type: 'image/png' }));
+  const p = workOnPhoto('encode').then(({ blob }) => new File([blob], `${name}-edit.png`, { type: 'image/png' }));
   saved = { v, p };
   p.catch((e) => { if (saved && saved.p === p) saved = null; reportPageError(`image-edit: ${e.message}`, e.stack); });
   return p;

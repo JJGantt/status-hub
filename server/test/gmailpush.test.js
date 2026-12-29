@@ -5,8 +5,10 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 
-function load({ failures, configured = false, age = 0 }) {
-  const sent = { report: [], occurrence: [], pins: [], errors: [] };
+const { arrivedAt } = require('../lib/gmail');   // the real one, taken before load() stubs the module
+
+function load({ failures, configured = false, age = 0, heldFor = 0 }) {
+  const sent = { report: [], context: [], occurrence: [], pins: [], errors: [] };
   const stub = (file, exports) => { const f = require.resolve(path.join(__dirname, '..', file)); require.cache[f] = { id: f, filename: f, loaded: true, exports }; };
   let calls = 0;
   stub('lib/gmail.js', {
@@ -18,11 +20,13 @@ function load({ failures, configured = false, age = 0 }) {
         return { history: [{ messagesAdded: [{ message: { id: 'm1' } }] }], historyId: '200' };
       }
       if (p === 'watch') return { historyId: '200', expiration: String(Date.now()) };
-      return { id: 'm1', internalDate: String(Date.now() - age), labelIds: [], payload: { mimeType: 'text/plain', headers: [{ name: 'Subject', value: '1234' }], body: { data: '' } } };
+      return { id: 'm1', internalDate: String(Date.now() - age - heldFor), labelIds: [], payload: { mimeType: 'text/plain', headers: [
+        { name: 'Received', value: `by 2002:a05:7300 with SMTP id x; ${new Date(Date.now() - age).toUTCString()}` }, { name: 'Subject', value: '1234' }], body: { data: '' } } };
     },
+    arrivedAt,
     parseMessage: (m) => ({ id: m.id, from: 'a@b', subject: '1234', body: '', labels: [] }),
   });
-  stub('lib/report.js', { report: (m) => sent.report.push(m), occurrence: (m) => sent.occurrence.push(m) });
+  stub('lib/report.js', { report: (m, o) => { sent.report.push(m); sent.context.push(o.context); }, occurrence: (m) => sent.occurrence.push(m) });
   const route = path.join(__dirname, '..', 'routes/gmailpush.js');
   delete require.cache[require.resolve(route)];
   let handler;
@@ -75,6 +79,7 @@ test('mail whose push never came is found when the watch is renewed and reported
   await timers[0](); await settle(); h.done();
   assert.equal(h.sent.report.length, 1);
   assert.match(h.sent.report[0], /1 message.*did not deliver/);
+  assert.match(h.sent.context[0], /read by the daily or startup renewal, cursor 100 to 200\nm1: sent \S+Z, reached Gmail \S+Z, read \S+Z/);
   assert.deepEqual(h.sent.pins, []);
   assert.equal(h.cursor(), '200', 'reported once');
 });
@@ -89,4 +94,24 @@ test('mail that has just arrived when the watch is renewed is read as usual', as
   await timers[0](); await settle(); h.done();
   assert.deepEqual(h.sent.report, []);
   assert.deepEqual(h.sent.pins, ['1234']);
+});
+
+test("mail its sender's server held for 20 minutes is not a missed push; the old PIN in it opens nothing", async (t) => {
+  quiet(t);
+  const h = load({ failures: 0, heldFor: 20 * 60e3 });
+  await h.push(); await settle(); h.done();
+  assert.deepEqual(h.sent.report, []);
+  assert.deepEqual(h.sent.pins, []);
+  assert.equal(h.sent.occurrence.length, 1);
+  assert.equal(h.cursor(), '200');
+});
+
+test("arrival is the topmost Received line's time, or internalDate without one", () => {
+  const m = (headers) => ({ internalDate: '1798542445000', payload: { headers } });
+  assert.equal(arrivedAt(m([
+    { name: 'Received', value: 'by 2002:a05:7300 with SMTP id aj7; Tue, 29 Dec 2026 03:27:31 -0800 (PST)' },
+    { name: 'Received', value: 'from [10.0.0.1] by mta with REST; Tue, 29 Dec 2026 11:07:25 +0000' },
+  ])), Date.parse('2026-12-29T11:27:31Z'));
+  assert.equal(arrivedAt(m([])), 1798542445000);
+  assert.equal(arrivedAt(m([{ name: 'Received', value: 'garbled' }])), 1798542445000);
 });

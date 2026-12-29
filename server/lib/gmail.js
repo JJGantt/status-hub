@@ -52,4 +52,13 @@ function parseMessage(m) {
   return { id: m.id, from: headers.from || '', subject: headers.subject || '', body, labels: m.labelIds || [] };
 }
 
-module.exports = { configured, accessToken, api, parseMessage };
+// When Google took the message in, ms since the epoch: its own Received line, the topmost one. internalDate
+// is not that: for some senders' mail it holds the Date header, so mail the sender's server held for 20
+// minutes looks 20 minutes old the second it arrives. It is used only when there is no Received line.
+function arrivedAt(m) {
+  const top = ((m.payload && m.payload.headers) || []).find((h) => h.name.toLowerCase() === 'received');
+  const at = top ? Date.parse(top.value.slice(top.value.lastIndexOf(';') + 1).replace(/\([^)]*\)/g, '').trim()) : NaN;
+  return Number.isFinite(at) ? at : Number(m.internalDate);
+}
+
+module.exports = { configured, accessToken, api, parseMessage, arrivedAt };

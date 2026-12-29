@@ -133,6 +133,28 @@ function createJobs(ctx) {
     return dueRunning;
   }
 
+  const ledgerKey = (r) => `reminder:${r.id}:${r.due}`;
+
+  // Which of these occurrences have been pushed already. Read together, never one request per item: every
+  // overdue item is in here on every tick, so one at a time the tick takes seconds more as the list grows,
+  // and a ring's notification and a timer's end both wait on it.
+  const LEDGER_BATCH = 40;   // keys per request, which keeps the URL under 5 KB
+  async function ledgerOf(keys) {
+    const sentKeys = new Set(), unread = new Set();
+    const batches = [];
+    for (let i = 0; i < keys.length; i += LEDGER_BATCH) batches.push(keys.slice(i, i + LEDGER_BATCH));
+    await Promise.all(batches.map(async (batch) => {
+      try {
+        const list = encodeURIComponent(batch.map((k) => `"${k}"`).join(','));
+        for (const n of await sb(`notifications?dedupe_key=in.(${list})&select=dedupe_key`)) sentKeys.add(n.dedupe_key);
+      } catch (e) {
+        console.error(`[due] dedupe read for ${batch.length} item(s) failed:`, e);
+        for (const k of batch) unread.add(k);
+      }
+    }));
+    return { sentKeys, unread };
+  }
+
   async function runDueTick() {
     const nowET = etNowString();
     if (!dueDirty && (!dueNextAt || nowET < dueNextAt)) return;
@@ -142,6 +164,9 @@ function createJobs(ctx) {
     // Only once the read succeeded: a failed read must leave the state dirty so the next tick retries.
     dueDirty = false;
     dueNextAt = '';
+    // Before anything else in the tick: a timer is sounding until this, and the rest is other people's
+    // round trips (the ledger, a push).
+    dueNextAt = await endTimers(nowET, rows);
     if (!rows.length) { armDue(); return; }
     // One lookup for the whole tick rather than one per item — a handful of lists, read at most once a
     // minute, and only when something is actually dated.
@@ -150,6 +175,7 @@ function createJobs(ctx) {
     // Items whose notification reached no device this tick. closeExempt leaves them open, so the retry
     // still finds them: closed, they would leave the read and never notify.
     const unsent = new Set();
+    const { sentKeys, unread } = await ledgerOf(rows.filter((r) => dueMoment(r.due) <= nowET).map(ledgerKey));
     for (const r of rows) {
       if (dueMoment(r.due) > nowET) {                                   // not due yet
         dueNextAt = earlierOf(dueNextAt, dueMoment(r.due));             // …so wake for the soonest one
@@ -159,15 +185,13 @@ function createJobs(ctx) {
       // alone would do — except for snoozing, which moves `due` on an existing row and must be allowed
       // to fire again at its new moment. Including the due gets that for free instead of needing the
       // old ledger row deleted by hand. Do not shorten this key: see the note in CLAUDE.md.
-      const dk = `reminder:${r.id}:${r.due}`;
+      const dk = ledgerKey(r);
       // AN ALARM NOTIFIES TOO, always. The TV and the open hub page are what make noise; this is the
       // layer under them, and a redundant notification costs a buzz where a missing one costs the morning.
-      try { if ((await sb(`notifications?dedupe_key=eq.${encodeURIComponent(dk)}&select=id&limit=1`)).length) continue; } catch (e) {
-        // Left dirty, so the next tick reads again rather than forgetting this occurrence.
-        console.error(`[due] dedupe read for ${dk} failed:`, e);
-        dueDirty = true;
-        continue;
-      }
+      if (sentKeys.has(dk)) continue;
+      // Its ledger could not be read. Left dirty, so the next tick reads again rather than forgetting
+      // this occurrence.
+      if (unread.has(dk)) { dueDirty = true; continue; }
       const handler = DUE_HANDLERS.push;
       if (handler === DUE_HANDLERS.push && !apns.configured()) continue;   // nothing to deliver through
       const sent = await handler({ ...r, emoji: emojiOf[r.list_name] }, dk);
@@ -186,6 +210,32 @@ function createJobs(ctx) {
     syncBadge().catch((e) => console.error('[badge] error', e.message));
   }
 
+  // A TIMER ends itself TIMER_RING_MS after its moment, whatever list it is on: completing it drops it from
+  // the feed, which is what silences every ringer (the TV, the pages, the watch). Announced at once with
+  // `quiet`, so they stop on the frame rather than after the realtime echo. Returns the next end still ahead.
+  // One that ends TIMER_LATE_MS after it should have is reported: it was sounding all that time.
+  const TIMER_LATE_MS = 5000;
+  async function endTimers(nowET, rows) {
+    const now = Date.parse(nowET + 'Z');   // both sides are naive ET, compared in one pseudo-UTC space
+    let next = '';
+    for (const r of rows) {
+      if (!r.timer) continue;
+      const end = Date.parse(`${dueMoment(r.scheduled_at || r.due)}Z`) + TIMER_RING_MS;
+      if (isNaN(end)) continue;
+      if (end > now) { next = earlierOf(next, new Date(end).toISOString().slice(0, 19)); continue; }
+      try {
+        await sbWrite(`list_items?id=eq.${encodeURIComponent(r.id)}`, 'PATCH',
+          { completed_at: etNowString(), updated: new Date().toISOString() });
+        dirtyRows('list_items'); pushLists({ quiet: r.id }); broadcast();
+        const late = Date.parse(`${etNowString()}Z`) - end;
+        console.log(`[due] timer ended ${r.id} "${String(r.title || r.text).slice(0, 40)}"`);
+        alarmLog('hub', 'timer-end', { title: itemTitle(r), due: r.due, late_ms: late }, r.id);
+        if (late > TIMER_LATE_MS) console.error(`[due] a timer rang ${Math.round(late / 1000)} s longer than it should have (item ${r.id}, due ${r.due})`);
+      } catch (e) { console.error('[due] timer end:', e.message); }
+    }
+    return next;
+  }
+
   // Exempt items close themselves once their moment has gone. A shift is not something the user finishes;
   // it is something that happens and is then over, and leaving it on the list would make the user tidy up
   // after the user's own calendar. Uses the SCORING deadline rather than the firing time, so an all-day
@@ -197,22 +247,7 @@ function createJobs(ctx) {
     const now = Date.parse(nowET + 'Z');   // both sides are naive ET, compared in one pseudo-UTC space
     let next = '';
     for (const r of rows || []) {
-      // A TIMER ends itself TIMER_RING_MS after its moment, whatever list it is on: completing it drops it
-      // from the feed, which is what silences every ringer (the TV, the pages, the watch). Announced at
-      // once with `quiet`, so the TV stops on the frame rather than after the realtime echo.
-      if (r.timer) {
-        const end = Date.parse(`${dueMoment(r.scheduled_at || r.due)}Z`) + TIMER_RING_MS;
-        if (isNaN(end)) continue;
-        if (end > now) { next = earlierOf(next, new Date(end).toISOString().slice(0, 19)); continue; }
-        try {
-          await sbWrite(`list_items?id=eq.${encodeURIComponent(r.id)}`, 'PATCH',
-            { completed_at: etNowString(), updated: new Date().toISOString() });
-          dirtyRows('list_items'); pushLists({ quiet: r.id }); broadcast();
-          console.log(`[due] timer ended ${r.id} "${String(r.title || r.text).slice(0, 40)}"`);
-          alarmLog('hub', 'timer-end', { title: itemTitle(r), due: r.due }, r.id);
-        } catch (e) { console.error('[due] timer end:', e.message); }
-        continue;
-      }
+      if (r.timer) continue;                     // endTimers' own
       if (!(Number(r.priority) < 0)) continue;   // exempt items only — what the old query's filter said
       // An ALARM is never closed here. The page rings it until STOP, and STOP is what completes it;
       // closing it on time would silence the alarm in the minute it starts.

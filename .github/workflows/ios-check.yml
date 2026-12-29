@@ -95,7 +95,7 @@ jobs:
       - name: Run the rule tests
         if: ${{ !inputs.render_only }}
         working-directory: apps
-        run: tests/run-thread-order.sh && tests/run-await-rule.sh && tests/run-stop-rule.sh && tests/run-record-launch.sh && tests/run-retake-rule.sh && swift test --package-path Packages/SessionCore
+        run: tests/run-thread-order.sh && tests/run-await-rule.sh && tests/run-stop-rule.sh && tests/run-alarm-rule.sh && tests/run-record-launch.sh && tests/run-retake-rule.sh && swift test --package-path Packages/SessionCore
 
       - name: Generate the Xcode project
         if: ${{ !inputs.render_only }}

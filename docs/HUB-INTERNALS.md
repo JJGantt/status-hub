@@ -950,8 +950,9 @@ Consequences worth knowing:
   second (a `due` can carry seconds: a six-minute timer said at 10:53:29 is due 10:59:29). It SCANS
   only when that moment arrives or a `list_items` change dirties it (re-read within a second) — a
   moment passing is not a row changing, so the clock stays and the query goes. The 60s tick that also
-  carries the heartbeat stays under it as the net. It reads `list_items` where `due` is past, dedupes against
-  `notifications.dedupe_key`, and hands off to a **named handler** in `DUE_HANDLERS` rather than
+  carries the heartbeat stays under it as the net. It reads `list_items` where `due` is past, ends any timer
+  that has rung its ten seconds, dedupes against `notifications.dedupe_key` (all the overdue items in
+  batched reads: one read each makes the tick, and every push in it, slower as the overdue list grows), and hands off to a **named handler** in `DUE_HANDLERS` rather than
   calling `pushAll` directly. Only `push` exists today.
   Only one tick runs at a time: a call that arrives mid-run marks a rerun for when it ends. Two
   ticks side by side (the due-moment timer and a `list_items` change landing together) both pass the

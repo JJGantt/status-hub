@@ -1360,6 +1360,18 @@ body.tv.phonewall .pane-todo .daycardwrap{padding:12px 14px 14px;flex:0 0 auto}
 }
 #alarmfire .af-snooze { color: #fff; background: rgba(0,0,0,.28); }
 @keyframes alarmflash { 50% { opacity: .55; } }
+/* A timer: a bar across the top, the page under it still usable. */
+#alarmfire.timer {
+  inset: 0 0 auto 0;
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 16px;
+  padding: calc(14px + env(safe-area-inset-top)) 18px 14px;
+  text-align: left;
+  animation: none;
+}
+#alarmfire.timer .af-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#alarmfire.timer .af-btns { margin: 0; flex: none; }
 
 
 /* ---- the tappable conversation strip ---- */

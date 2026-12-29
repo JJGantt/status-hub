@@ -108,18 +108,7 @@ final class Alarm: ObservableObject {
 
     private func key(_ it: Item) -> String { "\(it.id):\(it.when ?? "")" }
 
-    private static let stamp: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
-        return f
-    }()
-
-    /// A naive local stamp, read on the watch's own clock and zone, as the TV reads it on the Pi's.
-    static func moment(_ it: Item) -> Date? {
-        guard let w = it.when, w.count >= 16 else { return nil }
-        return stamp.date(from: String(w.prefix(16)))
-    }
+    static func moment(_ it: Item) -> Date? { AlarmMoment.read(it.when) }
 
     /// Rings whatever is due now, and sleeps to the next moment otherwise.
     private func settle() {

@@ -20,13 +20,16 @@ A ringing item is one of two tiers (`list_items.alarm`, `list_items.timer`, data
 |---|---|---|
 | Said as | "set an alarm", "wake me" | "a timer for six minutes", "tell me in 90 seconds" |
 | Rings | until Stop or Snooze | about ten seconds, then the hub ends it |
-| Hub page | covers the screen with Stop and Snooze | plays the tone, leaves the screen alone |
+| Hub page | covers the screen with Stop and Snooze | a bar across the top with STOP, the page under it usable |
 | Stored | `alarm` | `alarm` and `timer` |
 
 A timer is an alarm that ends itself, so `alarm` is true on both and every ringer rings a timer exactly
-as it rings an alarm. The ten seconds is not a ringer rule: `closeExempt` in `lib/jobs.js` completes a
+as it rings an alarm. The ten seconds is not a ringer rule: `endTimers` in `lib/jobs.js` completes a
 timer `TIMER_RING_MS` after its moment, on whatever list it is on, and announces it with `quiet`, so the
-TV, every page and the watch app all stop on the same feed change that a Stop makes. The tools take
+TV, every page and the watch app all stop on the same feed change that a Stop makes. It runs first in the
+tick, before the notification ledger and any push, because the timer sounds until it does; one ended more than
+5 s late is reported as an error, and `alarm_log`'s `timer-end` carries `late_ms`. The STOP bar is there because
+the ring can outlast its ten seconds, and because a sound with no way to stop it on the screen in hand is not acceptable. The tools take
 `ring: alarm | timer | none`; a ringing item with no list named goes on Alarms, which is exempt.
 A timer scores nothing on any list (`isExempt` in `lib/score.js`), since the hub is what completes it.
 
@@ -326,6 +329,12 @@ Underneath that, an EMPTY TRANSCRIPT from a clip with real bytes marks the mic d
 lost attempt rather than every attempt until a reload. Re-acquiring also stops the old tracks first: a
 silent-but-live track still holds the device, and `getUserMedia` will otherwise hand back the same
 dead capture.
+
+**A ring that starts with the app behind another one claims the session mixed.** iOS refuses a claim that
+would silence other apps from the background (`cannotInterruptOthers`, 560557684) and allows one that mixes,
+so `AlarmClaim` asks again with `.mixWithOthers`. That is the occurrence `alarm-audio-mixed`; refused both
+ways is the error `alarm-audio-failed`. Cases: `apps/tests/run-alarm-rule.sh`. The notification's Stop and the
+bar, once the app is opened, are how such a ring is stopped.
 
 **Letting go of the session restores its category, and does not deactivate it.** `AlarmAudio.hold`
 in `StatusHubApp.swift` saves the category, mode and options when the alarm (or the bench's

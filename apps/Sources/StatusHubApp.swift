@@ -90,8 +90,11 @@ enum AlarmAudio {
         if on {
             if found == nil { found = (s.category, s.mode, s.categoryOptions) }
             do {
-                try s.setCategory(.playback, mode: .default, options: [])
-                try s.setActive(true)
+                let how = try AlarmClaim.claim(refused: { ($0 as NSError).code == AVAudioSession.ErrorCode.cannotInterruptOthers.rawValue }) {
+                    try s.setCategory(.playback, mode: .default, options: $0 ? [.mixWithOthers] : [])
+                    try s.setActive(true)
+                }
+                if how == .mixed { ClientLog.warn("alarm-audio-mixed") }
             } catch { ClientLog.fail("alarm-audio-failed", ["step": "claim", "error": error]) }
         } else {
             guard let (category, mode, options) = found else { return }

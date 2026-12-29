@@ -135,14 +135,17 @@ function burst() {
 
 // ---- the overlay ------------------------------------------------------------------------------
 // Built on demand: until something rings there is nothing of this in the document at all.
-function overlay(title, at) {
+// A TIMER gets the same thing as a bar across the top with STOP alone: the screen under it stays usable,
+// since it ends by itself, but whatever is sounding can always be stopped where it is heard.
+function overlay(title, at, timer) {
   let el = document.getElementById('alarmfire');
   if (el) return el;
   el = document.createElement('div');
   el.id = 'alarmfire';
-  el.innerHTML = `<div class="af-when">${esc(at)}</div>`
+  if (timer) el.className = 'timer';
+  el.innerHTML = (timer ? '' : `<div class="af-when">${esc(at)}</div>`)
     + `<div class="af-what">${esc(title || '')}</div>`
-    + `<div class="af-btns"><button class="af-snooze" type="button">SNOOZE</button>`
+    + `<div class="af-btns">${timer ? '' : '<button class="af-snooze" type="button">SNOOZE</button>'}`
     + `<button class="af-stop" type="button">STOP</button></div>`;
   // SNOOZE moves the item's moment SNOOZE_MIN from now, and the feed does the rest: an alarm whose
   // moment is in the future is not ringing, here or on the TV, and it rings again when it arrives.
@@ -165,7 +168,7 @@ function overlay(title, at) {
   };
   // SNOOZE moves the item's moment SNOOZE_MIN from now, and the feed does the rest: an alarm whose
   // moment is in the future is not ringing, here or on the TV, and it rings again when it arrives.
-  el.querySelector('.af-snooze').addEventListener('click', () => answer('snooze', '/api/todos/snooze', (x) => ({ id: x.id, minutes: SNOOZE_MIN })));
+  if (!timer) el.querySelector('.af-snooze').addEventListener('click', () => answer('snooze', '/api/todos/snooze', (x) => ({ id: x.id, minutes: SNOOZE_MIN })));
   // STOP completes the item, not just quiets this page: the feed is the state, and every other surface
   // ringing this alarm stops when it leaves. Exempt, so completing costs nothing on the score.
   el.querySelector('.af-stop').addEventListener('click', () => answer('stop', '/api/todos/complete', (x) => ({ id: x.id })));
@@ -207,14 +210,12 @@ function startRing(it) {
   nativeAudio(true);   // BEFORE any playback: the session has to be ours before the sound starts
   ringing = it;
   beaconSound({ ev: 'ring', id: it.id, when: it.when });
-  // A TIMER plays and leaves the screen alone: the hub ends it about ten seconds in by completing it,
-  // and the feed dropping it is what stops this. An alarm covers the page until it is answered.
-  if (!it.timer) {
-    const d = new Date(it.at);
-    const when = `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}`;
-    overlay(it.title, when).classList.add('on');
-    document.body.classList.add('alarming');
-  }
+  // An alarm covers the page until it is answered. A timer shows its bar: the hub ends it about ten
+  // seconds in by completing it, and the feed dropping it stops this, unless STOP gets there first.
+  const d = new Date(it.at);
+  const when = `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}`;
+  overlay(it.title, when, it.timer).classList.add('on');
+  if (!it.timer) document.body.classList.add('alarming');
   makeNoise();
   try { if (navigator.vibrate) navigator.vibrate([600, 300, 600, 300, 600]); } catch (_) {}
 }

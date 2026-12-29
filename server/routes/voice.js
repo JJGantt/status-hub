@@ -975,7 +975,7 @@ module.exports = function (ctx) {
   const CHUNK_TYPES = new Set(['webm', 'aac', 'wav']);
   const CHUNK_STATES = new Set(['rec', 'paused', 'end', 'cancel']);
 
-  gated.post('/api/voice-chunk', express.raw({ type: () => true, limit: '4mb' }), (req, res) => {
+  gated.post('/api/voice-chunk', express.raw({ type: () => true, limit: '4mb' }), async (req, res) => {
     const id = String(req.query.id || '');
     const seq = parseInt(req.query.seq, 10);
     const type = String(req.query.type || '');
@@ -983,9 +983,10 @@ module.exports = function (ctx) {
     if (!LIVE_ID.test(id) || !Number.isInteger(seq) || seq < 0 || !CHUNK_TYPES.has(type)) {
       return res.status(400).json({ error: 'id, seq and type required' });
     }
+    if (seq !== 0 && !chunkStreams.has(id)) await streamsBack;
     let e = chunkStreams.get(id);
     if (!e) {
-      if (seq !== 0) return res.status(410).json({ error: 'unknown stream' });   // the hub restarted under it
+      if (seq !== 0) return res.status(410).json({ error: 'unknown stream' });   // a crash took it
       const srcRaw = String(req.query.source || '').toLowerCase();
       e = { id, type, source: /^[a-z0-9][a-z0-9-]{0,23}$/.test(srcRaw) ? srcRaw : 'web',
         dry: String(req.query.dry || '') === '1', parts: [], bytes: 0, next: 0, secs: 0, held: 0, meter: chunked.lengthMeter(type),
@@ -1107,6 +1108,10 @@ module.exports = function (ctx) {
   // of the clip, which goes up only when the stream did not arrive whole.
   const LIVE_ID = /^[0-9A-Fa-f-]{36}$/;
   const LIVE_MAX_BYTES = 16 << 20;
+  // The verdicts that leave the hub holding a recording the watch may never send.
+  const BROKEN = new Set(['lost', 'unmarked', 'stalled']);
+  const openLive = new Map();   // stream id -> what it would leave behind if the hub stopped now
+  const broken = new Map();     // stream id -> brokenStream's arguments, while its grace runs
   // Streams by id, so a command can take its audio from the stream instead of a second upload
   // (liveAudio). Each entry settles when its connection closes and is dropped two minutes after.
   const liveStreams = new Map();
@@ -1286,9 +1291,14 @@ module.exports = function (ctx) {
     // a command waiting on this stream (liveAudio) never waits on the socket. 'close' still settles a
     // connection that dropped.
     req.on('end', () => { complete = true; if (!res.headersSent) res.status(204).end(); settle(); });
+    openLive.set(id, () => {
+      const verdict = endOf({ complete, last, paused, gapMs: Date.now() - lastByteAt });
+      return BROKEN.has(verdict) ? { meta, verdict, audio: Buffer.concat(audio), seconds: (Date.now() - startedAt) / 1000, startedAt, lastByteAt } : null;
+    });
     const settle = () => {
       if (settled) return;
       settled = true;
+      openLive.delete(id);
       if (check) check.stop('settled');
       entry.settledAt = Date.now();
       // The server's request limit is checked on an interval, so a stream it closes has been open at least
@@ -1301,7 +1311,7 @@ module.exports = function (ctx) {
         + `${Date.now() - lastByteAt}ms from the last byte to the close${reader.bad ? `, ${reader.bad}` : ''}`);
       settleEntry({ verdict, audio: verdict === 'ended' ? Buffer.concat(audio) : Buffer.alloc(0) });
       setTimeout(() => { if (liveStreams.get(id) === entry) liveStreams.delete(id); }, LIVE_KEEP_MS).unref();
-      if (verdict === 'lost' || verdict === 'unmarked' || verdict === 'stalled') {
+      if (BROKEN.has(verdict)) {
         brokenStream(meta, verdict, Buffer.concat(audio), seconds, startedAt, lastByteAt);
       }
     };
@@ -1313,9 +1323,11 @@ module.exports = function (ctx) {
   // and when it has not, the recording is marked ended in the watch's own log (`record-lost`, stamped when
   // its audio stopped, so it sorts before any later press) and lostRecording acts on the audio the stream
   // delivered. While the grace runs, the next-start check leaves this recording alone (checkRecordings);
-  // after a hub restart nothing is waiting, and that check reports it instead.
+  // after a hub crash nothing is waiting, and that check reports it instead (a restart: keepStreams).
   function brokenStream(meta, verdict, audio, seconds, startedAt, lastByteAt) {
+    broken.set(meta.id, { meta, verdict, audio, seconds, startedAt, lastByteAt });
     brokenStreams.broke(meta.id, {
+      done: () => broken.delete(meta.id),
       skipped: () => console.log(`[voice-live] ${meta.id} ${verdict}: the watch sent the recording itself; nothing recovered`),
       recover: async () => {
         // He may have cancelled it as the network dropped, so the C frame never came: the watch's own log
@@ -1390,6 +1402,69 @@ module.exports = function (ctx) {
         look: 'hub log [voice-live], and client_log where src=watch around now (docs/WATCH.md § The wrist can drop mid-recording)' } });
     return rid;
   }
+
+  // ---- A RESTART KEEPS THE RECORDINGS IT INTERRUPTS --------------------------------------------------------
+  // What the hub holds of recordings nobody has sent yet, and which ones it already acted on, live in memory.
+  // Fly stops the hub with SIGINT before a deploy, so they are written to storage on the way out and taken
+  // back at boot; without that, audio only the hub had is lost, and a clip that comes up after its recovery
+  // runs as a second command. A crash writes nothing.
+  const KEPT = `${SUPABASE_URL}/storage/v1/object/${CLIP_BUCKET}/lost/streams.json`;
+  const keptHeaders = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` };
+  const KEPT_MAX_AGE_MS = 10 * 60 * 1000;
+
+  async function keepStreams() {
+    const chunks = [...chunkStreams.values()].map(({ timer, meter, parts, recovering, ...e }) => {
+      const over = e.consumed || !!e.recovered || e.state === 'cancel';
+      return { ...e, consumed: e.consumed || !!e.recovered, audio: over ? '' : Buffer.concat(parts).toString('base64') };
+    });
+    const live = [...broken.values(), ...[...openLive.values()].map((left) => left()).filter(Boolean)]
+      .map((b) => ({ ...b, audio: b.audio.toString('base64') }));
+    const acted = [...brokenStreams.recoveredAs];
+    if (!chunks.length && !live.length && !acted.length) return;
+    const r = await fetch(KEPT, { method: 'POST', headers: { ...keptHeaders, 'Content-Type': 'application/json', 'x-upsert': 'true' },
+      body: JSON.stringify({ at: Date.now(), chunks, live, acted }), signal: AbortSignal.timeout(KEEP_LIMIT_MS - 500) });
+    if (!r.ok) throw new Error(`upload -> ${r.status}`);
+    console.log(`[voice-keep] kept ${chunks.length} chunked, ${live.length} live, ${acted.length} already acted on`);
+  }
+
+  async function takeStreamsBack() {
+    const r = await fetch(KEPT, { headers: keptHeaders, signal: AbortSignal.timeout(10e3) });
+    if (r.status === 404 || r.status === 400) return;   // storage answers 400 for an object that is not there
+    if (!r.ok) throw new Error(`read -> ${r.status}`);
+    const k = await r.json();
+    // Deleted before it is acted on, so a boot loop cannot run one recording twice.
+    const gone = await fetch(KEPT, { method: 'DELETE', headers: keptHeaders, signal: AbortSignal.timeout(10e3) });
+    if (!gone.ok) throw new Error(`delete -> ${gone.status}`);
+    if (!(Date.now() - k.at < KEPT_MAX_AGE_MS)) {
+      console.error(`[voice-keep] recordings kept ${Math.round((Date.now() - k.at) / 60000)} min ago are too old to act on: `
+        + `${k.chunks.length} chunked, ${k.live.length} live`);
+      return;
+    }
+    for (const { audio, ...e } of k.chunks) {
+      if (chunkStreams.has(e.id)) continue;
+      const body = Buffer.from(audio, 'base64'), meter = chunked.lengthMeter(e.type);
+      if (body.length) meter.add(body);
+      const back = { ...e, parts: body.length ? [body] : [], meter, timer: null, recovering: null };
+      chunkStreams.set(e.id, back);
+      armChunkTimer(back);
+    }
+    for (const [id, rid] of k.acted) brokenStreams.acted(id, rid);
+    for (const b of k.live) brokenStream(b.meta, b.verdict, Buffer.from(b.audio, 'base64'), b.seconds, b.startedAt, b.lastByteAt);
+    console.log(`[voice-keep] took back ${k.chunks.length} chunked, ${k.live.length} live, ${k.acted.length} already acted on`);
+  }
+  const streamsBack = takeStreamsBack().catch((e) => console.error(`[voice-keep] kept recordings not taken back: ${e.message || e}`));
+
+  // Fly kills the machine 5 s after SIGINT, so the way out never waits longer than this.
+  const KEEP_LIMIT_MS = 4000;
+  let leaving = false;
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => {
+    if (leaving) return;
+    leaving = true;
+    setTimeout(() => process.exit(0), KEEP_LIMIT_MS);
+    try { await keepStreams(); }
+    catch (e) { console.error(`[voice-keep] recordings not kept: ${e.message || e}`); await new Promise((r) => setTimeout(r, 400)); }   // its report has to leave first
+    process.exit(0);
+  });
 
   async function sweepClientLog() {
     const cutoff = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();

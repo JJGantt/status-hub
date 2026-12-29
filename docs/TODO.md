@@ -161,12 +161,11 @@ Each is a reading of the code that has not been checked line by line; check it a
 changing anything. File and line are as of that day.
 
 **Voice (routes/voice.js)**
-- Recovery state lives ten minutes in memory, so a deploy mid-recording loses it.
+- A hub CRASH loses the recordings it held (a restart keeps them, `keepStreams`).
 
 **Lists and push**
 - A snooze that crosses the end of daylight saving (1-2am, once a year) lands on a wall-clock time already
   past, so an alarm rings again at once: `due` carries no offset.
-- Decision for Jared: a timer or alarm put on a scored list earns points when the hub ends it.
 
 **Phone page**
 - `trace()` in voiceagent.js:338 and `/api/tapdebug` (settings.js:102) are debugging left in.
@@ -179,7 +178,7 @@ changing anything. File and line are as of that day.
 - StatusHubApp.swift has no navigation policy, and the cookie it seeds has no `SameSite` (the hub's gate
   refuses cross-site writes meanwhile).
 - The page-origin check (`HubOrigin.swift`) reaches the phone with the next build.
-- The password is never written to the Keychain, so a changed `HUB_PASSWORD` asks again on every device.
+- `SignIn.swift` (the password typed on the login page goes to the Keychain) reaches the phone with the next build.
 
 **Server, CPU in one go** (looked for after the hub spent about 40 s of CPU between 12:37:20 and 12:38:00 on
 2026-12-27, just after a release; not proven to be the cause)

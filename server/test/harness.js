@@ -40,6 +40,17 @@ function fakeSupabase() {
       const fn = /^\/rest\/v1\/rpc\/([^/]+)$/.exec(u.pathname);
       if (fn) return res.end(JSON.stringify(api.rpc[fn[1]] ? api.rpc[fn[1]](u.searchParams, data) : null));
       const m = /^\/rest\/v1\/([^/]+)$/.exec(u.pathname);
+      // Storage objects, for a test that sets `storage` to a Map (path -> body); otherwise there is no storage.
+      const obj = api.storage && /^\/storage\/v1\/object\/(.+)$/.exec(u.pathname);
+      if (obj && obj[1].startsWith('list/')) return res.end('[]');
+      if (obj) {
+        const has = api.storage.has(obj[1]);
+        if (req.method === 'POST') api.storage.set(obj[1], body);
+        else if (!has) { res.statusCode = 400; return res.end('{}'); }
+        else if (req.method === 'DELETE') api.storage.delete(obj[1]);
+        else return res.end(api.storage.get(obj[1]));
+        return res.end('{}');
+      }
       if (!m) { res.statusCode = 404; return res.end('{}'); }
       const rows = (tables[m[1]] = tables[m[1]] || []);
       if (api.failWrites && req.method !== 'GET') { res.statusCode = 500; return res.end('{}'); }

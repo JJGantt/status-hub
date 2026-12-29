@@ -961,8 +961,10 @@ anything twice, and asks whether there was more rather than act on a fragment (v
 `docs/ROUTING.md` § A command can arrive recovered from a broken recording). A clip that arrives after
 its stream was recovered is still a command, carrying `timing.supersedes` with the recovered request's
 id. The grace lives in the hub's memory: while it runs, the next-start check below leaves that recording
-alone (it finds the stream from the watch's `live-open` line), and after a hub restart nothing is
-waiting, so that check reports it as before.
+alone (it finds the stream from the watch's `live-open` line). A hub restart writes what it holds to
+`voice-clips/lost/streams.json` as it stops and takes it back at boot (`keepStreams` in `routes/voice.js`, the
+phone's chunked recordings too), so the grace starts again there; after a crash nothing is waiting, and that check
+reports it as before.
 
 A killed app does NOT drop the connection: the system's networking ends the body cleanly for a process
 that is no longer there. Measured in the simulator with SIGKILL mid-recording: a clean end 50ms after

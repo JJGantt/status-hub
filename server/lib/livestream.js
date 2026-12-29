@@ -142,17 +142,19 @@ class BrokenStreams {
   }
   // The stream broke. `recover()` runs after the grace unless a command names the stream first; it
   // resolves to the recovered request's id (or null when nothing was enqueued). `skipped()` runs instead
-  // when the watch sent the recording itself.
-  broke(id, { recover, skipped }) {
+  // when the watch sent the recording itself, and `done()` follows either.
+  broke(id, { recover, skipped, done = () => {} }) {
     this.waiting.add(id);
     setTimeout(async () => {
       this.waiting.delete(id);
-      if (this.sentIds.has(id)) return skipped && skipped();
+      if (this.sentIds.has(id)) { done(); return skipped && skipped(); }
       let rid = null;
       try { rid = await recover(); } catch (e) { console.error(`[voice-live] ${id} could not be recovered: ${e.message || e}`); }
-      if (rid) { this.recoveredAs.set(id, rid); this._expire(() => this.recoveredAs.delete(id)); }
+      if (rid) this.acted(id, rid);
+      done();
     }, this.graceMs).unref();
   }
+  acted(id, rid) { this.recoveredAs.set(id, rid); this._expire(() => this.recoveredAs.delete(id)); }
 }
 
 // How the watch itself says a recording ended, from its own log: `events` (client_log rows oldest first,

@@ -68,6 +68,8 @@ Supabase ──▶ lib/dashboard.js buildStatus() ──▶ /api/status payload 
   moved while realtime announced nothing about those same tables, realtime dropped something. It
   refetches, recycles the socket (a miss is evidence the channel is lying), and reports it as an error (a net that caught what the subscription should have delivered). The probe costs ~147 bytes and ~340ms per run, about one extra heavy
   fetch a day, so it closes the window without undoing the caching it protects.
+- **A channel back after a drop is joined once more 60 s later** (`RENEW_MS`, `recycle` in `lib/realtime.js`): one that
+  rejoins while Supabase's Realtime server is restarting is answered SUBSCRIBED and then has its subscription deleted.
 - **What "realtime announced nothing" is measured against is `rtEvents`, not the row cache's state.**
   Whether the cache is dirty looks like the right question and is not: `broadcast()` refetches, which
   makes it clean again, and `broadcast()` runs on every realtime event, so by the time the probe reads it, it has almost always been cleared by the

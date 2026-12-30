@@ -54,6 +54,10 @@ function createRealtime(ctx) {
       .catch((e) => console.error(`[realtime] voice_messages ${row.id} updated without its text; re-read failed: ${e.message || e}`));
   }
 
+  const RENEW_MS = 60000;
+  let renewTimer = null;
+  let joinedOnce = false;   // this channel was SUBSCRIBED before, so the next SUBSCRIBED follows a drop
+
   function startRealtime() {
     // The slowdown check's history (lib/latency.js): the last fortnight of commands, read once.
     sb(`voice_requests?select=id,created_at,source,timing&created_at=gte.${new Date(Date.now() - 14 * 86400000).toISOString()}&order=created_at.asc&limit=5000`)
@@ -204,6 +208,12 @@ function createRealtime(ctx) {
         () => { seen(); reportTick().catch((e) => console.error('[report] error', e.message)); })
       .subscribe((status) => {
         console.log('realtime channel:', status);
+        // When Supabase restarts its Realtime server every socket drops at once, and a channel that rejoins while
+        // the new server is still starting is told SUBSCRIBED and then has its subscription deleted, silently. So a
+        // channel that comes back after a drop is joined once more, RENEW_MS after, when the server is up.
+        clearTimeout(renewTimer);
+        if (status === 'SUBSCRIBED' && joinedOnce) renewTimer = setTimeout(recycle, RENEW_MS);
+        if (status === 'SUBSCRIBED') joinedOnce = true;
         // SUBSCRIBED means the handshake completed, not that events will flow. Treat it
         // only as "the clock starts now" so a channel that comes back deaf still trips
         // the watchdog instead of looking healthy forever.
@@ -224,11 +234,17 @@ function createRealtime(ctx) {
     if (quiet < REALTIME_SILENCE_LIMIT_MS) return;
     // An occurrence: the socket went deaf and this net caught it.
     console.warn(`realtime silent for ${Math.round(quiet / 1000)}s — recycling the socket`);
+    recycle();
+  }, 60000);
+
+  function recycle() {
+    clearTimeout(renewTimer);
+    joinedOnce = false;
     try { if (hubChannel) supa.removeChannel(hubChannel); } catch (e) { console.log('removeChannel:', e.message); }
     lastRealtimeEvent = Date.now();   // give the new channel a full window before retrying
     try { startRealtime(); } catch (e) { console.error('resubscribe failed:', e.message); }
     reread();
-  }, 60000);
+  }
 
   // Whatever changed while the socket was deaf was never announced, so everything a subscription would
   // have refreshed is read again and pushed: the caches, the status frame, the session list, the lists.

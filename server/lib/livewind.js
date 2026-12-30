@@ -76,6 +76,17 @@ function parse(json) {
   return out;
 }
 
+// Why a request was refused, from the API's own JSON error. The gateway's 502/504 pages are HTML and
+// say nothing the status does not, so they add nothing.
+async function reason(r) {
+  const body = await r.text().catch((e) => `body unreadable: ${e.message}`);
+  if (/^\s*</.test(body)) return '';
+  let msg = body;
+  try { msg = JSON.parse(body).error.message || body; } catch { /* not the API's error shape: the text itself is reported */ }
+  msg = String(msg).trim();
+  return msg ? `: ${msg.length > 200 ? `${msg.slice(0, 200)}… (cut)` : msg}` : '';
+}
+
 // Mean speed and CIRCULAR mean direction over readings — the arithmetic mean of 350 and 10 is 180.
 function average(rs) {
   const w = rs.filter((r) => r.kts != null);
@@ -119,7 +130,7 @@ function createLiveWind({ store, onReading = () => {}, log = () => {}, warn = co
     let json = null;
     try {
       const r = await fetch(FEED);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}${await reason(r)}`);
       json = await r.json();
       if (json.error) throw new Error(json.error.message || 'api error');
       if (failing) log('[live-wind] fetching again');

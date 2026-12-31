@@ -47,6 +47,46 @@ A and B below also add a wait to dictation, so per voice-pipeline's latency rule
 
 ---
 
+## Proposed, waiting on Jared: an agent's transcript inside the session view
+
+He asked (2026-12-31) to see what a session's agent is doing, in the session's own view, or as something
+he can expand. Nothing is built. Today the view shows only a running agent's title (`.sv-bg`, from
+`desk_sessions.bg_agents`), only once the turn is over, and nothing once the agent ends.
+
+**How it looks (mockup sent to him):** each agent is one row in the conversation, where it was started: its
+title and how long it has run. While it runs the row is teal, carries one live line (its latest step) and is
+held at the bottom of the thread, whether or not the session's own turn is going. Several agents are several
+rows. A tap opens it in place: a box of fixed height with its own scroll, holding its steps and words as the
+session's own are drawn, following live. When it ends the row goes gray, stays where it was started, and
+still opens. **The question for him: open in place like that, or as a full page of its own?** In place is the
+recommendation.
+
+**How it works:** an agent's transcript becomes a conversation of its own in the existing event list, so
+nothing new is invented for order, gaps or restarts.
+
+- The host (`sessionWatch.js`, one copy for the Mac, the Pi and Fly) watches the conversation's `subagents/`
+  folder by file event, independently of the session's turn, and runs each `agent-<id>.jsonl` through the same `step()`.
+- The hub logs those events under the agent's id in `session_events`. The session's stream carries only each
+  running agent's latest line; the full list is fetched when the row is opened, then followed live.
+- The row is tied to its place by `toolUseId`: every `agent-<id>.meta.json` names the Agent call that started
+  it (538 of 538 on the Mac), and the parent's transcript holds that call's id. `toolLine` drops that id today.
+- The agent's end is the sidecar's `finished` / `stoppedByUser` / `sweptByStop`, never the transcript:
+  366 of the 538 have no `end_turn`. One whose process died writes no end at all (docs/SESSIONS.md § 10).
+- A forked agent's transcript opens with the parent's own Agent call and a `<fork-boilerplate>` prompt; both are
+  dropped. Its prompt is not Jared's words and must not be drawn as his.
+- An agent's events must not notify, mark the session unread, or move its `active_at`.
+- An agent can start agents (30 of 538): theirs are rows inside its box.
+
+Measured on those 538: the raw file is 1 MB at the median and 86 MB at most; what the view would hold is
+3 KB at the median, 16 KB at the 90th percentile, 638 KB at most, so a long one opens on its newest part and
+loads older steps on scroll. Agents that ended before this ships are not backfilled.
+
+**Surfaces:** phone, all of it. Watch: the same rows, a tap opening the agent as a page, since a box that
+scrolls inside a scrolling page does not work at that size. Walls: the live line only, as nothing there can be tapped.
+Codex sessions report no agents.
+
+---
+
 ## Waiting on Jared: what the calorie goal does when the newest days cannot measure maintenance
 
 After a few days without food logged, or with too few weigh-ins, `estimateMaintenance` has no measurement and

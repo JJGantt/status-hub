@@ -691,6 +691,7 @@ module.exports = function (ctx) {
         ...(capture_start ? { capture_start } : {}), ...(capture_end ? { capture_end } : {}),
         ...(client_now ? { client_now } : {}), ...(location ? { location } : {}) });
       markSeen(msgId, id);
+      if (LIVE_ID.test(liveRef)) brokenStreams.handled(liveRef);
       release();   // a resend is answered from here on, not after the clip below is stored
       // The words, straight onto every screen rather than after the row's realtime echo (which says the same).
       heardEnd(id, { id, text: untranscribed ? '' : transcript, status: untranscribed ? 'transcribing' : 'pending', created_at: new Date(t0).toISOString() });
@@ -710,7 +711,7 @@ module.exports = function (ctx) {
       // the Mac's Whisper writes its words, and its update reaches every screen as a `request` frame.
       if (id) heardEnd(id, null);
       if (release) release();
-      if (!inHand && LIVE_ID.test(liveRef)) brokenStreams.unsent(liveRef);
+      if (LIVE_ID.test(liveRef)) { if (inHand) brokenStreams.handled(liveRef); else brokenStreams.unsent(liveRef); }
       fs.promises.unlink(tmp).catch(() => {});
       if (short) fs.promises.unlink(short.file).catch(() => {});
     }
@@ -1411,9 +1412,10 @@ module.exports = function (ctx) {
       : verdict === 'stalled' ? 'the stream went quiet mid-recording, which is what the watch restarting or losing its network looks like'
       : 'the stream closed without the recording saying it had ended or been cancelled, which is what the app being killed looks like';
     ops.report(`watch recording lost after ${seconds.toFixed(1)}s (${meta.view || 'chat'}${meta.flow ? `, ${meta.flow}` : ''}): ${how}, `
-      + `and the watch sent no recording in the ${Math.round(brokenStreams.graceMs / 1000)}s after; `
+      + `and the watch sent no recording in the ${Math.round(brokenStreams.graceMs / 1000)}s after${meta.restarted ? ' a hub restart that interrupted it' : ''}; `
       + (words ? `enqueued what it had heard as ${rid}, marked cut off: "${words.slice(0, 300)}"` : 'no words recovered'),
       { machine: 'client', service: 'watch', context: { live: meta.id, verdict, seconds, audio_bytes: audio.length, kept, words, recovered: rid,
+        hub_restarted: !!meta.restarted, started: new Date(startedAt).toISOString(),
         look: 'hub log [voice-live], and client_log where src=watch around now (docs/WATCH.md § The wrist can drop mid-recording)' } });
     return rid;
   }
@@ -1432,7 +1434,9 @@ module.exports = function (ctx) {
       const over = e.consumed || !!e.recovered || e.state === 'cancel';
       return { ...e, consumed: e.consumed || !!e.recovered, audio: over ? '' : Buffer.concat(parts).toString('base64') };
     });
+    // A stream can still be open, or inside its grace, after the watch sent its recording: that one is done.
     const live = [...broken.values(), ...[...openLive.values()].map((left) => left()).filter(Boolean)]
+      .filter((b) => !brokenStreams.handledIds.has(b.meta.id))
       .map((b) => ({ ...b, audio: b.audio.toString('base64') }));
     const acted = [...brokenStreams.recoveredAs];
     if (!chunks.length && !live.length && !acted.length) return;
@@ -1464,7 +1468,7 @@ module.exports = function (ctx) {
       armChunkTimer(back);
     }
     for (const [id, rid] of k.acted) brokenStreams.acted(id, rid);
-    for (const b of k.live) brokenStream(b.meta, b.verdict, Buffer.from(b.audio, 'base64'), b.seconds, b.startedAt, b.lastByteAt);
+    for (const b of k.live) brokenStream({ ...b.meta, restarted: true }, b.verdict, Buffer.from(b.audio, 'base64'), b.seconds, b.startedAt, b.lastByteAt);
     console.log(`[voice-keep] took back ${k.chunks.length} chunked, ${k.live.length} live, ${k.acted.length} already acted on`);
   }
   const streamsBack = takeStreamsBack().catch((e) => console.error(`[voice-keep] kept recordings not taken back: ${e.message || e}`));

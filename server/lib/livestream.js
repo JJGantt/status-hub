@@ -129,6 +129,7 @@ class BrokenStreams {
     this.graceMs = graceMs; this.keepMs = keepMs;
     this.sentIds = new Map();      // stream id -> how many sends naming it stand
     this.recoveredAs = new Map();  // stream id -> the request the hub recovered from it
+    this.handledIds = new Set();   // streams whose recording came in a send the hub has finished with
     this.waiting = new Set();      // streams inside their grace
   }
   // Whether this stream is inside its grace here. The next-start check leaves such a recording to it.
@@ -147,6 +148,9 @@ class BrokenStreams {
     const n = (this.sentIds.get(id) || 0) - 1;
     if (n > 0) this.sentIds.set(id, n); else this.sentIds.delete(id);
   }
+  // The hub is done with a send that brought this stream's recording. A restart keeps nothing for the stream
+  // from here on; a send still being worked on (`sent` alone) dies with the restart, so its stream is kept.
+  handled(id) { this.handledIds.add(id); this._expire(() => this.handledIds.delete(id)); }
   // The stream broke. `recover()` runs after the grace unless a command names the stream first; it
   // resolves to the recovered request's id (or null when nothing was enqueued). `skipped()` runs instead
   // when the watch sent the recording itself, and `done()` follows either.

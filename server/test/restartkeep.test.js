@@ -61,6 +61,24 @@ test('a watch recording cut by the restart is acted on after it, once', async ()
   assert.equal(supa.tables.voice_requests[0].transcript, 'add milk');
 });
 
+test('a watch recording already sent while its stream was still open is not acted on again after a restart', async () => {
+  await fresh();
+  const id = crypto.randomUUID();
+  const frame = (type, body) => { const b = Buffer.alloc(5); b.write(type, 0, 'latin1'); b.writeUInt32BE(body.length, 1); return Buffer.concat([b, body]); };
+  const req = http.request(new URL(`${hub.base}/api/voice-live?id=${id}&view=chat&flow=tap`), { method: 'POST', headers: { ...auth, 'Transfer-Encoding': 'chunked' } });
+  req.on('error', () => {});
+  req.write(frame('A', frames(32)));
+  await new Promise((r) => setTimeout(r, 300));
+  const r = await hub.req(`/api/voice-command?live=${id}&dur=0.7&client_msg_id=${crypto.randomUUID()}&source=watch-cmd`,
+    { method: 'POST', headers: { ...auth, 'Content-Type': 'audio/mp4' }, body: Buffer.from('clip') });
+  assert.equal((await r.json()).enqueued, true);
+  await hub.stop();
+  await boot();
+  await new Promise((done) => setTimeout(done, 900));
+  assert.equal(supa.tables.voice_requests.length, 1);
+  assert.equal((supa.tables.client_log || []).filter((e) => e.ev === 'record-lost').length, 0);
+});
+
 test('with nothing being recorded a restart writes nothing and is immediate', async () => {
   await fresh();
   const t = Date.now();

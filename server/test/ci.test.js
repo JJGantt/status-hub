@@ -127,11 +127,17 @@ describe('a failed run on a push to the default branch', () => {
 
   test('refused means every job has no steps and GitHub says it was not started', async () => {
     const no = 'The job was not started because the account is out of included minutes';
-    const ask = (jobs, notes) => runNotStarted(async (p) => (p.endsWith('/jobs') ? { jobs } : notes[p.match(/check-runs\/(\d+)/)[1]].map((message) => ({ message }))), 'JJGantt/x', 7);
+    const ask = (jobs, notes) => runNotStarted(async (p) => (p.endsWith('/jobs') ? { jobs } : notes[p.match(/check-runs\/(\d+)/)[1]].map((message) => ({ message }))), 'JJGantt/x', 7, { wait: 1 });
     assert.equal(await ask([{ id: 1, steps: [] }], { 1: [no] }), true);
     assert.equal(await ask([{ id: 1, steps: [{ name: 'npm test' }] }], { 1: ['Process completed with exit code 1.'] }), false);
     assert.equal(await ask([{ id: 1, steps: [] }, { id: 2, steps: [] }], { 1: [no], 2: ['The job was not acquired by Runner of type hosted'] }), false);
     assert.equal(await ask([], {}), false);
+  });
+
+  test('a refusal GitHub publishes a moment after the failure is still seen, and one it never publishes ends the asking', async () => {
+    const late = (after) => { let asked = 0; return async (p) => (p.endsWith('/jobs') ? { jobs: [{ id: 1, steps: [] }] } : ++asked > after ? [{ message: 'The job was not started because of billing' }] : []); };
+    assert.equal(await runNotStarted(late(2), 'JJGantt/x', 7, { wait: 1 }), true);
+    assert.equal(await runNotStarted(late(99), 'JJGantt/x', 7, { wait: 1 }), false);
   });
 
   test('timed_out and startup_failure count as failures', async () => {

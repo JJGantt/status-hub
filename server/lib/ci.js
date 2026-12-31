@@ -194,11 +194,17 @@ function createCi(deps) {
 const REFUSED = /^The job was not started because\b/;
 
 // gh(path) -> GitHub's JSON. True only when every job of the run was refused.
-async function runNotStarted(gh, repo, runId) {
-  const { jobs = [] } = await gh(`repos/${repo}/actions/runs/${runId}/jobs`);
-  if (!jobs.length || jobs.some((j) => (j.steps || []).length)) return false;
-  const notes = await Promise.all(jobs.map((j) => gh(`repos/${repo}/check-runs/${j.id}/annotations`)));
-  return notes.every((list) => list.some((a) => REFUSED.test(a.message || '')));
+// GitHub can send the failure a moment before it publishes why, so a run whose jobs did nothing and that has no
+// reason yet is asked about again. The waits together stay under the 10 s GitHub gives a webhook.
+async function runNotStarted(gh, repo, runId, { tries = 4, wait = 1500 } = {}) {
+  for (let n = 1; ; n++) {
+    const { jobs = [] } = await gh(`repos/${repo}/actions/runs/${runId}/jobs`);
+    if (jobs.some((j) => (j.steps || []).length)) return false;
+    const notes = await Promise.all(jobs.map((j) => gh(`repos/${repo}/check-runs/${j.id}/annotations`)));
+    if (jobs.length && notes.every((list) => list.length)) return notes.every((list) => list.some((a) => REFUSED.test(a.message || '')));
+    if (n >= tries) return false;
+    await new Promise((done) => setTimeout(done, wait));
+  }
 }
 
 module.exports = { createCi, verifySignature, prompts, runNotStarted, MISSING_AFTER_MS };

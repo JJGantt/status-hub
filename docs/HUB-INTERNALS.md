@@ -772,7 +772,8 @@ the network's, and skips what the hub has already reported (its own 5xx, an unre
 (`X-Hub-Token`, or `Authorization: Bearer`):
 
 - **A session**, `s.<id>.<secret>`: what `POST /login` sets, one `hub_sessions` row per browser
-  (data-layer `00153`). The row holds only `secret_mac`, an HMAC of the secret's SHA-256 under a key
+  (data-layer `00153`). A page asked for signed out goes to `/login?next=<page>`, and the sign-in lands on that page
+  (`pageAfterLogin`: only a path on the hub, else `/`). The row holds only `secret_mac`, an HMAC of the secret's SHA-256 under a key
   derived from `HUB_SIGNING_KEY` (data-layer `00308`), a Fly secret held only by this app, so a row
   inserted by anything else holding the database key never signs anyone in. Rotating
   `HUB_SIGNING_KEY` signs every browser out. Ten years, like every hub cookie. Held in

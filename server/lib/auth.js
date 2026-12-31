@@ -84,6 +84,17 @@ function stripToken(originalUrl) {
   return u.pathname.replace(/^\/{2,}/, '/') + (u.searchParams.toString() ? '?' + u.searchParams.toString() : '');
 }
 
+// Where a sign-in goes: the page on this hub that was asked for, and `/` for anything that is not a path here.
+// Resolved the way a browser resolves it, so `//host`, `/\\host` and a tab or newline in it are caught as another site.
+function pageAfterLogin(value) {
+  const at = 'http://hub.invalid';
+  if (typeof value !== 'string' || !value.startsWith('/') || value.length > 2000) return '/';
+  let u;
+  try { u = new URL(value, at); } catch { return '/'; }
+  if (u.origin !== at || u.pathname.startsWith('//') || u.pathname === '/login') return '/';
+  return u.pathname + u.search;
+}
+
 // A request a browser sent from another site's page (or from a sandboxed one, whose Origin is `null`).
 // The cookie rides such a request by itself, so a cookie alone does not show the hub's own page sent it.
 // A request with neither header (the native apps, a shell) is not a browser's cross-site request.
@@ -333,7 +344,9 @@ function createGate(auth) {
         : res.status(429).type('text').send('too many attempts');
     }
     if (req.path.startsWith('/api')) return res.status(401).json({ error: 'unauthorized' });
-    res.redirect('/login');
+    // The page asked for comes back after the sign-in (`pageAfterLogin`).
+    const to = nav ? pageAfterLogin(stripToken(req.originalUrl)) : '/';
+    res.redirect(to === '/' ? '/login' : `/login?next=${encodeURIComponent(to)}`);
   }
   return hubGate;
 }
@@ -358,5 +371,5 @@ async function publishFallbackConfig({ auth, supabaseUrl: SUPABASE_URL, supabase
   } catch (e) { console.error('[fallback-config] could not publish:', e.message); }
 }
 
-module.exports = { createAuth, createGate, publishFallbackConfig, addressKey, isNavigation, isBrowser, stripToken, crossSite,
+module.exports = { createAuth, createGate, publishFallbackConfig, addressKey, isNavigation, isBrowser, stripToken, crossSite, pageAfterLogin,
                    safeEqual, getCookie, headerToken };

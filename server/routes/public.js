@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pipeline } = require('stream/promises');
-const { safeEqual } = require('../lib/auth');
+const { safeEqual, pageAfterLogin } = require('../lib/auth');
 const { transcribe } = require('../lib/transcribe');
 const { fail, logged } = require('../lib/httpfail');
 const { menuFailure } = require('../lib/menufail');
@@ -397,23 +397,24 @@ module.exports = function (ctx) {
       res.json({ ok: true });
     } catch (e) { fail(res, e, 502); }
   });
-  pub.get('/login', (req, res) => res.type('html').send(loginHtml()));
+  pub.get('/login', (req, res) => res.type('html').send(loginHtml('', req.query.next)));
   // LOGIN LOCKOUT: a wrong password is a guess against the same per-address budget as a wrong
   // password-derived token at the gate (`guessLimit`, lib/auth.js), so neither way in can be used to
   // guess past the other's limit. Signed-in devices are unaffected: they never post to /login.
   // The one route that takes an HTML form. No other route parses one, so a form posted from another page
   // never fills a JSON route's body.
   pub.post('/login', express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
-    if (!auth.mayGuess(req)) return res.status(429).type('html').send(loginHtml('Too many attempts'));
+    const next = (req.body || {}).next;
+    if (!auth.mayGuess(req)) return res.status(429).type('html').send(loginHtml('Too many attempts', next));
     if (safeEqual(String((req.body || {}).password || ''), HUB_PASSWORD)) {
-      return auth.login(req, res).then(() => res.redirect('/'), (e) => {
+      return auth.login(req, res).then(() => res.redirect(pageAfterLogin(next)), (e) => {
         console.error('[login] could not store the session:', e.message);
         logged(res).status(503).type('text').send('unavailable');
       });
     }
     auth.failGuess(req, String((req.body || {}).password || ''));
     console.warn(`[login] wrong password from ${auth.clientIp(req)}`);
-    res.status(401).type('html').send(loginHtml('Wrong password'));
+    res.status(401).type('html').send(loginHtml('Wrong password', next));
   });
 
   // Public, unauthenticated, and deliberately on `pub`: Google has to fetch these
@@ -444,7 +445,9 @@ module.exports = function (ctx) {
 
 
   // ---- login page (server-rendered; public, no client modules) ----
-  function loginHtml(err) {
+  // `next` is the page asked for, carried through the form (`pageAfterLogin` decides whether it is one).
+  function loginHtml(err, next) {
+    const to = pageAfterLogin(next).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     return `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
   <title>Status Hub</title><style>
   body{background:#0b0d10;color:#e8eaed;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0}
@@ -454,7 +457,8 @@ module.exports = function (ctx) {
   .err{color:#f87171;font-size:14px;min-height:18px}</style>
   <form method=post action=/login><h2>Status Hub</h2>
   <div class=err>${err || ''}</div>
-  <input type=password name=password placeholder=Password autofocus>
+  <input type=hidden name=next value="${to}">
+  <input type=password name=password placeholder=Password autocomplete=current-password autofocus>
   <button>Enter</button></form>`;
   }
 

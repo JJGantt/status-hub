@@ -52,6 +52,24 @@ describe('the gate, unauthenticated', () => {
     assert.equal(r.status, 302);
     assert.equal(r.headers.get('location'), '/login');
   });
+  test('a page asked for signed out is where the sign-in goes, a wrong password on the way included', async () => {
+    const r = await hub.req('/report/abc?x=1&y=2', { headers: h.NAV });
+    assert.equal(r.headers.get('location'), '/login?next=%2Freport%2Fabc%3Fx%3D1%26y%3D2');
+    const held = /name=next value="\/report\/abc\?x=1&amp;y=2"/;
+    assert.match(await (await hub.req(r.headers.get('location'))).text(), held);
+    const post = (password) => hub.req('/login', { method: 'POST', body: new URLSearchParams({ password, next: '/report/abc?x=1&y=2' }),
+      headers: { 'Fly-Client-IP': freshIp(), 'User-Agent': h.SAFARI } });
+    assert.match(await (await post('wrong')).text(), held);
+    assert.equal((await post(h.PASSWORD)).headers.get('location'), '/report/abc?x=1&y=2');
+  });
+  test('a sign-in never goes to another site, nor puts markup in the page', async () => {
+    for (const next of ['//evil.test/x', '/\\evil.test', '/\t/evil.test', 'https://evil.test', '/..//evil.test', '/login', '']) {
+      const r = await hub.req('/login', { method: 'POST', body: new URLSearchParams({ password: h.PASSWORD, next }),
+        headers: { 'Fly-Client-IP': freshIp(), 'User-Agent': h.SAFARI } });
+      assert.equal(r.headers.get('location'), '/', JSON.stringify(next));
+    }
+    assert.doesNotMatch(await (await hub.req('/login?next=' + encodeURIComponent('/a?"><script>x</script>'))).text(), /<script>/);
+  });
   test('the routes declared above the gate stay public', async () => {
     assert.equal(await status('/healthz'), 200);
     assert.equal(await status('/login'), 200);
@@ -96,7 +114,7 @@ describe('the device token (TV_TOKEN)', () => {
   });
   test('a page load with a wrong ?token= goes to /login, not through', async () => {
     const r = await hub.req('/tv?token=nope', { headers: h.NAV });
-    assert.equal(r.headers.get('location'), '/login');
+    assert.equal(r.headers.get('location'), '/login?next=%2Ftv');
   });
   test('a page load already signed in has its ?token= stripped too', async () => {
     const r = await hub.req('/tv?token=whatever', { headers: { ...h.NAV, 'X-Hub-Token': h.DEVICE_TOKEN } });

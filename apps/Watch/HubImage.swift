@@ -123,13 +123,21 @@ enum HubImageError: Error { case undecodable }
 struct HubThumb: View {
     let path: String
     @State private var image: UIImage?
+    /// The path `image` was loaded from.
+    @State private var loaded: String?
+    @Environment(\.scenePhase) private var phase
     var body: some View {
         Group {
             if let image { Image(uiImage: image).resizable().scaledToFill() } else { Color(hex: "#11151b") }
         }
-        .task(id: path) {
-            do { image = try await HubImageCache.load(path, maxPixels: 160) } catch {
-                if !Task.isCancelled { Hub.log("error", ["msg": "thumbnail \(path) did not load: \(String(describing: error).prefix(160))"]) }
+        // Keyed on the scene being active too, as `HubImage` is: a load cut off with the app away runs again.
+        .task(id: "\(path)|\(phase == .active)") {
+            guard loaded != path else { return }
+            do { image = try await HubImageCache.load(path, maxPixels: 160); loaded = path } catch {
+                if Task.isCancelled { return }
+                if Hub.outOfFront(error) {
+                    Hub.log("thumbnail-deferred", ["level": "warn", "path": path, "error": error])
+                } else { Hub.log("error", ["msg": "thumbnail \(path) did not load: \(String(describing: error).prefix(160))"]) }
             }
         }
     }

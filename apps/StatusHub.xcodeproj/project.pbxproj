@@ -109,6 +109,7 @@
 		B074269468DD14567FC7F3FF /* AssetsMac.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 43113D1E0A8CEB8334CFC02E /* AssetsMac.xcassets */; };
 		B0778EBC2C7F517F88E6662D /* HubVoiceIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630A58399AEBE9A0EB63449B /* HubVoiceIntent.swift */; };
 		B0A4730199CF2646C3BC2A37 /* Stretch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5757142AE4AD25B5E06EA231 /* Stretch.swift */; };
+		B212980FFA01A69F7428E80A /* HandoffMiss.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BF7D868B1817B868193928D /* HandoffMiss.swift */; };
 		B63E8DE2508FDBEB38EC60C7 /* NutritionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7300D161B8F2C8E565CA4FAB /* NutritionView.swift */; };
 		B82288D419632DD76F807465 /* EntranceApproach.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0839588E48E90F728A63A80 /* EntranceApproach.swift */; };
 		BBE3B7EFBDC6DCAE302FC4BB /* DoorAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0253684380F784DE235D4F43 /* DoorAPI.swift */; };
@@ -245,6 +246,7 @@
 		2BA599375B5694F4C40BB517 /* RewindBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewindBuffer.swift; sourceTree = "<group>"; };
 		3251682C199FAA956E5C87A4 /* ElevatorDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElevatorDetector.swift; sourceTree = "<group>"; };
 		38BD5AA187D80545B616356B /* Nutrition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nutrition.swift; sourceTree = "<group>"; };
+		3BF7D868B1817B868193928D /* HandoffMiss.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandoffMiss.swift; sourceTree = "<group>"; };
 		3DA8801FE7845595DD403F04 /* Sessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sessions.swift; sourceTree = "<group>"; };
 		3EE13DD050BF1BC4B943C3CC /* Capture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Capture.swift; sourceTree = "<group>"; };
 		4168C979F589902E2FE8470D /* RetriedRead.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetriedRead.swift; sourceTree = "<group>"; };
@@ -420,6 +422,7 @@
 				01225D88DDA6CA36478FE1CA /* DayView.swift */,
 				57FE80CD7772EFB084E2F0BE /* DoorView.swift */,
 				00882FF56FFCD793EF960A19 /* GestureLab.swift */,
+				3BF7D868B1817B868193928D /* HandoffMiss.swift */,
 				9C54DAA3F7B8ECC9A1ED73A8 /* HandoffView.swift */,
 				0827B6904BF001F0E2BC03DC /* HandOver.swift */,
 				7D90424F70095351BD348487 /* HistoryView.swift */,
@@ -753,6 +756,7 @@
 				6FE7499AA416AAC697E41564 /* DoorView.swift in Sources */,
 				1E649E0468AC44DE55183537 /* GestureLab.swift in Sources */,
 				87B0894CDC865D110E627E91 /* HandOver.swift in Sources */,
+				B212980FFA01A69F7428E80A /* HandoffMiss.swift in Sources */,
 				4F9B517337A50F616186B0DF /* HandoffView.swift in Sources */,
 				0F13CF9CFA7602FE6562864D /* HistoryView.swift in Sources */,
 				1962BCC150815491A3F92EB1 /* HomeView.swift in Sources */,

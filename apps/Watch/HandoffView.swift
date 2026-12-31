@@ -121,9 +121,14 @@ struct HandoffView: View {
         busy = true
         var b = body
         b["seq"] = s.seq
+        let trips = Hub.requestMark(), sent = Date()
         Task {
             do { try await Hub.handoffAct(id, b) } catch {
-                Hub.log("error", ["msg": "handoff \(body["kind"] ?? "") not sent: \(String(describing: error).prefix(160))"])
+                Hub.log("error", HandoffMiss.line("\(body["kind"] ?? "") not sent", error,
+                                                  away: Hub.backgrounded(error, since: trips), waited: Date().timeIntervalSince(sent)))
+                // The ring marks a tap on its way: gone, he sees that it was not made. Never sent again by
+                // itself, since it would click the real screen with nobody looking.
+                mark = nil
                 busy = false
             }
         }
@@ -133,11 +138,21 @@ struct HandoffView: View {
     private func follow() async {
         var after = -1
         while !Task.isCancelled {
+            let trips = Hub.requestMark(), asked = Date()
             do {
                 let s = try await Hub.handoff(id, after: after, wait: after < 0 ? 0 : 40)
                 if s.seq > after, let path = s.img {
                     do { image = try await HubImageCache.load(path, maxPixels: 1400) } catch {
-                        Hub.log("error", ["msg": "handoff screenshot \(path) did not load: \(String(describing: error).prefix(160))"])
+                        if Task.isCancelled { return }
+                        let away = Hub.backgrounded(error, since: trips)
+                        Hub.log("error", HandoffMiss.line("screenshot \(path) did not load", error,
+                                                          away: away, waited: Date().timeIntervalSince(asked)))
+                        // Cut off with the app away: this screenshot is asked for again, and until it is here
+                        // `state` stays on the one showing, which a tap is measured on.
+                        if away {
+                            try? await Task.sleep(for: .seconds(3))
+                            continue
+                        }
                     }
                     after = s.seq
                     mark = nil
@@ -151,7 +166,8 @@ struct HandoffView: View {
                 }
             } catch {
                 if Task.isCancelled { return }
-                Hub.log("error", ["msg": "handoff \(id) read failed: \(String(describing: error).prefix(160))"])
+                Hub.log("error", HandoffMiss.line("\(id) read failed", error,
+                                                  away: Hub.backgrounded(error, since: trips), waited: Date().timeIntervalSince(asked)))
                 try? await Task.sleep(for: .seconds(3))
             }
         }

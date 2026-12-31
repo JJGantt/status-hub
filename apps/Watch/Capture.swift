@@ -309,13 +309,19 @@ final class Capture: ObservableObject {
     }
 
     /// Ends the recording and hands back the clip; nil when the microphone never opened.
-    func stop() -> Recorder.Clip? {
+    ///
+    /// `sending`: a home command, about to be sent and waited on. With the app in the background its
+    /// microphone is handed to `StayAwake` still open, because watchOS lets no app there open one: closed
+    /// first, the app is frozen before the send begins and the command waits for the next raise.
+    func stop(sending: Bool = false) -> Recorder.Clip? {
         guard owner != nil else { return nil }
         let muted = mutes
         let wasLocked = flow == .locked
         reset()
         if arming { arming = false; resumeSoon(); return nil }
-        var clip = recorder.stop()
+        let handsOver = HandOver.keepsMicrophone(sending: sending, live: recorder.isLive,
+                                                 background: WKApplication.shared().applicationState == .background)
+        var clip = recorder.stop(keepingMicrophone: handsOver)
         clip?.live = closeLive(cancelled: false)
         if wasLocked {
             markQuiet(true, at: segment)   // a stretch still running when the user pressed counts too
@@ -325,7 +331,7 @@ final class Capture: ObservableObject {
         if muted { setMuted(false) }
         resumeSoon()
         // Ending the recording handed the audio session back; a command still waiting holds it again.
-        StayAwake.shared.sessionReleased()
+        if handsOver { StayAwake.shared.takeOver(recorder) } else { StayAwake.shared.sessionReleased() }
         return clip
     }
 

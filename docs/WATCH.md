@@ -943,6 +943,7 @@ out of `Capture` sends `E` or `C` before closing (`closeLive`), so the hub reads
 | the body closed cleanly with neither | `unmarked`: the app was killed | recovered (below) |
 | the connection dropped mid-audio | `lost` | recovered |
 | the connection dropped after the bytes had already stopped, or while paused | `stalled`: a network gone quiet, or a watch that restarted mid-recording | recovered |
+| an unpaused recording sent nothing for 60s with the connection still open (`QUIET_STALLED_MS`) | `stalled`: the app frozen, or its network gone with the socket not noticing | recovered |
 | the hub closed it at its own request limit (`server.requestTimeout`, 30 min; the watch logs `live-dropped` 408) | `limited`: only a locked recording runs that long, and the watch keeps recording and uploads the whole clip when it ends | logged only |
 
 **A broken stream is recovered, not just reported** (`brokenStream` in `server/routes/voice.js`,
@@ -1041,6 +1042,14 @@ stands aside for anything else holding the microphone (a recording, the listener
 keeps the app alive by itself, and each of those makes it let go when they start, since two taps on
 the microphone fight. Anything that turns the audio session off (a recording ending, a spoken reply
 finishing) calls `sessionReleased()` so it takes the microphone back if a command is still waiting.
+**A command that ends with the app in the BACKGROUND is handed over with its microphone still open**
+(`Capture.stop(sending:)` → `StayAwake.takeOver`, rule in `HandOver.swift`, cases in
+`apps/tests/run-hand-over.sh`). watchOS refuses to open a microphone for an app that is not in front
+(`stay-awake-failed`, `!pla` 561015905), so one closed and reopened there freezes the app before the send
+begins, and the command waits on the wrist for the next raise. A dimmed app is `inactive`, not
+`background`, and may reopen it, so there the recording closes as usual and other audio comes back at once.
+The takeover logs `stay-awake` with `how: handed over`; `stay-awake-failed` carries the app's `state`
+(0 active, 1 inactive, 2 background).
 Home commands only: a session can work for minutes, and that is not worth the battery. And **one minute at most per wait**: if the answer has not come by then it lets go,
 and nothing restarts it until nothing is waiting. It
 does not make the dimmed screen redraw faster (watchOS caps that at about once a second, which is why

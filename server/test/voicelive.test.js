@@ -13,9 +13,10 @@ let supa, hub;
 // A Groq key that is never reached: the cases below are refused before any transcription. A broken
 // stream's grace is shortened so its outcome can be waited for.
 const GRACE_MS = 400;
+const QUIET_MS = 5000;   // longer than a command waits on a silent stream (LIVE_QUIET_MS)
 before(async () => {
   supa = await h.fakeSupabase();
-  hub = await h.startHub(supa, { GROQ_API_KEY: 'unused', LIVE_RECOVER_GRACE_MS: String(GRACE_MS) });
+  hub = await h.startHub(supa, { GROQ_API_KEY: 'unused', LIVE_RECOVER_GRACE_MS: String(GRACE_MS), LIVE_QUIET_STALLED_MS: String(QUIET_MS) });
 });
 after(async () => { await hub.stop(); supa.close(); });
 
@@ -167,4 +168,28 @@ test('a command waits past that for a stream still delivering its backlog', asyn
   // The bytes are not real audio, so the finished stream fails its remux: the point is that it was waited for.
   assert.equal((await r.json()).why, 'remux');
   assert.ok(Date.now() - t >= 4400);
+});
+
+// The watch can freeze or lose its network with the socket still reading open, and nothing closes it.
+test('a stream gone silent on an open socket is stalled and recovered without waiting for a close', async () => {
+  const id = crypto.randomUUID();
+  const req = openStream(id);
+  for (let i = 0; i < 160 && !lostRows(id).length; i++) await pause(50);
+  assert.match(await settled(id), / stalled:/);
+  assert.equal(lostRows(id).length, 1);
+  req.write(frame('A', Buffer.from('zz')));   // the watch comes back: nothing is recovered twice
+  req.end(frame('E'));
+  await pause(GRACE_MS * 2);
+  assert.equal(lostRows(id).length, 1);
+});
+
+test('a paused recording is silent on purpose, and is left open', async () => {
+  const id = crypto.randomUUID();
+  const req = openStream(id);
+  req.write(frame('P'));
+  await pause(QUIET_MS + 700);
+  assert.ok(!hub.output().includes(`[voice-live] ${id} `));
+  req.write(frame('R'));
+  req.end(frame('E'));
+  assert.match(await settled(id), / ended:/);
 });

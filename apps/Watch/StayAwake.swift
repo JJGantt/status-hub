@@ -1,4 +1,5 @@
 import AVFoundation
+import WatchKit
 
 /// **Keeps the app running, wrist down, until the answers are in.** watchOS keeps a watch app running
 /// with the wrist down only while it RECORDS. Recording covers a command until it is sent; after that
@@ -35,6 +36,8 @@ final class StayAwake {
 
     private let engine = AVAudioEngine()
     private var holding = false
+    /// The recorder whose still-open microphone is the hold, in place of `engine` (`takeOver`).
+    private var taken: Recorder?
     /// The most it holds for in one go: past this an answer that has not come is not worth
     /// the battery to wait on awake, and the app goes back to being suspended as usual.
     private static let longest: TimeInterval = 60
@@ -61,18 +64,42 @@ final class StayAwake {
     /// alive, so it is taken down and started again if a command is still waiting.
     func sessionReleased() {
         if holding {
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
+            close()
             holding = false
         }
         refresh()
+    }
+
+    /// A home command's recording ended with the app in the background, and its microphone is still open:
+    /// that is the hold for the command about to be sent. Opening one from there is refused (`!pla`), so
+    /// `start` cannot make this hold itself.
+    func takeOver(_ recorder: Recorder) {
+        if holding { close() }
+        taken = recorder
+        holding = true
+        spent = false   // a new command is a new wait
+        hold += 1
+        cutOffArmed = false
+        Hub.log("stay-awake", ["on": true, "how": "handed over"])
+    }
+
+    /// Closes whichever microphone the hold is on.
+    private func close() {
+        if let taken {
+            taken.letGo()
+            self.taken = nil
+        } else {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
     }
 
     private func start() {
         // A recording, the listener or a spoken reply already holds the microphone, which keeps the app
         // alive by itself; a second tap on it would fight theirs.
         if Capture.shared.owner != nil || Speaker.shared.isSpeaking || LiveListen.shared.isOn { return }
-        if holding && engine.isRunning { return }
+        if holding && (taken?.isRunning ?? engine.isRunning) { return }
+        if taken != nil { close(); holding = false }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothA2DP])
@@ -95,7 +122,7 @@ final class StayAwake {
             engine.inputNode.removeTap(onBus: 0)
             holding = false
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            Hub.log("stay-awake-failed", ["error": error])
+            Hub.log("stay-awake-failed", ["error": error, "state": WKApplication.shared().applicationState.rawValue])
         }
     }
 
@@ -118,8 +145,7 @@ final class StayAwake {
     private func stop() {
         guard holding else { return }
         holding = false
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        close()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         Hub.log("stay-awake", ["on": false])
     }

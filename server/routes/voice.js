@@ -15,7 +15,7 @@ const { keepRow } = require('../lib/clientkeep');
 const { createResendGuard } = require('../lib/clientresend');
 const { createWebStack } = require('../lib/webstack');
 const { vanishedRecordings, RECORD_EVENTS } = require('../lib/outcomes');
-const { FrameReader, endOf, adtsSeconds, PauseClock, BrokenStreams, endedBy, RECOVER_GRACE_MS } = require('../lib/livestream');
+const { FrameReader, endOf, adtsSeconds, PauseClock, BrokenStreams, endedBy, QUIET_STALLED_MS, RECOVER_GRACE_MS } = require('../lib/livestream');
 const { EndCheck, settingsFrom: endSettingsFrom } = require('../lib/liveend');
 const fastModel = require('../lib/fastmodel');
 const { heardStart, heardEnd } = require('../lib/streams');
@@ -1133,6 +1133,8 @@ module.exports = function (ctx) {
   // what it holds (lib/livestream.js BrokenStreams). The tests shorten it.
   const brokenStreams = new BrokenStreams({ graceMs: Number(process.env.LIVE_RECOVER_GRACE_MS) || RECOVER_GRACE_MS });
 
+  const quietStalledMs = Number(process.env.LIVE_QUIET_STALLED_MS) || QUIET_STALLED_MS;
+
   // ---- ENDING A COMMAND THE TV IS HOLDING OPEN (lib/liveend.js) ---------------------------------------------
   // Flows the user's silence ends; a locked recording is ended only by a press and is never checked.
   const END_FLOWS = new Set(['standard', 'silence', 'quick']);
@@ -1192,7 +1194,8 @@ module.exports = function (ctx) {
       return;
     }
     setTimeout(() => {
-      if (!entry.settledAt) console.error(`[voice-live-end] ${id}: the watch was told to send at ${e.atS}s (${e.why}) and the recording was still open ${END_ACT_MS / 1000}s later`);
+      if (!entry.settledAt) console.error(`[voice-live-end] ${id}: the watch was told to send at ${e.atS}s (${e.why}) and the recording was still open ${END_ACT_MS / 1000}s later; `
+        + `last audio ${((Date.now() - entry.lastByteAt) / 1000).toFixed(1)}s ago, ${entry.heldS().toFixed(1)}s held`);
     }, END_ACT_MS).unref();
   }
 
@@ -1265,7 +1268,8 @@ module.exports = function (ctx) {
     let bytes = 0, last = null, paused = false, lastByteAt = Date.now(), complete = false, settled = false;
     const startedAt = Date.now();
     // Whether the TV is holding this command open (lib/liveend.js): checked as its audio arrives.
-    let heldS = 0, check = null;
+    let heldS = 0, check = null, quietTimer = null;
+    entry.heldS = () => heldS;
     if (END_FLOWS.has(meta.flow) && (meta.view === 'chat' || meta.view === 'session')) {
       settingsAll().then((all) => {
         const s = endSettingsFrom(all);
@@ -1277,6 +1281,7 @@ module.exports = function (ctx) {
     req.on('data', (chunk) => {
       lastByteAt = Date.now();
       entry.lastByteAt = lastByteAt;
+      if (settled) return;   // settled as stalled, and the watch is back: its clip is what counts now
       for (const f of reader.push(chunk)) {
         if (f.type === 'A') {
           if (bytes + f.data.length <= LIVE_MAX_BYTES) { audio.push(Buffer.from(f.data)); bytes += f.data.length; }
@@ -1286,6 +1291,7 @@ module.exports = function (ctx) {
           if (check) check.stop('locked');
         } else { last = f.type; paused = f.type === 'P' ? true : f.type === 'R' ? false : paused; pauses.frame(f.type); }
       }
+      watchQuiet();
     });
     // A finished body settles here, not on 'close': its verdict is already fixed (complete, last frame), so
     // a command waiting on this stream (liveAudio) never waits on the socket. 'close' still settles a
@@ -1298,6 +1304,7 @@ module.exports = function (ctx) {
     const settle = () => {
       if (settled) return;
       settled = true;
+      clearTimeout(quietTimer);
       openLive.delete(id);
       if (check) check.stop('settled');
       entry.settledAt = Date.now();
@@ -1315,6 +1322,14 @@ module.exports = function (ctx) {
         brokenStream(meta, verdict, Buffer.concat(audio), seconds, startedAt, lastByteAt);
       }
     };
+    // Restarted by every byte; a paused recording is meant to be silent, so it is not timed.
+    function watchQuiet() {
+      clearTimeout(quietTimer);
+      if (settled || paused) return;
+      quietTimer = setTimeout(settle, quietStalledMs);
+      quietTimer.unref();
+    }
+    watchQuiet();
     // 'close' fires for a finished body and for a dropped connection alike; `complete` tells them apart.
     req.on('close', settle);
   });

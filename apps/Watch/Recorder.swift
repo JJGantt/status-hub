@@ -325,8 +325,11 @@ final class Recorder {
 
     /// Ends the recording and hands back the finished file. The duration is wall-clock, since the file's
     /// own length is not known until the encoder has flushed it.
-    func stop() -> Clip? {
-        guard let sink = halt() else { return nil }
+    ///
+    /// `keepingMicrophone` leaves the engine and the audio session running, feeding nothing, until `letGo`:
+    /// what keeps the app alive for the send when it is not in front (`StayAwake.takeOver`).
+    func stop(keepingMicrophone: Bool = false) -> Clip? {
+        guard let sink = halt(keepingMicrophone: keepingMicrophone) else { return nil }
         return Clip(url: sink.finish(), start: startedAt, duration: Date().timeIntervalSince(startedAt), heard: sink.heard,
                     peak: sink.peak, chirped: chirped)
     }
@@ -351,8 +354,20 @@ final class Recorder {
         startedAt = Date()
     }
 
+    /// The microphone is open and recording: what `stop(keepingMicrophone:)` can keep.
+    var isLive: Bool { sink != nil && !paused && engine.isRunning }
+    /// The engine is running, whoever it runs for.
+    var isRunning: Bool { engine.isRunning }
+
+    /// Closes a microphone `stop(keepingMicrophone:)` left open. The audio session is the caller's to end.
+    func letGo() {
+        guard sink == nil else { return }   // a recording has it again
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+    }
+
     @discardableResult
-    private func halt() -> Sink? {
+    private func halt(keepingMicrophone: Bool = false) -> Sink? {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         guard let sink else { return nil }
@@ -363,6 +378,11 @@ final class Recorder {
         detector = nil
         player.stop()
         gate.hold(0)
+        if keepingMicrophone {
+            let input = engine.inputNode
+            input.installTap(onBus: 0, bufferSize: 4096, format: input.outputFormat(forBus: 0)) { _, _ in }
+            return sink
+        }
         engine.stop()
         // Hand the session back rather than just dropping it, so nothing is left looking like an app
         // holding the audio route.

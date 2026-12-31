@@ -88,6 +88,7 @@
 		84576EE6AA3704FFBF9AEB5E /* WatchLinkWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2178880DDA457F94DF263D1B /* WatchLinkWatch.swift */; };
 		84995A059942D6ACBB375A26 /* AlarmMoment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE3D3C747F2BD9204C78AE4 /* AlarmMoment.swift */; };
 		86F3FAF2206C002FF5A79054 /* Chat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65394C860C697D281720B76A /* Chat.swift */; };
+		87B0894CDC865D110E627E91 /* HandOver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0827B6904BF001F0E2BC03DC /* HandOver.swift */; };
 		8F4734EA7CF078B6F76963FB /* StatusHubWatchWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73F9EE0177B282256E68470C /* StatusHubWatchWidgets.swift */; };
 		8F64D093E7DCE1EFE76403EC /* SignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 012D85566558E86640B6BD71 /* SignIn.swift */; };
 		905EEDBA7E6CAC2D5CCFF2F3 /* HealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5381BDCB65D60B40634510 /* HealthSync.swift */; };
@@ -225,6 +226,7 @@
 		012D85566558E86640B6BD71 /* SignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignIn.swift; sourceTree = "<group>"; };
 		0253684380F784DE235D4F43 /* DoorAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoorAPI.swift; sourceTree = "<group>"; };
 		04D43ADC9891823E1EFA0E4C /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
+		0827B6904BF001F0E2BC03DC /* HandOver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandOver.swift; sourceTree = "<group>"; };
 		0AD761F7ECC2DBF3FA1641B0 /* RingsWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingsWidget.swift; sourceTree = "<group>"; };
 		0CCEEA80476195F783FCFFE4 /* SpokenCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenCommands.swift; sourceTree = "<group>"; };
 		0FE3D3C747F2BD9204C78AE4 /* AlarmMoment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmMoment.swift; sourceTree = "<group>"; };
@@ -416,6 +418,7 @@
 				57FE80CD7772EFB084E2F0BE /* DoorView.swift */,
 				00882FF56FFCD793EF960A19 /* GestureLab.swift */,
 				9C54DAA3F7B8ECC9A1ED73A8 /* HandoffView.swift */,
+				0827B6904BF001F0E2BC03DC /* HandOver.swift */,
 				7D90424F70095351BD348487 /* HistoryView.swift */,
 				9C61C65954CA9A7056B2B127 /* HomeView.swift */,
 				FD06B420AFC554D37540118C /* Hub.swift */,
@@ -745,6 +748,7 @@
 				A5629E82AC55C81EF51B3691 /* DoorAPI.swift in Sources */,
 				6FE7499AA416AAC697E41564 /* DoorView.swift in Sources */,
 				1E649E0468AC44DE55183537 /* GestureLab.swift in Sources */,
+				87B0894CDC865D110E627E91 /* HandOver.swift in Sources */,
 				4F9B517337A50F616186B0DF /* HandoffView.swift in Sources */,
 				0F13CF9CFA7602FE6562864D /* HistoryView.swift in Sources */,
 				1962BCC150815491A3F92EB1 /* HomeView.swift in Sources */,

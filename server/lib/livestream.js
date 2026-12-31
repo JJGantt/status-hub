@@ -51,7 +51,8 @@ class FrameReader {
 //                      long. The watch carries on recording and uploads the whole clip when it ends, so
 //                      nothing is lost; logged only, and the next-start check still covers the recording.
 //   stalled            the connection dropped after bytes had already stopped arriving, or while the
-//                      recording was paused, when none are expected. That is what a lost network looks
+//                      recording was paused, when none are expected; or it is still open and an unpaused
+//                      recording has sent nothing for QUIET_STALLED_MS. That is what a lost network looks
 //                      like, and the watch may still be recording and will upload the clip itself. It
 //                      is also what a watch that restarts mid-recording looks like, and that one never
 //                      uploads anything.
@@ -59,6 +60,12 @@ class FrameReader {
 // lost, unmarked and stalled all go to BrokenStreams below: the watch gets RECOVER_GRACE_MS to send the
 // recording itself, and when it has not, the hub acts on the audio it holds.
 const LOST_GAP_MS = 3000;
+
+// A stream that is not paused sends audio several times a second, silence included. One that sends nothing
+// for this long has lost its watch (frozen, restarted or off its network) while the socket still reads open,
+// which it can for many minutes. It is settled as `stalled` then, so the grace starts instead of waiting on
+// a close. Long enough that a network blip the connection survives does not end it.
+const QUIET_STALLED_MS = 60 * 1000;
 
 function endOf({ complete, last, paused, gapMs, limited }) {
   if (last === 'E') return 'ended';
@@ -174,4 +181,4 @@ function endedBy(events, liveId) {
   return null;
 }
 
-module.exports = { FrameReader, endOf, adtsMeter, adtsSeconds, PauseClock, BrokenStreams, endedBy, LOST_GAP_MS, RECOVER_GRACE_MS };
+module.exports = { FrameReader, endOf, adtsMeter, adtsSeconds, PauseClock, BrokenStreams, endedBy, LOST_GAP_MS, QUIET_STALLED_MS, RECOVER_GRACE_MS };

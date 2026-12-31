@@ -358,7 +358,7 @@ final class Chat: ObservableObject {
     /// Ends the recording and sends it. The wrist is tapped at the moment the microphone closes —
     /// which the silence may have decided, so it is the one moment nothing else reports.
     func stopRecording() {
-        guard capture.owner == .hub, var finished = capture.stop() else { return }
+        guard capture.owner == .hub, var finished = capture.stop(sending: true) else { return }
         finished.fast = recordingFast
         finished.speak = recordingSpeak
         recordingFast = false

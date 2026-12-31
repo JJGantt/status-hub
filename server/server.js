@@ -183,8 +183,12 @@ const { overdueCount, pushAll } = require('./routes/notify')({
 
 const { syncBadge } = createBadge({ apns, devices, overdueCount });
 
-const { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, rowReplied, seedLaunch } = require('./routes/conversation')({
+const { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, rowReplied, seedLaunch, takeAgentEvents } = require('./routes/conversation')({
   cleanSaid, gated, pushAll, pushVoice, patiently, sb, sbUpsert, sbWrite, sessionClients, settingsAll,
+});
+
+const { agentLine, agentsOf } = require('./routes/agents')({
+  EPOCH, convOfRow, ensureLog, gated, patiently, sb, sbUpsert, sessionClients, takeAgentEvents,
 });
 
 const { itemTitle } = require('./routes/lists')({
@@ -195,7 +199,7 @@ const { itemTitle } = require('./routes/lists')({
 const { TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, tvInserted } = require('./routes/tv')({ PING, gated, putSetting, sb, sbUpsert, sbWrite, sessionClients });
 
 const { MACHINE_NAME, deadLetter, deliverDictation, desk, followUpSession, machineAwake, openSession, orchMessage, pushSessions, sessionVerb, transferSession } = require('./routes/sessions')({
-  rowSigner, DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, cleanSaid, convOfRow, ensureLog, gated, liveLine,
+  rowSigner, DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, agentLine, agentsOf, cleanSaid, convOfRow, ensureLog, gated, liveLine,
   markSeen, numbered, putSetting, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll,
   // Read on every build of the payload, by which time `prompts` below exists.
   pendingPrompt: (rowId) => prompts.pendingFor(rowId),

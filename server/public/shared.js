@@ -191,6 +191,9 @@ export const heatPick = (s, key) =>
 // kiosk, which nobody touches.
 export function threadScroll(el, { lands = () => true } = {}) {
   let following = true, own = null, depth = 0, end = true;
+  // A row can hold a thread of its own (an open agent), whose rows are not this one's.
+  el.dataset.thread = '';
+  const rowsOf = () => [...el.querySelectorAll('[data-key]')].filter((n) => n.parentElement.closest('[data-thread]') === el);
   const atEnd = () => el.scrollHeight - el.scrollTop - el.clientHeight < 8;
   const jump = KIOSK || !el.parentElement ? null : document.createElement('button');
   const showJump = () => {
@@ -241,7 +244,7 @@ export function threadScroll(el, { lands = () => true } = {}) {
     }).observe(el);
   } catch (_) { /* no ResizeObserver: a resize leaves the scroll where it was */ }
   const newest = () => {
-    const all = el.querySelectorAll('[data-key]');
+    const all = rowsOf();
     for (let i = all.length - 1; i >= 0; i--) if (lands(all[i])) return all[i];
     return null;
   };
@@ -250,27 +253,44 @@ export function threadScroll(el, { lands = () => true } = {}) {
     if (!node) { set(el.scrollHeight); return; }
     set(el.scrollTop + node.getBoundingClientRect().top - el.getBoundingClientRect().top);
   }
-  function change(fn, { land: force = false } = {}) {
+  // `stay`: rows that are not messages come and go under the last one (a running agent's), so a view resting at
+  // the end keeps to it, and one of them taking the newest message's place is not a new message.
+  function change(fn, { land: force = false, stay = false } = {}) {
     if (depth) return fn();
-    const top = el.getBoundingClientRect().top;
+    const rested = stay && following && atEnd(), had = stay && new Set(rowsOf().map((n) => n.dataset.key));
+    const { top, bottom } = el.getBoundingClientRect();
+    // The first row on screen, or the open thread among them: that is what is being read.
     let anchor = null, was = 0;
-    for (const n of el.querySelectorAll('[data-key]')) {
+    for (const n of rowsOf()) {
       const r = n.getBoundingClientRect();
-      if (r.bottom > top) { anchor = n.dataset.key; was = r.top; break; }
+      if (r.top >= bottom) break;
+      if (r.bottom <= top) continue;
+      const open = !!n.querySelector('[data-thread]');
+      if (anchor == null || open) { anchor = n.dataset.key; was = r.top; }
+      if (open) break;
     }
     const before = newest(), beforeKey = before && before.dataset.key;
     let out;
     depth++;
     try { out = fn(); } finally { depth--; }
     const after = newest();
-    if (force || (following && after && after.dataset.key !== beforeKey)) { land(after); return out; }
-    const now = anchor != null && el.querySelector('[data-key="' + CSS.escape(anchor) + '"]');
+    const back = stay && after && had.has(after.dataset.key) && !rowsOf().some((n) => n.dataset.key === beforeKey);
+    if (force || (following && after && after.dataset.key !== beforeKey && !back)) { land(after); return out; }
+    if (rested) { set(el.scrollHeight); return out; }
+    const now = anchor != null && rowsOf().find((n) => n.dataset.key === anchor);
     if (now) { const d = now.getBoundingClientRect().top - was; if (Math.abs(d) >= 1) set(el.scrollTop + d); }
     end = atEnd();
     showJump();
     return out;
   }
-  return { change, land };
+  // A row the user opened, brought wholly on screen. From then on the view is his, as if he had scrolled there.
+  function show(node) {
+    const r = node.getBoundingClientRect(), b = el.getBoundingClientRect();
+    const by = r.bottom > b.bottom ? Math.min(r.bottom - b.bottom, r.top - b.top) : r.top < b.top ? r.top - b.top : 0;
+    if (by) set(el.scrollTop + by);
+    following = false;
+  }
+  return { change, land, show };
 }
 
 // Makes `el`'s children exactly `items` ([{key, html}], html one element each), in order, touching only
@@ -278,6 +298,9 @@ export function threadScroll(el, { lands = () => true } = {}) {
 export function syncKeyed(el, items) {
   const have = new Map();
   for (const n of [...el.children]) { if (n.dataset.key != null) have.set(n.dataset.key, n); else n.remove(); }
+  // Gone first: a row left in the way would have the ones after it moved, and a box that moves loses its scroll.
+  const keys = new Set(items.map((it) => it.key));
+  for (const [k, n] of have) if (!keys.has(k)) { n.remove(); have.delete(k); }
   let prev = null;
   for (const it of items) {
     let n = have.get(it.key);
@@ -290,12 +313,10 @@ export function syncKeyed(el, items) {
       if (n) n.replaceWith(m);
       n = m;
     }
-    have.delete(it.key);
     const want = prev ? prev.nextSibling : el.firstChild;
     if (n !== want) el.insertBefore(n, want);
     prev = n;
   }
-  for (const n of have.values()) n.remove();
 }
 
 // CAN A DRAG STARTING HERE SCROLL SOMETHING? Scrubbing a heat map and scrolling one want the same

@@ -10,7 +10,7 @@ const { signDeskCommand } = require('../lib/rowsign');
 
 module.exports = function (ctx) {
   const {
-    rowSigner, DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, cleanSaid, convOfRow, ensureLog, gated, liveLine,
+    rowSigner, DESK_STALE_S, EPOCH, SUPABASE_KEY, SUPABASE_URL, TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, agentLine, agentsOf, cleanSaid, convOfRow, ensureLog, gated, liveLine,
     markSeen, numbered, putSetting, rowConv, sb, sbInsert, sbRange, sbWrite, seedLaunch, seenMsgIds, sessionClients, settingsAll, pendingPrompt, openHandoff, sessionTabs,
   } = ctx;
 
@@ -117,7 +117,8 @@ module.exports = function (ctx) {
     const agents = Array.isArray(s.bg_agents) ? s.bg_agents.filter(Boolean) : [];
     // Each shell by the description its Bash call gave it; `shell` alone when one runs that could not be named.
     const shells = Array.isArray(s.bg_shells) ? s.bg_shells.filter(Boolean) : [];
-    return agents.length || s.bg_shell ? { agents, shells, shell: !!s.bg_shell } : null;
+    // `line` is the last thing one of the agents did: what a list row says once the session's own turn is over.
+    return agents.length || s.bg_shell ? { agents, shells, shell: !!s.bg_shell, line: agents.length ? agentLine(s.id) : null } : null;
   };
 
   // PARKED ROWS ARE CAPPED. Every session ever parked stays resumable, and there are hundreds; every
@@ -444,7 +445,8 @@ module.exports = function (ctx) {
         reportedEmpty.add(conv);
         console.error(`[sessions] ${row.id} opened with nothing from its host in the thread (conversation ${conv})`);
       }
-      res.json({ ...row, incident: isIncident(row), codex: isCodex(row), background: backgroundOf({ ...row, bg_agents, bg_shell, bg_shells }), prompt: pendingPrompt(row.id), handoff: openHandoff(row.id), tabs: sessionTabs(row.claude_session_id || row.id), epoch: EPOCH, events: log.events });
+      res.json({ ...row, incident: isIncident(row), codex: isCodex(row), background: backgroundOf({ ...row, bg_agents, bg_shell, bg_shells }),
+                 agents: await agentsOf(conv, row.status === 'resident').catch((e) => { console.error(`[agents] reading ${conv}'s agents failed:`, e); return []; }), prompt: pendingPrompt(row.id), handoff: openHandoff(row.id), tabs: sessionTabs(row.claude_session_id || row.id), epoch: EPOCH, events: log.events });
     } catch (e) { fail(res, e); }
   });
 

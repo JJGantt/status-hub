@@ -171,6 +171,7 @@ module.exports = function (ctx) {
     if (log.events.length > LOG_MAX) log.events.splice(0, log.events.length - LOG_MAX);
     log.touched = Date.now();
     persist(conv, ev);
+    if (conv.startsWith('agent:')) return;       // an agent's steps are told by routes/agents.js
     const frame = 'event: ev\ndata: ' + JSON.stringify({ conversation: conv, session: rowId, epoch: EPOCH, ev }) + '\n\n';
     for (const res of sessionClients) { try { res.write(frame); } catch {} }
   }
@@ -196,13 +197,16 @@ module.exports = function (ctx) {
   // stored: the turn as the transcript has it, not as much of it as this process happened to hear.
 
   /** A host's frame as the list's event, or null when it is not one or says nothing. */
-  function hostEvent(e) {
-    const kind = e.state === 'said' || e.state === 'queued' ? 'prompt' : EVENT_KINDS.includes(e.state) ? e.state : null;
+  function hostEvent(e, agent = false) {
+    // An agent's answer is an event like the rest; a session's comes on `done`.
+    const kind = e.state === 'said' || e.state === 'queued' ? 'prompt' : EVENT_KINDS.includes(e.state) || (agent && e.state === 'reply') ? e.state : null;
     if (!kind) return null;
     // A thought or a dictated prompt can run to a paragraph; a tool line never needs more than 400.
     const text = cleanSaid(String(e.text || '')).slice(0, kind === 'tool' ? 400 : TEXT_MAX);
     if (!text) return null;
-    const ev = { id: kind === 'prompt' && typeof e.id === 'string' && e.id ? e.id.slice(0, 64) : crypto.randomUUID(), kind, text };
+    // An Agent call's event is known by the call's own id, which the agent it started names (routes/agents.js).
+    const own = kind === 'prompt' ? e.id : kind === 'tool' ? e.call : null;
+    const ev = { id: typeof own === 'string' && own ? own.slice(0, 64) : crypto.randomUUID(), kind, text };
     if (kind === 'prompt') { ev.seen = e.state === 'said'; if (e.cmd) ev.cmd = String(e.cmd).slice(0, 64); }
     return ev;
   }
@@ -215,12 +219,21 @@ module.exports = function (ctx) {
     let have = heldOf(log, turn);
     for (const e of events.filter((x) => x && Number.isInteger(x.n)).sort((x, y) => x.n - y.n)) {
       if (e.n <= have) continue;
-      const ev = hostEvent(e);
+      const ev = hostEvent(e, conv.startsWith('agent:'));
       if (ev) { ev.turn = turn; ev.n = e.n; }
       if (ev && !launchEcho(log, ev)) appendEvent(conv, rowId, log, ev);
       have = e.n;
     }
     log.cur = { turn, n: have };
+  }
+
+  /** An agent's events onto its own list, as one turn that never ends; answers how far the list goes. */
+  function takeAgentEvents(conv, rowId, log, agent, events) {
+    const have = heldOf(log, agent);
+    // One that skips a step would hide it for good: the host is told where the list stands and sends from there.
+    const first = events.length ? Math.min(...events.map((e) => (e && Number.isInteger(e.n) ? e.n : Infinity))) : 0;
+    if (events.length && first <= have + 1) takeEvents(conv, rowId, log, agent, events);
+    return heldOf(log, agent);
   }
 
   /** The turn's one-sentence summary onto its `desk_turns` row (data-layer 00133), where get_sessions reads it. */
@@ -289,7 +302,7 @@ module.exports = function (ctx) {
       if (!reply) return {};
       const turn = sinceLastReply(log);
       appendEvent(conv, rowId, log, { id: replyId(at), kind: 'reply', text: reply, ...(at ? { at } : {}) });
-      if (at) storeTurn(conv, at, reply, whole ? b.events.map(hostEvent).filter(Boolean) : turn);
+      if (at) storeTurn(conv, at, reply, whole ? b.events.map((e) => hostEvent(e)).filter(Boolean) : turn);
     }
     return {};
   }
@@ -446,5 +459,5 @@ module.exports = function (ctx) {
     }, THREAD_REPLY_MS).unref?.();
   }
 
-  return { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, rowReplied, seedLaunch };
+  return { EPOCH, convOfRow, ensureLog, liveLine, notifyAnswer, numbered, rowConv, rowReplied, seedLaunch, takeAgentEvents };
 };

@@ -333,8 +333,10 @@ because they answer different questions and are read together: a **white** left 
 session — where a spoken follow-up goes — with a pin beside its name when it was pinned there; an
 **amber** left edge is a finished reply nobody has opened; a green **dot** is a session working
 now, drawn hollow when its turn is over but a background agent or shell it started is still running
-(`background`, docs/SESSIONS.md § 10) — the open session then lists that work under its reply
-(`BackgroundWork`). Under each name is what that machine is doing, live off `/api/session-stream` — a tool call in
+(`background`, docs/SESSIONS.md § 10) — the open session then lists that work under its reply:
+a row per agent (`AgentRow`), which opens what that agent said and did as a page over the session's (`AgentView`,
+docs/SESSIONS.md § Agents), and a line per shell (`BackgroundWork`). A command spoken on an agent's page goes to its
+session. Under each name is what that machine is doing, live off `/api/session-stream` — a tool call in
 teal, what the model says between them in a plain light — and the line is always there, however empty,
 because a row that grows when a tool fires and shrinks when one stops makes the whole list jump every
 few seconds. Opening a session marks it seen (`POST /api/sessions/seen`), so the mark clears on the

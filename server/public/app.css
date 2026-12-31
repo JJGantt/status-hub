@@ -706,6 +706,29 @@ body.tv.phonewall .pane-repos.sv-open #repospane{flex:1 1 auto;min-height:0;disp
 .sv-bg .ai-caret{color:#4fd1c5}
 .sv-bg-line{opacity:.8;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 .sv-bg-k{opacity:.6}
+/* An agent the session started (cards/agents.js): a row, open to a scrolling box of what it said and did. */
+.sv-body>.sv-ag,.sv-ag-b>.sv-ag{white-space:normal}
+.sv-ag{flex:0 0 auto;position:relative;border:1px solid #222a33;border-radius:9px;background:#0b0e12;overflow:hidden}
+.sv-ag-h{display:block;width:100%;padding:9px 11px;border:0;background:none;color:inherit;font:inherit;text-align:left;touch-action:manipulation}
+.sv-ag-top{display:flex;align-items:center;gap:8px}
+.sv-ag-c{flex:none;width:10px;font-size:12px;color:#6b7686}
+.sv-ag-n{flex:1;min-width:0;font-size:13.5px;font-weight:600;color:#9aa5b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-ag-t{flex:none;font-size:11px;color:#7d8896}
+.sv-ag-l{display:block;margin:4px 0 0 18px;font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#4fa79f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sv-ag-l:empty{display:none}
+.sv-ag.live{border-color:#1d4a47;background:#071413}
+.sv-ag.live>.sv-ag-h .sv-ag-c{color:#4fd1c5}
+.sv-ag.live>.sv-ag-h .sv-ag-n{color:#d5efec}
+.sv-ag.live>.sv-ag-h .sv-ag-t{color:#6b8f8c}
+.sv-ag-b{height:min(330px,50vh);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  border-top:1px solid #222a33;padding:10px 11px;display:flex;flex-direction:column;gap:9px}
+.sv-ag.live>.sv-ag-b{border-top-color:#1d4a47}
+.sv-ag-b>*{flex:0 0 auto;white-space:pre-wrap;word-break:break-word}
+.sv-ag-b>.sv-tool{white-space:nowrap}
+.sv-ag-b .sv-thought{font-size:13px}
+.sv-ag-b .sv-reply{font-size:14px}
+.sv-ag-task{font-size:13px;line-height:1.45;color:#7d8896}
+.sv-ag-retry{padding:6px 12px;border:1px solid #333d49;border-radius:8px;background:#11161c;color:#d5dbe3;font-size:13px}
 .sv-tool{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#6b7686;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
 .sv-body code{font:.9em ui-monospace,SFMono-Regular,Menlo,monospace;background:#0e1318;border-radius:4px;padding:1px 4px}

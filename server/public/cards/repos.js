@@ -17,6 +17,7 @@ import { hidingStore } from '../hiding.js';
 import { readMarks, newestReply } from '../readmarks.js';
 import { mergeList, markOrchRead } from '../sessionlist.js';
 import { orchThread } from '../orchthread.js';
+import { agentRows, hear } from './agents.js';
 import { placeAt, checkOrder } from '../threadorder.js';
 
 let mounted = false;
@@ -532,6 +533,11 @@ function follow() {
   liveStream('/api/session-stream', {
     sessions: (e) => { let d; try { d = JSON.parse(e.data); } catch (_) { return; } adoptFrame(d); paintList(); },
     ev: (e) => { let a; try { a = JSON.parse(e.data); } catch (_) { return; } frame(a); },
+    agent: (e) => {
+      let a; try { a = JSON.parse(e.data); } catch (_) { return; }
+      hear(a);
+      if (cur && !cur.orch && a.conversation === cur.key) cur.agents.frame(a);
+    },
   }, {
     // A RE-connect: whatever went by while the socket was down is in the list on the hub, not here.
     onOpen: () => { if (connected && cur) reload(); connected = true; },
@@ -547,7 +553,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 async function reload() {
   if (!cur) return;
   if (cur.orch) { orchResync(); return; }
-  const at = cur;
+  const at = cur, asked = performance.now();
   let d;
   try {
     const r = await fetch('/api/sessions/' + encodeURIComponent(at.id));
@@ -557,6 +563,8 @@ async function reload() {
   if (cur !== at) return;
   at.head = d;
   take(at, d.events, d.epoch);
+  at.agents.take(d.agents, asked);
+  at.agents.refresh();
   paintHead();
   paintBody();
 }
@@ -601,31 +609,35 @@ function paintBody() {
   // Words sent and not yet back from the session count as working too: a parked session is still being
   // resumed (on Fly, the machine woken first), and nothing else on screen says anything is happening.
   const working = turning || pending.list(cur.key).length > 0;
-  const items = list.map((e) => e.kind === 'prompt'
+  const steps = list.map((e) => e.kind === 'prompt'
     // Queued (sent, not yet read) is dimmed; it takes its full colour and its real place when read.
     ? { key: 'p' + e.id, html: `<div class="sv-words${e.seen === false ? ' sv-queued' : ''}">${saidHtml(e.text)}</div>` }
     : { key: 'e' + e.seq, html: e.kind === 'reply'
       ? `<div class="sv-turn"><div class="sv-reply">${md(String(e.text || '').trim())}</div></div>`
       : e.kind === 'text'
         ? `<div class="sv-thought">${md(e.text)}</div>`
-        : `<div class="sv-tool">${esc(e.text)}</div>` });
+        : `<div class="sv-tool">${esc(e.text)}</div>`, call: e.kind === 'tool' ? e.id : null });
+  // The agents it started: a finished one stands where its call was, a running one under everything.
+  const { items, foot } = cur.agents.weave(steps);
   // The user's words the hub does not have yet: sent from here, on their way to being typed in.
   for (const p of pending.list(cur.key)) items.push({ key: 'q' + p.cmd, html: `<div class="sv-words sv-queued">${saidHtml(p.text)}</div>` });
   if (working) items.push({ key: 'working', html: '<div class="sv-working"><span class="ai-caret">▍</span></div>' });
   // STOP is there exactly while the caret is: it interrupts the turn, as Esc at the keyboard does.
   const halt = el.querySelector('.sv-halt');
   if (halt && !halt.disabled) halt.hidden = !turning || !cur.head || cur.head.status !== 'resident' || !!cur.head.codex;
-  // The turn is over but work it started goes on: each background agent by its description, and a
-  // background shell, under a pulsing caret, until the host says they have finished. Not a message.
+  // The turn is over but work it started goes on: a background shell, and a background agent that has no row
+  // of its own (one the hub has heard nothing from), under a pulsing caret, until the host says they have
+  // finished. Not a message.
   const bg = !working && cur.head && cur.head.background;
+  items.push(...foot);
   if (bg) {
     const shells = bg.shells && bg.shells.length ? bg.shells : bg.shell ? [''] : [];
-    const lines = [...(bg.agents || []).map((a) => ['agent', a]), ...shells.map((t) => ['shell', t])];
-    items.push({ key: 'bg', html: '<div class="sv-bg"><span class="ai-caret">▍</span><div class="sv-bg-lines">' +
+    const lines = [...cur.agents.unlisted(bg.agents).map((a) => ['agent', a]), ...shells.map((t) => ['shell', t])];
+    if (lines.length) items.push({ key: 'bg', html: '<div class="sv-bg"><span class="ai-caret">▍</span><div class="sv-bg-lines">' +
       lines.map(([k, t]) => `<div class="sv-bg-line"><span class="sv-bg-k">${k}</span>${t ? ' ' + esc(t) : ''}</div>`).join('') +
       '</div></div>' });
   }
-  cur.scroll.change(() => syncKeyed(body, items));
+  cur.scroll.change(() => { syncKeyed(body, items); cur.agents.dress(body); }, { stay: true });
   readOpen();
 }
 
@@ -901,7 +913,7 @@ async function openSession(id) {
   const tapped = rows.find((r) => r.id === id);
   const live = tapped && rows.find((r) => r.status === 'resident' && keyOfRow(r) === keyOfRow(tapped));
   const rowId = (live || tapped || { id }).id;
-  const ticket = ++opening;
+  const ticket = ++opening, asked = performance.now();
   let d;
   try {
     const r = await fetch('/api/sessions/' + encodeURIComponent(rowId));
@@ -914,6 +926,8 @@ async function openSession(id) {
   leaveOpen();
   const at = { id: d.id, key: keyOfRow(d), head: d, epoch: null, events: [], last: 0 };
   take(at, d.events, d.epoch);
+  at.agents = agentRows(at.key, { repaint: () => { if (cur === at) paintBody(); }, scroll: () => at.scroll });
+  at.agents.take(d.agents, asked);
   mountView(el, at);
   return true;
 }
@@ -921,6 +935,7 @@ async function openSession(id) {
 // Whatever is open lets go of its microphone and its tabs.
 function leaveOpen() {
   if (cur && cur.rec) cur.rec.dispose();   // leaving mid-recording abandons it; a clip already stopped still sends
+  if (cur && cur.agents) cur.agents.close();
   closeTabs(cur);
 }
 
@@ -959,7 +974,8 @@ function mountView(el, at) {
       '</div>' +
     '</div>';
   // A fresh body, so the first paint lands on the newest message, as opening a thread does.
-  at.scroll = threadScroll(el.querySelector('.sv-body'), { lands: (n) => !n.classList.contains('sv-working') && !n.classList.contains('sv-bg') });
+  at.scroll = threadScroll(el.querySelector('.sv-body'), { lands: (n) => !n.matches('.sv-working, .sv-bg, .sv-ag.pinned') });
+  if (at.agents) el.querySelector('.sv-body').addEventListener('click', (e) => at.agents.tap(e));
   paintHead();
   paintBody();
   if (at.orch) el.querySelector('.sv-body').addEventListener('scroll', (e) => { if (e.target.scrollTop < 80) orchBack(); }, { passive: true });

@@ -24,7 +24,9 @@ struct SessionsView: View {
         // and the session is still there when the user swipes back (`Sessions.path`).
         NavigationStack(path: $sessions.path) {
             list
-                .navigationDestination(for: String.self) { key in SessionView(key: key) }
+                .navigationDestination(for: String.self) { key in
+                    if let id = AgentPath.id(key) { AgentView(id: id, key: sessions.openKey ?? "") } else { SessionView(key: key) }
+                }
         }
     }
 
@@ -637,11 +639,14 @@ struct SessionView: View {
             ForEach(placeholders, id: \.msgId) { p in
                 words(p.text).opacity(0.5).id("ph\(p.msgId)")
             }
-            // The turn is over but work it started goes on: each background agent by its description,
-            // and a background shell, until the host says they have finished. Not an event, so it is
-            // never what the page lands on.
+            // The agents it started that are still going, whether or not its turn is: a tap opens one.
+            // Not events, so never what the page lands on.
+            let live = sessions.agents(in: key, under: nil).filter(\.running)
+            ForEach(live) { AgentRow(agent: $0) }
+            // The turn is over but work it started goes on: a background shell, and a background agent
+            // with no row of its own above, until the host says they have finished.
             if let row = sessions.row(for: key), row.inBackground, let bg = row.background {
-                BackgroundWork(agents: bg.agents, shells: bg.shells ?? [], shell: bg.shell)
+                BackgroundWork(agents: unlisted(bg.agents, live), shells: bg.shells ?? [], shell: bg.shell)
             }
         }
         // At least a screen tall, so a short conversation's blank space below the last line is still
@@ -652,6 +657,16 @@ struct SessionView: View {
         .contentShape(Rectangle())
     }
 
+    /// Of the machine's own list of background agents, the ones the hub has no row for.
+    private func unlisted(_ labels: [String], _ live: [SessionAgent]) -> [String] {
+        var mine = live.map(\.label)
+        return labels.filter { l in
+            guard let i = mine.firstIndex(of: l) else { return true }
+            mine.remove(at: i)
+            return false
+        }
+    }
+
     /// One event, in the colours of `Ink`: the user's words a soft blue (dimmed while queued, not yet read),
     /// a tool call violet and cut to two lines, what the session says between calls grey, its reply
     /// white — the same as home's `ActivityLines` and `ThreadRow`, so who said what reads the same on
@@ -660,18 +675,12 @@ struct SessionView: View {
         switch e.kind {
         case "prompt":
             words(e.text).opacity(e.seen == false ? 0.5 : 1)
-        case "text":
-            Markdown(text: e.text, size: 12)
-                .foregroundColor(Ink.thought)
         case "tool":
-            Text(e.text)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundColor(Ink.tool)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // An agent that is over stands where it was started.
+            if let a = sessions.agents(in: key, under: nil).first(where: { !$0.running && $0.call == e.id }) { AgentRow(agent: a) }
+            else { StepRow(event: e) }
         default:
-            Markdown(text: e.text)
-                .foregroundColor(.white)
+            StepRow(event: e)
         }
     }
 
@@ -713,7 +722,7 @@ private struct BackgroundWork: View {
     @State private var lit = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 4) {
+        if !agents.isEmpty || !shells.isEmpty || shell { HStack(alignment: .top, spacing: 4) {
             Circle().stroke(Color.green, lineWidth: 1.5).frame(width: 7, height: 7)
                 .opacity(lit ? 1 : 0.3)
                 .padding(.top, 3)
@@ -724,7 +733,7 @@ private struct BackgroundWork: View {
                 if shell && shells.isEmpty { line("shell", nil) }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading) }
     }
 
     private func line(_ kind: String, _ text: String?) -> some View {

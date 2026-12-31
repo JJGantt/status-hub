@@ -104,6 +104,46 @@ struct SessionEvent: Decodable, Equatable {
     let at: String?
 }
 
+/// An agent a session started (status-hub routes/agents.js): a row of its conversation, opened as a page of what
+/// it said and did.
+struct SessionAgent: Decodable, Equatable, Identifiable {
+    struct Line: Decodable, Equatable { let kind: String; let text: String }
+    let id: String
+    /// The call that started it: the id of that event in its parent's list.
+    let call: String?
+    /// The agent that started it; nil when the session itself did.
+    let parent: String?
+    let label: String
+    let state: String
+    let started: String?
+    let ended: String?
+    let last: Line?
+    let seq: Int?
+    var running: Bool { state == "running" }
+
+    /// How long it has run, or ran.
+    func span(_ now: Date) -> String {
+        guard let from = Self.time(started), let to = running ? now : Self.time(ended) else { return "" }
+        let m = max(1, Int((to.timeIntervalSince(from) / 60).rounded()))
+        return m < 60 ? "\(m) min" : "\(m / 60) h" + (m % 60 > 0 ? " \(m % 60) min" : "")
+    }
+    private static func time(_ s: String?) -> Date? {
+        guard let s else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
+    }
+}
+
+/// What the sessions page's stack holds for an open agent, over its session's key.
+enum AgentPath {
+    static let prefix = "agent:"
+    static func of(_ id: String) -> String { prefix + id }
+    static func id(_ path: String) -> String? { path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : nil }
+}
+
 /// A conversation's list, and the hub epoch it was numbered in: a hub that restarts numbers from one
 /// again, and a list from before it is stale the moment a frame says so.
 struct ConversationLog: Equatable {
@@ -146,6 +186,11 @@ final class Sessions: ObservableObject {
     /// sessions PAGE's, not the app's: an open session stays open while the user swipes to another page and
     /// back.
     @Published var path: [String] = []
+    /// The conversation open, with or without one of its agents open over it.
+    var openKey: String? { path.last { AgentPath.id($0) == nil } }
+    /// The agents of each conversation opened here, by its key.
+    @Published private(set) var agents: [String: [SessionAgent]] = [:]
+    private var agentFrames = 0
     /// The sessions page is the one on screen (`RootView.follow`).
     @Published var onPage = false
 
@@ -155,7 +200,7 @@ final class Sessions: ObservableObject {
     /// take the commands made on home.
     var target: String? {
         if case .session(let key)? = capture.owner { return key }
-        return onPage ? path.last : nil
+        return onPage ? openKey : nil
     }
 
     private init() {}
@@ -245,7 +290,7 @@ final class Sessions: ObservableObject {
     /// open here or to one this watch sent a follow-up to. A recording in progress wins: the user is talking.
     private func speakIfNew(_ key: String, _ reply: SessionEvent) {
         guard speakMode, reply.kind == "reply", reply.seq > (spokenSeq[key] ?? 0) else { return }
-        guard key == path.last || awaiting[key] != nil else { return }
+        guard key == openKey || awaiting[key] != nil else { return }
         spokenSeq[key] = reply.seq
         if capture.owner != nil { Hub.log("speak-skipped", ["why": "recording"]); return }
         Hub.log("speak-auto", ["row": row(for: key)?.id ?? key, "seq": reply.seq])
@@ -269,7 +314,7 @@ final class Sessions: ObservableObject {
             await load()
             for key in Set(path.suffix(1) + Array(awaiting.keys)) { await loadLog(key) }
             // Swiping back to a session left open is reading whatever landed in it meanwhile.
-            if let key = path.last, row(for: key)?.unread == true { markSeen(key) }
+            if let key = openKey, row(for: key)?.unread == true { markSeen(key) }
         }
         if stream == nil {
             stream = Task {
@@ -377,11 +422,14 @@ final class Sessions: ObservableObject {
     /// frame that arrived while it was in flight cannot disagree, whichever lands first.
     func loadLog(_ key: String, since: Int? = nil) async {
         guard let r = row(for: key) else { return }
-        struct Page: Decodable { let epoch: String?; let events: [SessionEvent]? }
+        struct Page: Decodable { let epoch: String?; let events: [SessionEvent]?; let agents: [SessionAgent]? }
+        let heard = agentFrames
         let path = since.map { "/api/sessions/\(Hub.pathComponent(r.id))/events?since=\($0)" }
             ?? "/api/sessions/\(Hub.pathComponent(r.id))"
         guard let p: Page = try? await Hub.json(path) else { return }
         take(key, p.events ?? [], epoch: p.epoch)
+        // A frame that came while this was being fetched is the newer of the two.
+        if let list = p.agents { agents[key] = heard == agentFrames ? list : (agents[key] ?? []).reduce(into: list) { Self.put($1, into: &$0) } }
         Hub.log("log", ["row": r.id, "since": since ?? 0, "got": p.events?.count ?? 0, "last": logs[key]?.last ?? 0])
     }
 
@@ -620,6 +668,26 @@ final class Sessions: ObservableObject {
         settlePlaceholders(key)
     }
 
+    private static func put(_ a: SessionAgent, into list: inout [SessionAgent]) {
+        if let i = list.firstIndex(where: { $0.id == a.id }) { list[i] = a } else { list.append(a) }
+    }
+
+    /// The agents drawn in a conversation, or in one agent's own page: an agent belongs to the agent that
+    /// started it, or to the conversation once that one is over and it is not (cards/agents.js has the same rule).
+    func agents(in key: String, under parent: String?) -> [SessionAgent] {
+        let list = agents[key] ?? []
+        return list.filter { a in
+            let p = a.parent.flatMap { id in list.first { $0.id == id } }
+            return (p.map { $0.running || !a.running } ?? false ? p?.id : nil) == parent
+        }
+    }
+
+    /// The agent an open agent page is showing.
+    func agent(_ id: String) -> SessionAgent? {
+        for list in agents.values { if let a = list.first(where: { $0.id == id }) { return a } }
+        return nil
+    }
+
     /// One `ev` frame: an event of some conversation, with its seq. **The whole rule**: the next seq is
     /// appended; a gap means the hub has what went by, and it is fetched from the last seq held; an
     /// old seq is a duplicate delivery and is ignored. A conversation not opened here only keeps its
@@ -638,13 +706,24 @@ final class Sessions: ObservableObject {
             }
             return
         }
+        if event == "agent" {
+            struct Step: Decodable { let conversation: String; let agent: SessionAgent }
+            let s: Step
+            do { s = try JSONDecoder().decode(Step.self, from: Data(data.utf8)) }
+            catch { Hub.fail("agent-frame-undecodable", ["error": error]); return }
+            // A session not opened here reads its agents when it is.
+            guard logs[s.conversation] != nil else { return }
+            agentFrames += 1
+            Self.put(s.agent, into: &agents[s.conversation, default: []])
+            return
+        }
         struct Frame: Decodable { let conversation: String; let session: String?; let epoch: String?; let ev: SessionEvent }
         guard event == "ev", let f = try? JSONDecoder().decode(Frame.self, from: Data(data.utf8)) else { return }
         let key = f.conversation
         latest[key] = f.ev
         // Every frame for the conversation on screen, so the hub's log shows whether the stream reaches
         // the wrist live or arrives late in a lump.
-        if key == path.last {
+        if key == openKey {
             Hub.log("frame", ["row": f.session ?? "", "seq": f.ev.seq, "kind": f.ev.kind, "text": String(f.ev.text.prefix(50))])
         }
         guard let log = logs[key] else {
@@ -661,7 +740,7 @@ final class Sessions: ObservableObject {
             // The list's `say` and `unread` follow the row, which the host writes on its own path.
             await load()
             // A reply landing on the session the user is looking at is read as it lands.
-            if onPage && path.last == key { markSeen(key) }
+            if onPage && openKey == key { markSeen(key) }
         }
     }
 }

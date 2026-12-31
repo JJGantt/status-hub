@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		09ECD41B51EB9F304B7B6306 /* HealthSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5381BDCB65D60B40634510 /* HealthSync.swift */; };
 		0A405A9C2335E55FE66C39DB /* RingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A86CE732DC51F6BC6973C5F0 /* RingsView.swift */; };
+		0B54AF628D4F1F95BE196E8F /* AgentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1863B12E236165DEA06911 /* AgentView.swift */; };
 		0C6EDE683DFC99BC5DD60409 /* RecordIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F198CD20CEADF9EC7C93F50C /* RecordIntent.swift */; };
 		0D1E2B243C1D5878A4B08C36 /* RetakeRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0020DC851922645D8E0DBC6A /* RetakeRule.swift */; };
 		0E69DD82E7A03FBF6DC8305C /* RingsWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AD761F7ECC2DBF3FA1641B0 /* RingsWidget.swift */; };
@@ -287,6 +288,7 @@
 		A3F70079ED5B30314C83B6BD /* WorkoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutView.swift; sourceTree = "<group>"; };
 		A693CD85E62BAD78B63D34CB /* RecordLaunchRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordLaunchRule.swift; sourceTree = "<group>"; };
 		A86CE732DC51F6BC6973C5F0 /* RingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RingsView.swift; sourceTree = "<group>"; };
+		AA1863B12E236165DEA06911 /* AgentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentView.swift; sourceTree = "<group>"; };
 		AC135E9E04A98CDB11B57AB2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AC7643D7992852F757EF0A7E /* SessionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionsView.swift; sourceTree = "<group>"; };
 		AD44A10C47F3ACE73074E7B2 /* StatusHubControls.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = StatusHubControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -406,6 +408,7 @@
 		5F47CEC11A84CCA7CCDAB700 /* Watch */ = {
 			isa = PBXGroup;
 			children = (
+				AA1863B12E236165DEA06911 /* AgentView.swift */,
 				48D67EA0EDD114BE83131655 /* Alarm.swift */,
 				0FE3D3C747F2BD9204C78AE4 /* AlarmMoment.swift */,
 				9419549DA51FE94B7B444F29 /* AwaitRule.swift */,
@@ -734,6 +737,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0B54AF628D4F1F95BE196E8F /* AgentView.swift in Sources */,
 				CD22A3EBA6EE9D2C53EDDF1E /* Alarm.swift in Sources */,
 				84995A059942D6ACBB375A26 /* AlarmMoment.swift in Sources */,
 				48D80B4A545868D78E2DC799 /* Auth.swift in Sources */,

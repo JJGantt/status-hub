@@ -41,6 +41,8 @@ const pinMark = (d, s) => (s && s.pinned ? PIN_SVG : '');
 // Transient by nature — the last thing said is the only thing worth a row's second line, and it is
 // replaced, never accumulated.
 const activity = new Map();   // session id -> { state, text }
+// The last thing a session's running agents did (the `agent` frames), for a row whose own turn is over.
+const agentActs = new Map();  // session id -> { id, line }
 
 // One line, collapsed: a reply arrives with its paragraphs intact and this is a single row.
 const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
@@ -61,6 +63,9 @@ function rowActivity(s) {
   let a = activity.get(s.id);
   const heard = a && (a.state === 'tool' || a.state === 'text');
   if (s.working && !heard && s.live) a = { state: s.live.kind === 'prompt' ? 'done' : s.live.kind, text: s.live.text };
+  // Its turn is over and an agent it started is still going: what that agent is on.
+  const agent = !s.working && s.background && s.background.agents.length && ((agentActs.get(s.id) || {}).line || s.background.line);
+  if (agent) a = { state: agent.kind === 'tool' ? 'tool' : 'text', text: agent.text };
   const live = a && (a.state === 'tool' || a.state === 'text');
   const text = oneLine(live ? a.text : ((a && a.text) || s.last_reply || s.say));
   // The line is ALWAYS rendered, empty or not. Growing a row when a tool fires and collapsing it when
@@ -257,6 +262,14 @@ export function mountSessions({ list = null, head = null, reply = null, max = 3,
         if (a.epoch !== turn.epoch || a.ev.seq > lastSeq + 1) loadTurn(turn.row);
         else absorb([a.ev]);
       }
+      render(null);
+    },
+    // A step of an agent one of them started (routes/agents.js), and the end of one.
+    agent: (e) => {
+      let a;
+      try { a = JSON.parse(e.data); } catch { return; }
+      if (a.agent.state === 'running') { if (a.agent.last) agentActs.set(a.session, { id: a.agent.id, line: a.agent.last }); }
+      else if ((agentActs.get(a.session) || {}).id === a.agent.id) agentActs.delete(a.session);
       render(null);
     },
   }, { onOpen: () => { if (turn.row) loadTurn(turn.row); } });

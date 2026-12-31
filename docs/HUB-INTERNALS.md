@@ -1464,6 +1464,8 @@ no saved events yet (older than the table) is seeded from `desk_turns` as before
 then saved, so it moves onto the table. Every caller waits for that one seed (`ensureLog`): a frame
 appended while it was still loading would otherwise be read back by the seed and drawn twice.
 `desk_turns` is still written once per finished turn, for the turn summaries and `get_sessions`.
+An agent's steps are a list of their own in the same table, under `agent:<id>` (docs/SESSIONS.md § Agents): its
+events are kept by the same code and told to nobody as `ev` frames.
 
 **The turn in flight survives a restart because the host can say it again.** Every deploy empties this
 list, and the running turn is in no table. A host numbers a turn's events (`turn`, the uuid of the

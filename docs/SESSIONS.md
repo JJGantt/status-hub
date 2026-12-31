@@ -545,9 +545,48 @@ so the watcher above sees a finished turn. Each host therefore publishes `desk_s
 
 Both are read on every tick and once more 1.5s after every turn end (`tickSoon` / `reconcileSoon`), since the
 record is rewritten just after the reply lands. The work ending is a new turn, which re-reads them. The hub
-sends them to every surface as `background` (`{ agents, shells, shell }` or null, running rows only). The Mac's idle
+sends them to every surface as `background` (`{ agents, shells, shell, line }` or null, running rows only; `line`
+is the last thing one of its agents did, § Agents). The Mac's idle
 reaper, the Pi's reaper and its eviction never take a session with background work: parking it kills the
 work, and its transcript goes quiet while the work goes on. Codex has no background work to report.
+
+### Agents
+
+What a session's agents say and do is in its conversation, one row per agent, opened to read it. The path beside
+the one above, and separate from the session's turns:
+
+    <conversation>/subagents/  ─ fs.watch ─▶ agentWatch.js ─ POST /api/session-agent ─▶ routes/agents.js
+      agent-<id>.jsonl       its transcript, through the same `step()`      │
+      agent-<id>.meta.json   its name, the call that started it, its end    ├─ `session_agents`: its row (data-layer 00434)
+                                                                            ├─ `session_events` under `agent:<id>`: its steps
+                                                                            └─ SSE `agent`: its state and latest line
+
+- **One numbered list per agent, read from the transcript's first line**, so the same file always numbers the same
+  way. The hub answers every post with `have`, how far its list goes, and the host sends from there: a restart of
+  either side, or a post that was lost, is made good by the next one. An agent the hub has taken nothing of for ten
+  minutes is an error. A transcript not written for 24 hours when its session's watch starts is not read.
+- **Its end is the sidecar's** (`finished`; `stoppedByUser` or `sweptByStop` is `stopped`), never the transcript's:
+  most end on a `SubagentHandback` call, with no `end_turn`. That call's `message` is the agent's report and is
+  drawn as its reply. An agent launched before its session's process started died with an earlier one and never
+  wrote its end, so it is `stopped`; so is a running one whose session is no longer running.
+- **Its place is `toolUseId`**, the id of the Agent call that started it. The host sends that id with the call's
+  own event (`call`) and the hub keeps it as the event's id. An agent whose call is not in the list held (older than
+  the list, or sent before this existed) is drawn only while it runs. An agent can start agents: `parent` names the
+  one that did.
+- A fork's transcript opens with its parent's Agent call and a `<fork-boilerplate>` note; both are left out. The
+  task text is what the session wrote, never the user's words, and is not drawn as his.
+- **Its events are not its session's**: no `ev` frame, no notification, nothing unread, no change to `active_at`.
+  The stream carries one small `agent` frame per batch of steps, and a page with that agent open asks
+  `GET /api/agents/:id/events?since=` for them. Opened, it gets the newest 150 and earlier ones by `before=`: the
+  longest seen holds about 3,000.
+
+| surface | shows |
+|---|---|
+| phone (`cards/agents.js`) | a running agent under the conversation with its latest line, whether or not the turn is over; a finished one where it was started. A tap opens it in place, in a box that scrolls by the thread rules. An open one stays where it is until closed. Agents of an agent are rows in its box |
+| watch (`AgentView.swift`) | the same rows; a tap opens the agent as its own page, since a box that scrolls inside a scrolling page does not work at that size |
+| walls (`cards/sessions.js`) | the session's line is its agent's latest once its own turn is over. Nothing opens: a wall is not tapped |
+
+Codex sessions have none. Tests: `server/test/agents.test.js`, voice-pipeline `orchestrator/test/agentWatch.test.js`.
 
 **`done` and the summary behind it are sent until the hub takes them** (`pushUntilHeard`, about four
 minutes of retries, then an error). The watcher writes `last_reply` to the row directly, so the tick

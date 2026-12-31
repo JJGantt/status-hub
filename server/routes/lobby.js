@@ -9,7 +9,7 @@
 // race shows which path won and how long each took.
 const express = require('express');
 const ops = require('../lib/report');
-const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, approachLeads, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay } = require('../lib/lobby');
+const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, approachLeads, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay, NEAR_MS, earlierRace } = require('../lib/lobby');
 const gmail = require('../lib/gmail');
 
 // A race nobody's phone reported within this long, with at least one path sent, is a failure: the
@@ -21,7 +21,7 @@ const TRIGGERS = ['gps', 'car', 'steps'];
 const { verifyRowToken } = require('../lib/rowsign');
 module.exports = function (ctx) {
   const { SUPABASE_KEY, SUPABASE_URL, gated, pub, sb } = ctx;
-  const report = (msg) => ops.report(msg, { service: 'status-hub:lobby' });
+  const report = (msg, context) => ops.report(msg, { service: 'status-hub:lobby', ...(context ? { context } : {}) });
   const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' };
 
   async function insert(table, row, returning = false) {
@@ -81,7 +81,11 @@ module.exports = function (ctx) {
         const events = await sb(`lobby_events?select=kind,path,ok,skipped&race_id=eq.${race.id}`);
         const anySent = sent.some(Boolean) || events.some((e) => e.kind === 'send' && e.path === 'imessage' && e.ok);
         if (anySent && !events.some((e) => e.kind === 'arrive')) {
-          report(`Lobby door race ${race.id} (${race.reason || 'no reason'}): messages went out and no phone report came back in ${NO_ARRIVAL_MS / 1000}s`);
+          const since = new Date(Date.parse(race.created_at) - NEAR_MS).toISOString();
+          const near = await sb(`lobby_races?select=id,created_at,reason,door&created_at=gte.${since}&created_at=lte.${encodeURIComponent(race.created_at)}`);
+          const arrivals = near.length ? await sb(`lobby_events?select=at,race_id&kind=eq.arrive&race_id=in.(${near.map((r) => r.id).join(',')})`) : [];
+          report(`Lobby door race ${race.id} (${race.reason || 'no reason'}): messages went out and no phone report came back in ${NO_ARRIVAL_MS / 1000}s`,
+            { door: race.door || 'main', started: race.created_at, earlier: earlierRace(race, near, arrivals) });
         }
       } catch (e) { console.error('[lobby] checking a race for an arrival failed:', e); report(`Checking lobby race ${race.id} failed: ${e.message || e}`); }
     }, NO_ARRIVAL_MS);

@@ -184,9 +184,11 @@ door and then reports it.
   is reported.
 - **The phone reports** with `GET /api/lobby/opened/<nonce>/<path>` after opening the door. It is public:
   the nonce is the authorization, good once per path for 10 minutes (`lib/lobby.js`, tested in
-  `test/lobby.test.js`), and the route opens nothing. **The email automation has never reported**, including on
-  Dec 26 when it opened the door, so a race with no report does not mean the door stayed shut.
-- A race with a path sent and no report within 90 s is reported as a failure.
+  `test/lobby.test.js`), and the route opens nothing. The email automation's first report came on Dec 31
+  (19.6 s after the race started); on Dec 26 it opened the door without one, so a race with no report does not
+  mean the door stayed shut.
+- A race with a path sent and no report within 90 s is reported as a failure, with the race for the same door in the
+  minute before it and when that one was reported opened (`earlierRace`).
 - `GET /api/lobby/races`: the last 10 races (winner, each path's send result and arrival), shown in the
   elevator page's Lobby section.
 
@@ -296,6 +298,10 @@ add new arrivals, above all one that went wrong.
   its steps, and reached the south door at about 2:34:15. Main raced at 2:33:35 and south at 2:33:55, 20 s before
   he got there; the way out raced nothing. Both races sent the email, and neither was reported by the phone.
   This walk is not in `recorded-walks.txt` yet.
+- **Main opened too early, and the climb raced it again** (Dec 31, 3:46 PM; `home_trace`, `lobby_approaches` 35 and 36).
+  Back from a few minutes outside, the GPS race started at 3:46:55 and the phone reported it opened at 3:47:14. He stood
+  at the foot of the steps from about 3:47:02 to 3:47:20, so the climb raced again at 3:47:22, and that race's email
+  was never reported. Whether the door opened the second time is not known. This walk is not in `recorded-walks.txt` yet.
 - **Firing on the steps alone** would mean standing at the door for the whole unlock delay (likely 15-25 s),
   since the steps end at the door. So it is the second race, behind the other two, not a replacement.
 

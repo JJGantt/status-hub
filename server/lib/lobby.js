@@ -104,6 +104,26 @@ function raceUnderWay(now, door, races = []) {
     : { busy: false, why: null };
 }
 
+// A climb up the steps often starts a second race for a door the first one has just opened.
+const NEAR_MS = 60e3;
+/**
+ * The last race for the same door in the NEAR_MS before `race`, from `races`, and how many seconds before
+ * `race` the phone reported it opened (`arrivals`, lobby_events of kind `arrive`; negative is after, null is
+ * never). Null when there was none. It goes with a no-report error: an opened door seconds before says the
+ * phone's automation works, and that he was most likely let in.
+ */
+function earlierRace(race, races = [], arrivals = []) {
+  const t = Date.parse(race.created_at);
+  const door = (r) => r.door || 'main';
+  const prev = races.filter((r) => r.id !== race.id && door(r) === door(race) && Date.parse(r.created_at) <= t && t - Date.parse(r.created_at) < NEAR_MS)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  if (!prev) return null;
+  const seconds = (ms) => Math.round((t - ms) / 100) / 10;
+  const opened = arrivals.filter((e) => e.race_id === prev.id).map((e) => Date.parse(e.at));
+  return { id: prev.id, reason: prev.reason || null, started_s_before: seconds(Date.parse(prev.created_at)),
+    opened_s_before: opened.length ? seconds(Math.min(...opened)) : null };
+}
+
 // A trip out at least this long is one he came back into the building from; a shorter one may have been to
 // the mailboxes, passing no lobby door from outside.
 const TRIP_MS = 10 * 60e3;
@@ -122,4 +142,4 @@ function missedApproach(ride, rides = [], approaches = []) {
   return !approaches.some((a) => Date.parse(a.at) <= up && up - Date.parse(a.at) < TRIP_MS);
 }
 
-module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, OPEN_S, SHARED_LEAD_S, LEFT_HOME_MS, RACE_BUSY_MS, message, judgeArrival, summarize, approachLeads, leavingHome, wentDown, raceUnderWay, missedApproach };
+module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, OPEN_S, SHARED_LEAD_S, LEFT_HOME_MS, RACE_BUSY_MS, message, judgeArrival, summarize, approachLeads, leavingHome, wentDown, raceUnderWay, NEAR_MS, earlierRace, missedApproach };

@@ -94,3 +94,17 @@ test('a quick trip out and back is raced by the climb, on the ride down only the
   assert.equal(h.db.lobby_races.length, 1);
   await h.close();
 });
+
+test('a race the phone never reports is an error that names its door and the race before it', async () => {
+  const report = mock.method(require('../lib/report'), 'report', () => {});
+  const h = await hub({ rides: [{ started_at: ago(3600), outcome: 'down' }] });
+  await h.approach({});
+  mock.timers.tick(90e3);
+  await new Promise((r) => setImmediate(() => setImmediate(r)));
+  const [msg, opts] = report.mock.calls.at(-1).arguments;
+  assert.match(msg, /no phone report came back/);
+  assert.equal(opts.service, 'status-hub:lobby');
+  assert.equal(opts.context.door, 'main');
+  assert.equal(opts.context.earlier, null);
+  await h.close();
+});

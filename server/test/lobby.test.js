@@ -3,7 +3,7 @@
 // the code is fresh; the winner is the first arrival.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { judgeArrival, summarize, message, approachLeads, OPEN_S, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay, missedApproach, VALID_MS, LEFT_HOME_MS } = require('../lib/lobby');
+const { judgeArrival, summarize, message, approachLeads, OPEN_S, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay, earlierRace, missedApproach, VALID_MS, LEFT_HOME_MS } = require('../lib/lobby');
 
 const t0 = Date.parse('2026-11-28T03:00:00Z');
 const race = { id: 'r1', created_at: new Date(t0).toISOString(), reason: 'test' };
@@ -121,4 +121,15 @@ test('coming home from a trip with no approach noticed is a miss; the mailboxes,
   assert.equal(missedApproach(ride, [{ ...down, started_at: '2026-12-27T04:03:00Z' }], []), false);
   assert.equal(missedApproach(ride, [{ ...down, outcome: 'unlocked' }], []), false);
   assert.equal(missedApproach({ ...ride, outcome: 'down' }, [down], []), false);
+});
+
+test('a race with no report says whether one for the same door just before it was reported opened', () => {
+  const at = (s) => new Date(t0 + s * 1e3).toISOString();
+  const second = { id: 'b', created_at: at(27), door: 'main', reason: 'steps' };
+  const races = [{ id: 'a', created_at: at(0), door: 'main', reason: 'approach' }, { id: 'n', created_at: at(20), door: 'north' }, second];
+  assert.deepEqual(earlierRace(second, races, [{ race_id: 'a', at: at(19.6) }]),
+    { id: 'a', reason: 'approach', started_s_before: 27, opened_s_before: 7.4 });
+  assert.equal(earlierRace(second, races, [{ race_id: 'n', at: at(22) }]).opened_s_before, null);
+  assert.equal(earlierRace({ ...second, created_at: at(90) }, races), null);
+  assert.equal(earlierRace(second, [second]), null);
 });

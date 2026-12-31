@@ -23,4 +23,5 @@ test('an alarm behind more dated items than the widget draws is still in the fee
   assert.ok(ids.includes('wake') && ids.includes('egg'), `alarms missing from ${ids}`);
   assert.equal(ids.length, 14);   // the cap still holds for everything that does not ring
   assert.equal(items.find((x) => x.id === 'wake').alarm, true);
+  assert.deepEqual(items.filter((x) => x.hold).map((x) => x.id), ['wake'], 'the phone holds alarms, never a timer or a plain item');
 });

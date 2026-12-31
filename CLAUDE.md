@@ -194,11 +194,11 @@ nine minutes on. Both are on the alarm's notification too (the `ALARM` category)
 A TIMER is the gentle tier: the same ring with a STOP bar in place of the full overlay, and the hub completes
 it about ten seconds after its moment (`endTimers`), which ends it everywhere at once. Whatever rings shows a STOP.
 
-**Nothing registers an alarm on the phone.** AlarmKit is the obvious tool and it does not fit: its
-Stop completes nothing, so the TV rings on after it, and a change decided at 4am cannot reach a
-sleeping phone to move it, because the push that would carry it is rationed and refused. So the phone
-rings only while the app is open, and overnight it is open in Guided Access — a requirement, not an
-optional extra. Anything Guided Access suppresses is unusable here, which is why the alarm is an audio
+**iOS holds the alarms on the phone** (AlarmKit, `apps/Sources/AlarmSync.swift`), so an ordinary alarm rings with
+the app closed; its Stop and Snooze change the item like every other. A timer and a surf alarm still to be decided
+are left out, because the push that would stop or move one on a sleeping phone is rationed and refused: those ring on
+the phone only while the app is open, which overnight means Guided Access. In Guided Access iOS holds none and the
+page rings, so anything Guided Access suppresses is unusable there, which is why the alarm is an audio
 FILE: Web Audio is silenced inside a session.
 
 ## The hub page IS the alarm clock
@@ -209,7 +209,8 @@ timer to the next `alarm`-marked item from `/api/due-widget` and plays `alarm.m4
 arrives, so nothing has to be delivered at the moment itself.
 
 A page already open needs nothing delivered at the moment itself, which is the whole reason it is the
-phone's ringer: a push to a sleeping phone is rationed and refused.
+phone's ringer whenever iOS is not holding the alarm (`docs/ALARMS.md` § The phone holds its alarms): a push to a
+sleeping phone is rationed and refused.
 
 **On the hub's own page, not a page of its own.** A standalone `/alarm` was the obvious build and the
 wrong one: the iOS app loads `/`, so a separate URL is a thing to remember to open on exactly the

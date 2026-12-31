@@ -29,6 +29,14 @@ final class PhoneLink: NSObject, WCSessionDelegate {
         }, errorHandler: nil)
     }
 
+    /// The alarms changed: wakes the iPhone app to register them with iOS, beside the hub's own push to it.
+    func alarmsChanged() {
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else { return }
+        session.sendMessage(["want": "alarms"], replyHandler: { _ in },
+                            errorHandler: { error in Hub.log("alarm-phone-unreached", ["error": error]) })
+    }
+
     private func ingest(_ token: String?) {
         guard let token else { return }
         let changed = token != (HubToken.get() ?? "")

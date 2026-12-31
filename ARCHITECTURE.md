@@ -126,7 +126,7 @@ reminder is a row with a `due` date, and any item on any list can carry one (dat
 
 A dated row can also carry **`alarm`**, which makes it RING rather than only notify: the TV (`tv-ring`
 on the Pi) and any open hub page play a tone on a loop from its moment until someone stops it, and
-STOP anywhere completes the item. Nothing is registered on the phone. (status-hub's
+STOP anywhere completes the item. iOS holds each one on the phone too and rings it with the app closed. (status-hub's
 `docs/ALARMS.md` has the mechanism.)
 
 There is likewise **no `repeat_every` column** (`00085`/`00086`). Recurrence is materialised: one
@@ -323,8 +323,8 @@ handed the day's thread from state every worker holds, so it gains nothing from 
 - **Weight reminder** (first use case): once/day at the configured time (Settings → Weight
   reminder: On/Off, Manual/Dynamic, default Manual 08:00). **Skips** if weight *or* food is
   already logged that day. Deduped via `notifications` (survives restarts).
-- **Alarms** are the other channel and are NOT push: an item marked `alarm` rings on the TV and any
-  open hub page from its moment until stopped. `dueTick` notifies for it as well, once. See §3's
+- **Alarms** are the other channel and are NOT push: an item marked `alarm` rings on the phone (iOS
+  itself), the TV and any open hub page from its moment until stopped. `dueTick` notifies for it as well, once. See §3's
   `list_items` note and status-hub's `docs/ALARMS.md`.
 - **Reminder firing:** a 60s tick also app-pushes any user reminder whose local `due` has
   passed (deduped via a `notifications` row keyed `reminder:<id>:<due>`; date-only dues fire 9am). Shares the

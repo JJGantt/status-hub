@@ -38,7 +38,7 @@ final class GuidedAccess {
             name: UIAccessibility.guidedAccessStatusDidChangeNotification, object: nil)
     }
     func attach(_ w: WKWebView) { web = w; push() }
-    @objc private func changed() { push() }
+    @objc private func changed() { push(); AlarmSync.sync("guided") }
     func push() {
         let on = UIAccessibility.isGuidedAccessEnabled
         let js = "window.__guidedAccess=\(on);"
@@ -194,6 +194,7 @@ struct StatusHubApp: App {
                     StayAwake.apply(phase == .active)
                     AppActive.shared.set(phase == .active)
                     if phase == .active { ClientLog.flush() }
+                    if phase == .active { AlarmSync.sync("front", mayPrompt: true) }
                     if phase == .active { LocationTrail.shared.fix() }  // a point per use (docs/LOCATION.md)
                 }
                 .task { StayAwake.apply(true) }
@@ -534,6 +535,7 @@ struct HubWebView {
             CrashReport.step("page-loaded")
             PushManager.shared.attach(webView)
             GuidedAccess.shared.attach(webView)   // the page cannot see this for itself; its beacon reports it
+            AlarmSync.attach(webView)             // the alarms iOS rings, which the page leaves to it
             AudioInterruption.shared.attach(webView)   // nor this: a recording pauses through it
             AppActive.shared.attach(webView)           // nor this: WebKit reports `visible` while backgrounded
             RecordLaunch.shared.pageLoaded()      // statushub://record cold launch → start the recorder
@@ -609,6 +611,10 @@ struct HubWebView {
                 // alarm for the microphone.
                 let on = (message.body as? NSNumber)?.boolValue ?? false
                 DispatchQueue.main.async { AlarmAudio.hold(on) }
+            case "alarmHold":
+                // The page's alarms changed, or one was answered on it (alarmclock.js `nativeAlarm`).
+                guard let body = message.body as? [String: Any] else { return }
+                if let key = body["stop"] as? String { AlarmSync.stop(key) } else { AlarmSync.sync("page") }
             case "openURL":
                 // A link in a reply, handed over by the page (`shared.js`) rather than left to
                 // `target=_blank` and `createWebViewWith` below, which the user's taps never reached.
@@ -637,6 +643,7 @@ struct HubWebView {
         cfg.userContentController.add(coordinator, name: "reloadWidgets")  // page -> refresh the widget
         cfg.userContentController.add(coordinator, name: "alarmAudio")     // page -> claim a .playback session while ringing
         #if os(iOS)
+        cfg.userContentController.add(coordinator, name: "alarmHold")      // page -> the alarms iOS holds
         cfg.userContentController.add(coordinator, name: "liveMic")        // page -> stream the microphone to the watch
         cfg.userContentController.add(coordinator, name: "nativeRec")      // page -> record a command natively
         cfg.userContentController.add(coordinator, name: "openURL")        // page -> open a reply's link in Safari

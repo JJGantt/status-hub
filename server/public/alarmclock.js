@@ -34,6 +34,8 @@ const SOUND = (slug) => `/alarm-${slug || 'classic'}.m4a`;
 let items = [], fireT = null, ringT = null, ringing = null, actx = null, lock = null;
 let media = null, slug = 'classic';
 let stopping = false, watchT = null;   // see keepPlaying()
+let heard = false, held = false, toldApp = null;   // see sounded(), heldByPhone(), load()
+const quietSaid = new Set();
 let readAt = 0, checking = false;      // when the list held was asked for, and see ringLate()
 
 // Built ahead of time and kept, so the bytes are on the device before they are needed rather than
@@ -55,17 +57,26 @@ function sound(want) {
   }
   return media;
 }
+// The ring is really playing: said once per ring, because the hub reads it as proof that the alarm was heard.
+function sounded() {
+  if (!ringing || heard) return;
+  heard = true;
+  beaconSound({ path: 'media', ok: true, ...mediaState() });
+}
 function mediaState() {
   if (!media) return null;
   return { t: Math.round(media.currentTime * 100) / 100, paused: media.paused, ended: media.ended,
            ready: media.readyState, err: media.error ? media.error.code : null };
 }
 function keepPlaying(why) {
-  if (!ringing || stopping) return;
-  beaconSound({ path: 'media', ev: why, ...mediaState() });
+  if (!ringing || stopping || held) return;
+  // Once per ring for each way of going quiet: refused behind another app, it is asked for every three seconds.
+  if (!quietSaid.has(why)) { quietSaid.add(why); beaconSound({ path: 'media', ev: why, ...mediaState() }); }
   try { media.currentTime = 0; } catch (_) {}
   const p = media.play();
-  if (p && p.catch) p.catch((e) => {
+  if (p && p.then) p.then(sounded, (e) => {
+    if (quietSaid.has('replay-failed')) return;
+    quietSaid.add('replay-failed');
     beaconSound({ path: 'media', ev: 'replay-failed', error: String(e.name || e) });
     unlock(true); burst();
     if (!ringT) ringT = setInterval(burst, BEEP_MS);
@@ -184,11 +195,13 @@ function overlay(title, at, timer) {
 function makeNoise() {
   const a = sound();   // whatever was preloaded; the tone is chosen long before this
   document.dispatchEvent(new CustomEvent('hub:audioplaying'));   // the mic stays shut until stopRing
+  heard = false;
+  quietSaid.clear();
   try { a.currentTime = 0; } catch (_) {}
-  a.play().then(() => {
-    beaconSound({ path: 'media', ok: true, ...mediaState() });
-    watchRing();
-  }).catch((e) => {
+  // Watched from the start, not from when play() answers: behind another app iOS can leave it unanswered, with
+  // no sound and no error.
+  watchRing();
+  a.play().then(sounded, (e) => {
     beaconSound({ path: 'media', ok: false, error: String(e.name || e) });
     unlock(true);
     burst();
@@ -208,21 +221,33 @@ function beaconSound(f) {
   } catch (_) {}
 }
 
+// THE ALARMS iOS HOLDS (apps/Sources/AlarmSync.swift), which it rings with the app closed. The app writes them
+// into the page as `id:when`; a browser has none. In Guided Access the app holds none, and the page rings.
+const heldByPhone = (it) => (window.__heldAlarms || []).includes(keyOf(it));
+// To the app: `{ stop }` ends iOS's ring of one answered here, `{ sync }` says the alarms have changed.
+function nativeAlarm(message) {
+  try { window.webkit.messageHandlers.alarmHold.postMessage(message); } catch (_) {}
+}
+
 function startRing(it) {
   if (ringing) return;
-  nativeAudio(true);   // BEFORE any playback: the session has to be ours before the sound starts
+  // iOS is ringing this one itself (`heldByPhone`): the page covers itself with it and leaves the sound alone.
+  held = heldByPhone(it);
+  if (!held) nativeAudio(true);   // BEFORE any playback: the session has to be ours before the sound starts
   ringing = it;
-  beaconSound({ ev: 'ring', id: it.id, when: it.when });
+  beaconSound({ ev: 'ring', id: it.id, when: it.when, held });
   // An alarm covers the page until it is answered. A timer shows its bar: the hub ends it about ten
   // seconds in by completing it, and the feed dropping it stops this, unless STOP gets there first.
   const d = new Date(it.at);
   const when = `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}`;
   overlay(it.title, when, it.timer).classList.add('on');
   if (!it.timer) document.body.classList.add('alarming');
+  if (held) return;
   makeNoise();
   try { if (navigator.vibrate) navigator.vibrate([600, 300, 600, 300, 600]); } catch (_) {}
 }
 function stopRing(why) {
+  if (ringing) nativeAlarm({ stop: keyOf(ringing) });
   beaconSound({ ev: 'stop', why: why || '?', id: ringing ? ringing.id : null, ...mediaState() });
   clearInterval(ringT); ringT = null;
   clearInterval(watchT); watchT = null;
@@ -296,6 +321,8 @@ async function load() {
     if (!ringing) sound(cfg && cfg.alarm_sound);
     items = d.items.filter((x) => x.alarm && x.when);
     readAt = asked;
+    const hold = items.filter((x) => x.hold).map(keyOf).sort().join(' ');
+    if (hold !== toldApp) { toldApp = hold; nativeAlarm({ sync: true }); }
     // DEALT WITH ELSEWHERE IS STILL DEALT WITH. Clearing the item on the watch or another phone drops
     // it from this feed, and a page still beeping about something already handled is noise nobody can
     // trace back to a cause. The feed is the state; STOP is only one way of changing it.
@@ -360,7 +387,10 @@ window.__alarmAudio = () => (actx ? actx.state : 'none');
 // while this page was suspended is still in the stale list, and would ring until the stream caught up.
 document.addEventListener('visibilitychange', () => {
   keepAwake();
-  if (document.visibilityState === 'visible') load();
+  if (document.visibilityState !== 'visible') return;
+  // A ring that began behind another app may have been refused its sound; in front, it is allowed.
+  if (ringing && media && !held && (!heard || media.paused)) { nativeAudio(true); keepPlaying('in-front'); }
+  load();
 });
 // `hub:stream` rides core.js's existing EventSource — a second one on this page is what put two
 // streams on a phone once already.

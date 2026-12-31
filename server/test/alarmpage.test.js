@@ -114,3 +114,38 @@ for (const [name, sel, path] of [['STOP', '.af-stop', '/api/todos/complete'], ['
     assert.ok(ms < 100, `${name} showed in ${Math.round(ms)} ms`);
   });
 }
+
+// The app's side of the page: what iOS holds (`__heldAlarms`), and the messages the page sends it.
+const app = (held) => js(`window.__heldAlarms = ${JSON.stringify(held)}, window.__app = [], window.__plays = 0,
+  window.webkit = { messageHandlers: { alarmHold: { postMessage: (m) => window.__app.push(m) }, alarmAudio: { postMessage: () => {} } } },
+  window.__realPlay = window.__realPlay || HTMLMediaElement.prototype.play,
+  HTMLMediaElement.prototype.play = function () { window.__plays++; return window.__playHangs ? new Promise(() => {}) : window.__realPlay.call(this); }, 1`);
+
+test('an alarm iOS rings covers the page without a second sound, and STOP ends iOS\'s ring too', opts, async () => {
+  await quietPage();
+  await app([]);
+  await alarm('h1', 3);
+  await until(`window.__app.some((m) => m.sync)`, 'the app told of the new alarm');
+  const key = 'h1:' + supa.tables.list_items[0].scheduled_at;
+  await js(`window.__heldAlarms = [${JSON.stringify(key)}]`);
+  await until(ringing, 'the overlay');
+  await sleep(3500);
+  assert.equal(await js('window.__plays'), 0, 'the page played over iOS');
+  await tap('.af-stop');
+  await until(`!(${ringing})`, 'the overlay gone');
+  assert.deepEqual(await js('window.__app.filter((m) => m.stop)'), [{ stop: key }]);
+});
+
+test('a ring whose sound never starts is tried again, and again when the app comes to the front', opts, async () => {
+  await quietPage();
+  await app([]);
+  await js('window.__playHangs = true');
+  await alarm('q1', -1);
+  await until(ringing, 'the ring');
+  await sleep(3500);
+  const tried = await js('window.__plays');
+  assert.ok(tried >= 2, `played ${tried} time(s) in 3.5 s of silence`);
+  await js(`window.__playHangs = false, document.dispatchEvent(new Event('visibilitychange'))`);
+  assert.ok(await js('window.__plays') > tried, 'coming to the front did not start the sound');
+  await quietPage();
+});

@@ -521,7 +521,8 @@ the bottom of the glass (`askCard`, in place of the speaker glyph) until the dia
 **A ringing alarm takes the app over** (`Alarm.swift`): while the app is in front it follows the list
 stream, and an alarm past its moment covers every page with its time, Snooze and Stop, buzzing the
 notification haptic until it is answered. The `ALARM` notification's Stop and Snooze are answered on the
-wrist without the phone. `docs/ALARMS.md` § Answering it.
+wrist without the phone. A read of the feed that shows the alarms changed also messages the iPhone app, which wakes
+it to register them with iOS. `docs/ALARMS.md` § Answering it.
 
 **A session's reply notification opens it.** `WatchAppDelegate` registers the `SESSION_REPLY`
 category with one foreground action, Open — the button double tap presses on a watch notification —

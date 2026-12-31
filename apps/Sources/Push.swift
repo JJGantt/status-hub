@@ -71,6 +71,15 @@ enum HubAPI {
         }.resume()
     }
 
+    /// One request, answered with its body: a GET, or a POST when there is `json`. Throws for anything but a 2xx.
+    static func call(_ path: String, _ json: [String: Any]? = nil) async throws -> Data {
+        guard let req = request(path, method: json == nil ? "GET" : "POST", json: json) else { throw URLError(.userAuthenticationRequired) }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw NSError(domain: "HubAPI", code: code, userInfo: [NSLocalizedDescriptionKey: "\(path) answered \(code)"]) }
+        return data
+    }
+
     /// Re-read the true count. Called when the app foregrounds, so the badge self-corrects even if a
     /// background push was throttled away.
     static func refreshBadge() {
@@ -106,7 +115,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                   UNNotificationAction(identifier: "ALARM_SNOOZE", title: "Snooze", options: [])],
         intentIdentifiers: [], options: [])
     /// The same as the hub page's SNOOZE_MIN and the watch's.
-    static let alarmSnoozeMinutes = 9
+    nonisolated static let alarmSnoozeMinutes = 9
 
     // An orchestrator answer worth reading (docs/WATCH.md, "The inbox"). No buttons;
     // `customDismissAction` is what reports a swipe-away. Swiped away, it is marked read here; tapped,
@@ -151,6 +160,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                      didFailToRegisterForRemoteNotificationsWithError error: Error) {
         // No token means no reminder, alarm or answer ever reaches the phone.
         ClientLog.fail("push-register-failed", ["error": error])
+    }
+
+    // A silent push: the hub's alarms changed, or the badge did. Either is a wake, and a wake is a chance to put
+    // the alarms right (AlarmSync.swift).
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        AlarmSync.sync("push") { done($0 ? .newData : .noData) }
     }
 
     // Show the banner even when the app is foregrounded.

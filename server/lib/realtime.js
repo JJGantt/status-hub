@@ -10,7 +10,7 @@ function createRealtime(ctx) {
   const {
     MUTE_HOLD, SUPABASE_KEY, SUPABASE_URL, auth, broadcast, dirtyDesk, dirtyDue, dirtyHeatHistory,
     dirtyNutDay, dirtyRows, dirtySettings, dirtySurfHist, dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand, pushDay,
-    pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute, reportTick, handoffChanged, tabChanged, screenChanged, requestView, sb, settleReply,
+    pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute, reportTick, alarmsChanged, handoffChanged, tabChanged, screenChanged, requestView, sb, settleReply,
     surfAlarms, syncBadge, takeUsage, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
     musicChanged, musicRequestDone, imageEditDone, orchMessage, rowReplied,
   } = ctx;
@@ -150,6 +150,7 @@ function createRealtime(ctx) {
           // and what the icon should read. Pushing the badge here is what lets its own poll be a
           // backstop instead of the mechanism that keeps a cleared task from lingering on the user's phone.
           dirtyDue();
+          alarmsChanged();
           syncBadge().catch((e) => console.error('[badge] error', e.message));
         })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'lists' },
@@ -254,6 +255,7 @@ function createRealtime(ctx) {
     pushSessions();
     pushLists();
     dirtyDue();
+    alarmsChanged();
     syncBadge().catch((e) => console.error('[badge] error', e.message));
   }
 

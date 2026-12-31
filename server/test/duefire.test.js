@@ -7,7 +7,7 @@ const { createJobs } = require('../lib/jobs');
 
 const tick = () => new Promise((r) => setImmediate(r));
 
-function world({ items, now = () => '2026-12-14T16:17:12', slow = tick, failLedger = false, pushed = [] }) {
+function world({ items, now = () => '2026-12-14T16:17:12', slow = tick, failLedger = false, pushed = [], after = null }) {
   const ledger = new Set(pushed), log = [];
   let ledgerReads = 0;
   const pushes = [];
@@ -21,6 +21,7 @@ function world({ items, now = () => '2026-12-14T16:17:12', slow = tick, failLedg
     sbWrite: async (path, method, body) => { log.push(['write', path, Object.keys(body)]); },
     sb: async (path) => {
       await tick();
+      if (after && /^(list_items\?id=|alarm_log\?|client_log\?)/.test(path)) return after(path);
       if (path.startsWith('list_items?')) { reads++; return items; }
       if (path.startsWith('lists?')) return [];
       const m = /^notifications\?dedupe_key=in\.\(([^&]+)\)&/.exec(path);
@@ -103,5 +104,28 @@ test('a timer ended late is reported, one ended on time is not', async () => {
     console.error = (m) => said.push(m);
     try { await world({ items: [timer], now: () => at }).jobs.dueTick(); } finally { console.error = error; }
     assert.equal(said.filter((m) => /longer than it should/.test(m)).length, reports, at);
+  }
+});
+
+test('an alarm nothing sounded is reported a little after its moment; one the phone holds, or one answered, is not', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const alarm = { ...due, alarm: true, scheduled_at: due.due };
+  const cases = [
+    ['nothing rang', { item: alarm }, 1],
+    ['held by the phone', { item: alarm, held: [{ data: { held: [`a6:${due.due}`] } }] }, 0],
+    ['answered already', { item: { ...alarm, completed_at: '2026-12-14T16:17:30' } }, 0],
+    ['snoozed', { item: { ...alarm, due: '2026-12-14T16:26:00' } }, 0],
+  ];
+  for (const [what, { item, held = [] }, reports] of cases) {
+    const said = [], error = console.error;
+    console.error = (m) => said.push(m);
+    try {
+      const w = world({ items: [alarm], after: (path) => (path.startsWith('list_items') ? [item] : /alarm-held/.test(path) ? held : []) });
+      await w.jobs.dueTick();
+      assert.equal(said.some((m) => /nothing rang/.test(m)), false, `${what}: judged at the moment itself`);
+      t.mock.timers.tick(75000);
+      for (let i = 0; i < 10; i++) await tick();
+    } finally { console.error = error; }
+    assert.equal(said.filter((m) => /nothing rang/.test(m)).length, reports, what);
   }
 });

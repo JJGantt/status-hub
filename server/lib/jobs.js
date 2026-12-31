@@ -10,6 +10,7 @@ const { taskDeadline } = require('./score');
 const { createListAudio, itemAudioPaths, KEEP_REMOVED_DAYS } = require('./listaudio');
 const { etStringAt } = require('./dates');
 const { pushRetried } = require('./pushretry');
+const { whatRang } = require('./alarmlog');
 
 function createJobs(ctx) {
   const {
@@ -199,6 +200,7 @@ function createJobs(ctx) {
       if (!sent || !sent.ok) { dueDirty = true; unsent.add(r.id); continue; }
       console.log(`[due] fired ${r.id} [${r.list_name}] "${String(r.title || r.text).slice(0, 40)}"`);
       if (r.alarm) alarmLog('hub', 'due', { title: itemTitle(r), due: r.due, ringers: ringerReport() }, r.id);
+      if (r.alarm && !r.timer) setTimeout(() => checkRang(r).catch((e) => console.error('[alarm] could not check that it rang:', e)), RANG_CHECK_MS).unref();
       // Nothing to re-arm. Every occurrence of a recurring thing is its own row with its own due
       // (data-layer migration 00085), so each one fires once and then stays put — which is also what
       // lets it sit there visibly overdue and drain the score until it is dealt with.
@@ -208,6 +210,24 @@ function createJobs(ctx) {
     // The badge follows what just fired or closed. It is pushed from the `list_items` subscription too,
     // so its own timer can be a backstop rather than the thing that keeps the icon honest.
     syncBadge().catch((e) => console.error('[badge] error', e.message));
+  }
+
+  // DID ANYTHING RING? Asked a little after an alarm's moment, long enough for the TV's minute beat to say whether
+  // its player lives. One answered by then did its job. One that nothing sounded is reported: no ringer can say so
+  // itself, since each only knows that it was not the one.
+  const RANG_CHECK_MS = 75000;
+  async function checkRang(r) {
+    const [now] = await sb(`list_items?id=eq.${encodeURIComponent(r.id)}&select=due,deleted,completed_at`);
+    if (!now || now.deleted || now.completed_at || now.due !== r.due) return;
+    const since = encodeURIComponent(new Date(Date.now() - RANG_CHECK_MS - 10000).toISOString());
+    const [log, watch, held] = await Promise.all([
+      sb(`alarm_log?at=gte.${since}&select=source,ev,detail`),
+      sb(`client_log?src=eq.watch&ev=eq.alarm-ring&at=gte.${since}&select=data`),
+      sb('client_log?src=eq.phone&ev=eq.alarm-held&order=at.desc&limit=1&select=at,data'),
+    ]);
+    const by = whatRang({ id: r.id, when: r.scheduled_at || r.due }, { log, watch, held: held[0] || null });
+    alarmLog('hub', 'rang', { by }, r.id);
+    if (!by.length) console.error('[alarm] nothing rang for an alarm at its moment', JSON.stringify({ id: r.id, due: r.due, phone: held[0] || null, ringers: ringerReport() }));
   }
 
   // A TIMER ends itself TIMER_RING_MS after its moment, whatever list it is on: completing it drops it from

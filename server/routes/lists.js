@@ -7,7 +7,7 @@ const { fail } = require('../lib/httpfail');
 module.exports = function (ctx) {
   const {
     DESK_STALE_S, broadcast, dirtyRows, etNowString, etStringAt, gated, lateMoment, overdueCount,
-    pushLists, sb, sbWrite, settingsAll, syncBadge, timed,
+    phoneAlarms, pushLists, sb, sbWrite, settingsAll, syncBadge, timed,
   } = ctx;
 
   // ---- lists surface. Voice/MCP writes them; this is the visual pane. ----
@@ -76,6 +76,7 @@ module.exports = function (ctx) {
       const emojiOf = {};
       for (const l of listRows || []) emojiOf[l.name] = l.emoji;
       const nowET = etNowString();
+      const hold = await phoneAlarms.holdable(rows || []);
       // The cap is for what a widget draws. An alarm is never cut by it: this feed is what every ringer
       // (the page, the watch, the TV) reads, and an alarm missing from it does not ring.
       const items = (rows || []).filter((r, i) => i < LIST_WIDGET_MAX || r.alarm).map((r) => ({
@@ -88,6 +89,7 @@ module.exports = function (ctx) {
         priority: r.priority || 0,
         alarm: !!r.alarm,
         timer: !!r.timer,
+        hold: hold.has(r.id),   // iOS holds this one on the phone and rings it with the app closed
         when: r.scheduled_at || r.due,
         repeating: !!r.series_id,
       }));

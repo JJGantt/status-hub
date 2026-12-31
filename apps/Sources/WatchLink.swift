@@ -59,6 +59,8 @@ final class WatchLink: NSObject, WCSessionDelegate, WKHTTPCookieStoreObserver {
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any],
                  replyHandler: @escaping ([String: Any]) -> Void) {
+        // The watch saw the alarms change (Watch/Alarm.swift): its message wakes this app, which a push may not.
+        if message["want"] as? String == "alarms" { return AlarmSync.sync("watch") { replyHandler(["changed": $0]) } }
         currentToken { replyHandler(["hubToken": $0]) }
     }
 

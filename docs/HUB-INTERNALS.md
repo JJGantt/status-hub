@@ -619,6 +619,7 @@ The shared state lives in `lib/`, each made once by `server.js` (`streams.js` is
 | `settings.js` | `app_settings` through one cache, and the typed readers (surplus, produce goals, maintenance phase, routing) |
 | `realtime.js` | the table subscriptions and what each change sets off, the silence watchdog, the freshness probe |
 | `jobs.js` | dated items firing (`dueTick`), exempt items closing, reports announced, retention, the weigh-in reminder, the creatine check |
+| `phonealarms.js` | the alarms iOS holds on the phone: which, waking it when they change, checking it took them (`docs/ALARMS.md`) |
 | `streams.js` | the SSE client pools, `PING`, and the pushes into them (`pushVoice`, `pushLists`, `pushDay`) |
 | `auth.js` | every credential, the gate (`createGate`), and the fallback-config publish |
 | `usage.js`, `alarmlog.js`, `badge.js`, `litter.js` | the Claude usage windows, the alarm log and ringers, the icon badge, the litter verdict |
@@ -718,7 +719,8 @@ character per hour; `defaultT0` marks the window the card lands on before it is 
 not a snapshot; the watch reads it too) · `/api/workout-now` (the watch's workout page: the rest-clock
 inputs, `sets_today`, and every exercise today — newest first by its last set — each with its muscles'
 weekly sets and volume colour) · `/api/due-widget` (the dated items across every list, soonest first: the first twelve, plus every alarm
-beyond them, since the page's alarm clock, the watch and the TV ring from this feed) · `/api/repos-widget` (the
+beyond them, since the page's alarm clock, the watch, the TV and the phone's own alarms ring from this feed; `hold` marks
+the ones iOS holds, `docs/ALARMS.md`) · `/api/repos-widget` (the
 Mac's projects + desk presence).
 
 **Write:** `/api/settings` (GET/POST) · `/api/log-set` · `/api/log-entry` (POST/DELETE) ·

@@ -34,6 +34,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Sources
+      - path: Watch/AlarmMoment.swift   # an alarm's moment, read as the watch reads it
       - path: Shared
       - path: Assets.xcassets
       # APNs sounds must live in the app bundle; the push payload names one by filename.
@@ -101,6 +102,11 @@ targets:
           - location
           # Connection events for the watch reconnecting, delivered in the background (Sources/WatchLinkWatch.swift).
           - bluetooth-central
+          # The hub's silent push when its alarms change (Sources/AlarmSync.swift).
+          - remote-notification
+        NSAlarmKitUsageDescription: Rings your alarms.
+        # AlarmKit draws an alarm as a Live Activity (Controls/AlarmWidget.swift).
+        NSSupportsLiveActivities: true
         CFBundleURLTypes:
           - CFBundleURLName: com.jaredgantt.statushub
             CFBundleURLSchemes:

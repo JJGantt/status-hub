@@ -27,6 +27,7 @@ const { createRowCache } = require('./lib/rowcache');
 const { createDashboard } = require('./lib/dashboard');
 const { createBadge } = require('./lib/badge');
 const { createDevices } = require('./lib/devices');
+const { createPhoneAlarms } = require('./lib/phonealarms');
 const { createJobs } = require('./lib/jobs');
 const { createRealtime } = require('./lib/realtime');
 const { errorHandler, reportFailures } = require('./lib/httpfail');
@@ -191,9 +192,10 @@ const { agentLine, agentsOf } = require('./routes/agents')({
   EPOCH, convOfRow, ensureLog, gated, patiently, sb, sbUpsert, sessionClients, takeAgentEvents,
 });
 
+const phoneAlarms = createPhoneAlarms({ sb, devices, configured: () => apns.configured(), nowLocal: etNowString });
 const { itemTitle } = require('./routes/lists')({
   DESK_STALE_S, broadcast, dirtyRows: cache.dirtyRows, etNowString, etStringAt, gated, lateMoment, overdueCount,
-  pushLists, sb, sbWrite, settingsAll, syncBadge, timed,
+  phoneAlarms, pushLists, sb, sbWrite, settingsAll, syncBadge, timed,
 });
 
 const { TV_SIDEBAR_FONT, TV_SIDEBAR_WIDTH, tvInserted } = require('./routes/tv')({ PING, gated, putSetting, sb, sbUpsert, sbWrite, sessionClients });
@@ -238,7 +240,7 @@ const realtime = createRealtime({
   MUTE_HOLD, SUPABASE_KEY, SUPABASE_URL, auth, broadcast, dirtyDesk: cache.dirtyDesk,
   dirtyDue: jobs.dirtyDue, dirtyHeatHistory, dirtyNutDay, dirtyRows: cache.dirtyRows, dirtySettings, dirtySurfHist,
   dirtyWorkoutDay, markLive, notifyAnswer, onDeskCommand: desk.onCommand, pushDay, pushLists, pushSessions, pushSurfLive, pushVoice, recomputeMute,
-  reportTick: jobs.reportTick, handoffChanged: (row) => handoffs.changed(row), tabChanged: (row) => tabs.changed(row), screenChanged: (row) => screenshare.changed(row), requestView, sb, settleReply, surfAlarms, syncBadge, takeUsage: usage.take, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
+  reportTick: jobs.reportTick, alarmsChanged: phoneAlarms.changed, handoffChanged: (row) => handoffs.changed(row), tabChanged: (row) => tabs.changed(row), screenChanged: (row) => screenshare.changed(row), requestView, sb, settleReply, surfAlarms, syncBadge, takeUsage: usage.take, tvInserted, feedChanged, lanJoined, presenceEvent, doorEvent, doorCommandChanged, lobbyRace,
   musicChanged, musicRequestDone, imageEditDone, orchMessage, rowReplied,
 });
 

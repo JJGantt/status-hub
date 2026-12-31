@@ -1,16 +1,16 @@
 # Alarms
 
-Two ringers, one rule. An alarm-marked item rings on the **TV** (`tv-ring.service` on the Pi) and on
-**any open hub page** (`alarmclock.js`), and each one holds its own timer to the moment, so nothing has
-to be delivered at the moment itself.
+One rule for every ringer. An alarm-marked item rings on the **phone** (iOS itself, app open or not), on the **TV**
+(`tv-ring.service` on the Pi) and on **any open hub page** (`alarmclock.js`), and each one holds its own timer to
+the moment, so nothing has to be delivered at the moment itself.
 
-| | **The TV** | **The hub page** | **The watch app** |
-|---|---|---|---|
-| Rings via | `tv-ring.py` playing the tone through HDMI with `ffmpeg` | `alarmclock.js` playing the tone as a media element | `Watch/Alarm.swift`, the notification haptic on a loop |
-| Needs | the Pi up and the TV on | the app open, screen on | the app in front |
-| Covers | every alarm, whether or not the phone is open | the phone, whenever the app is open | the wrist, whenever the app is opened |
+| | **The phone** | **The TV** | **The hub page** | **The watch app** |
+|---|---|---|---|---|
+| Rings via | AlarmKit, registered by `AlarmSync.swift` | `tv-ring.py` playing the tone through HDMI with `ffmpeg` | `alarmclock.js` playing the tone as a media element | `Watch/Alarm.swift`, the notification haptic on a loop |
+| Needs | the alarm to have reached the phone before its moment | the Pi up and the TV on | the app open, screen on | the app in front |
+| Covers | every alarm except timers and a surf alarm still to be decided | every alarm, whether or not the phone is open | the phone, whenever the app is open | the wrist, whenever the app is opened |
 
-Under all three, `dueTick` sends the item's notification once at its moment.
+Under all of them, `dueTick` sends the item's notification once at its moment.
 
 ## Two tiers: alarm and timer
 
@@ -63,17 +63,44 @@ A surf alarm's item is the user's once its moment has passed: the `item` output 
 set (`state.at`) and never moves or deletes the item after it, so a later forecast or the wind veto
 cannot undo a snooze.
 
-## Nothing registers an alarm on the phone
+## The phone holds its alarms
 
-**A sleeping phone cannot be told about a new alarm.** A push is the only way to reach it, and iOS
-rations the background kind hard: four in a row were refused overnight, and a passive alert push
-carrying `content-available` was refused too. A push to an ACTIVE app is not rationed at all. So an
-alarm decided or moved at 4am reaches the phone only if the app is in front — which is the page clock,
-already holding the stream.
+**iOS rings an alarm itself, with the app closed**: the phone app registers each one with AlarmKit
+(`apps/Sources/AlarmSync.swift`, iOS 26 and later), and iOS sounds it at its moment through silent mode and
+a Focus, locked or not. The page cannot: iOS suspends it as soon as another app is in front or the phone locks.
 
-**That is why AlarmKit is not used**, though it is the obvious tool: an alarm registered on the device
-goes stale the moment the hub moves it, and its Stop button completes nothing, so stopping it would
-leave the TV ringing. A phone alarm that is not the app is the Clock app, set by hand.
+- **Which ones**: the items `/api/due-widget` marks `hold` (`lib/phonealarms.js`). Not a timer, which the hub
+  ends after ten seconds and a sleeping phone would ring on. Not a surf alarm whose moment is still ahead,
+  because the hub moves or drops it overnight and iOS rations the background pushes that would say so: four in
+  a row have been refused. For those two the page, the TV and the notification are the ring.
+- **Kept equal to the feed**: every run reads the feed and cancels, stops or schedules until iOS holds exactly
+  what it says (`AlarmPlan`, cases in `apps/tests/run-alarm-rule.sh`). An alarm's id is made from its item and its
+  moment, so a moved one is a new one. A run starts when the app comes to the front, on any silent push, when
+  the open page or the watch sees the alarms change, and when Guided Access starts or ends.
+- **The hub checks that the phone took it.** After every run the phone says what iOS holds (`alarm-held` in
+  `client_log`: `held` as `id:when`, and `state`). While that differs from what it should hold the hub sends the
+  silent push again (30 s, 1, 5 and 15 minutes on), then reports an error.
+- **Its Stop and Snooze are the item's** (`HubAlarmStop`, `HubAlarmSnooze`): iOS runs them in the app's process,
+  and they complete or move the item like every other Stop and Snooze. A Stop the hub did not hear is sent again
+  by the next run; a Snooze it did not hear rings again on the phone alone.
+- **Answered somewhere else**, the phone stops at its next run: at once when the page is open, else when the
+  silent push arrives, which iOS may delay.
+- **The page leaves the sound to iOS** for an alarm iOS holds (`window.__heldAlarms`), and shows its overlay as usual.
+- **In Guided Access iOS shows nothing of an AlarmKit alarm and it takes the page's sound**, so there the phone
+  holds none (`state: "guided"`) and the page rings.
+- **Permission**: iOS asks once, the first time the app is in front (`state` is `notDetermined` until it is
+  answered, `denied` if refused; it is changed in iOS Settings).
+- **Only a real phone can test the ring.** The iOS 27.2 simulator on the Mac answers `denied` to every app that asks for
+  AlarmKit, with no question shown (a bare app included), so there `alarm-held` always says `denied`.
+
+## Did it ring?
+
+`checkRang` in `lib/jobs.js` looks 75 seconds after an alarm's moment. Unless it has been answered, moved or
+deleted by then, something must have sounded: iOS holding it, the TV's player alive, a page whose sound really
+started, or the watch (`whatRang` in `lib/alarmlog.js`). `alarm_log` gets a `rang` row naming which, and none at all
+is reported as an error. A page's `ring` event is not proof: behind another app iOS can leave its sound unstarted
+with no error, so the page says `sound` only once it is playing, tries every three seconds until then, and tries
+again when the app comes to the front.
 
 ## GUIDED ACCESS IS THE LOCK — this is the constraint everything else follows from
 
@@ -117,7 +144,7 @@ on that frame rather than after re-reading the feed, which can itself take secon
 being silenced) is not measurable from inside the audio graph. `GuidedAccess` in `StatusHubApp.swift`
 pushes `window.__guidedAccess` into the page on every load and on
 `guidedAccessStatusDidChangeNotification`, and the page forwards it in its beacon (`guided`) at
-once. Nothing acts on it; it is how the night-before setup is checked, from `alarm_log`.
+once. In the page nothing acts on it; it is how the night-before setup is checked, from `alarm_log`.
 
 ## The tones
 
@@ -280,6 +307,7 @@ gone within the hour. What happened is in the `alarm_log` table (data-layer `001
 | source | ev | when |
 |---|---|---|
 | `hub` | `decision` | every surf-alarm decision that differs from the last — so every new forecast, since the snapshot is part of it, and a rule change only when it changes the outcome — with the snapshot, the rule, the time, the one it replaced and the item. `surf_alarms.decided` keeps only the latest. |
+| `hub` | `rang` | 75 s after an alarm's moment, if it is still unanswered: `by`, what really sounded (§ Did it ring?) |
 | `hub` | `due` | an alarm item's moment, with `ringers`: what each ringer last reported and how many seconds ago |
 | `tv`, `<surface>@<device>` | `ring`, `stop`, `sound`, `ended`, `stuck`, `player-died`… | what a ringer reports as an event |
 | same | `state` / `resumed` | a CHANGE in a ringer's armed state (`changed` lists the fields), or a ringer heard again after five minutes of silence; the first row after a hub restart carries the user agent |

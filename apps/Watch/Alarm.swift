@@ -21,10 +21,12 @@ final class Alarm: ObservableObject {
         let title: String?
         let when: String?
         let alarm: Bool?
+        let hold: Bool?   // iOS holds it on the phone
     }
 
     @Published private(set) var ringing: Item?
     private var items: [Item] = []
+    private var toldPhone: Set<String> = []
     /// Answered here, so the moment between the tap and the feed catching up cannot ring again. Keyed on
     /// the moment too, so a snoozed alarm rings again at its new one.
     private var answered = Set<String>()
@@ -81,6 +83,8 @@ final class Alarm: ObservableObject {
             Hub.log("alarm-feed-failed", ["error": error])
             return
         }
+        let hold = Set(items.filter { $0.hold == true }.map(key))
+        if hold != toldPhone { toldPhone = hold; PhoneLink.shared.alarmsChanged() }
         settle()
     }
 

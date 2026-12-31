@@ -203,4 +203,4 @@ function createSurfAlarms({ sb, sbWrite, uuid, nowLocal, today, tz, log, error =
   return { tick };
 }
 
-module.exports = { decide, createSurfAlarms, localHour };
+module.exports = { decide, createSurfAlarms, localHour, ITEM_TEXT };

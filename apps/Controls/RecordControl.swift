@@ -29,5 +29,9 @@ struct StatusHubControlsBundle: WidgetBundle {
         RingsWidget()
         TodoWidget()
         ReposWidget()
+        // What an alarm iOS holds looks like on the Lock Screen (AlarmWidget.swift); not a widget anyone places.
+        #if canImport(AlarmKit)
+        if #available(iOS 26.0, *) { HubAlarmWidget() }
+        #endif
     }
 }

@@ -67,4 +67,19 @@ function createAlarmLog({ sbWrite, now: clock = Date.now }) {
   return { alarmLog, noteRinger, ringerReport };
 }
 
-module.exports = { createAlarmLog };
+// WHAT REALLY SOUNDED for an alarm (`id`, `when` as the feed gives it), read after its moment. A push accepted
+// by Apple, a player that died and a page that "rang" while iOS held its audio are not sound. `log` is
+// alarm_log since the moment, `watch` the watch's alarm-ring lines since then, `held` the phone's last
+// `alarm-held` line: an alarm iOS holds is rung by iOS with the app closed (apps/Sources/AlarmSync.swift).
+function whatRang({ id, when }, { log = [], watch = [], held = null }) {
+  const by = [];
+  if (held && held.data && (held.data.held || []).includes(`${id}:${when}`)) by.push('iphone');
+  const tv = log.filter((r) => r.source === 'tv');
+  if (tv.some((r) => r.detail && r.detail.player === true) && !tv.some((r) => /^player-/.test(r.ev))) by.push('tv');
+  // A wall's page sounds nowhere: the kiosk's browser plays into nothing (docs/ALARMS.md § The TV rings too).
+  for (const r of log) if (r.ev === 'sound' && r.detail && r.detail.ok === true && !/@pi$/.test(r.source) && !by.includes(r.source)) by.push(r.source);
+  if (watch.some((r) => r.data && r.data.id === id)) by.push('watch');
+  return by;
+}
+
+module.exports = { createAlarmLog, whatRang };

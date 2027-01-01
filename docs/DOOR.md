@@ -135,6 +135,12 @@ reported: a machine that was off was never sent them. A row from while its socke
 offline) is the occurrence `door command N came while realtime was down`; the other machine or the cloud
 carried it.
 
+A subscription can disappear on the server while the socket stays open, with nothing sent to say so. So the
+listener joins anew 60 s after connecting and then every 5 min (`RENEW_S`), leaving the old subscription only
+once the server has confirmed the new one, and reconnects when its backstop finds a missed row, when the
+server refuses or ends the subscription, and when a join goes unconfirmed for 15 s. The join's own `ok` is
+not the confirmation: a subscription that failed gets it too, followed by a `system` message with the error.
+
 Bluetooth needs the lock's key: `~/.config/switchbot/lock-key.json` on each machine, written once by
 `door/fetch-lock-key.py`, which asks for the SwitchBot account password in a Terminal (the open-API
 token is refused for this). Without the key a listener takes no commands, and `door_ble_commands`

@@ -6,7 +6,7 @@
 //
 // Self-fetching (NOT part of the status stream), like the todo pane. No-ops where #repospane is
 // absent (/page). Every wall's markup carries it, hidden on the kiosk, so it mounts there too.
-import { esc, md, mdInline, PIN_SVG, liveStream, threadScroll, syncKeyed, reportPageError } from '../shared.js';
+import { esc, md, mdInline, PIN_SVG, sentImg, attachmentUrl, liveStream, threadScroll, syncKeyed, reportPageError } from '../shared.js';
 import { makeRecorder, bindMic, onActivity, onPending, onThread, sendTyped } from '../voiceagent.js';
 import { speak, stopSpeaking, speaking, paused, pauseSpeaking, resumeSpeaking } from '../speak.js';
 import { openHandoff } from '../handoff.js';
@@ -876,8 +876,7 @@ function saidHtml(text) {
 
 function shotsHtml(names) {
   return names.length
-    ? `<span class="sv-said-shots">${names.map((n) =>
-        `<img src="/api/attachment?path=${encodeURIComponent(n)}" alt="">`).join('')}</span>`
+    ? `<span class="sv-said-shots">${names.map((n) => sentImg(attachmentUrl(n))).join('')}</span>`
     : '';
 }
 
@@ -1031,7 +1030,7 @@ function mountView(el, at) {
     unsent.delete(at.key);
     box.value = held.text;
     at.msg = held.msg;
-    shots = held.pics.map((name) => ({ url: '/api/attachment?path=' + encodeURIComponent(name), name, up: Promise.resolve() }));
+    shots = held.pics.map((name) => ({ url: attachmentUrl(name), name, up: Promise.resolve() }));
     paintTray(el);
   }
   tray.addEventListener('click', (e) => {

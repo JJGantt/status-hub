@@ -686,10 +686,14 @@ struct SessionView: View {
 
     /// The user's side of the conversation, drawn as the prompt page draws the user's words.
     private func words(_ text: String) -> some View {
-        Text(inlineMarkdown(text))
-            .foregroundColor(Ink.mine)
-            .font(.system(size: 12, weight: .medium))
-            .mine()
+        let said = SaidPictures.split(text)
+        return VStack(alignment: .leading, spacing: 4) {
+            SentPictures(names: said.names)
+            if said.names.isEmpty || !said.words.isEmpty { Text(inlineMarkdown(said.words)) }
+        }
+        .foregroundColor(Ink.mine)
+        .font(.system(size: 12, weight: .medium))
+        .mine()
     }
 
     @ViewBuilder private var status: some View {

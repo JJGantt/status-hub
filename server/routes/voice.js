@@ -1501,7 +1501,8 @@ module.exports = function (ctx) {
       const r = await fetch(`${SUPABASE_URL}/storage/v1/object/${ATT_BUCKET}/${name}`, {
         headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` },
       });
-      if (!r.ok) return res.status(404).end();
+      if (r.status === 404 || r.status === 400) return res.status(404).end();   // swept after 7 days
+      if (!r.ok) throw new Error(`reading attachment ${name}: storage answered ${r.status}`);
       res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
       res.setHeader('Cache-Control', 'private, max-age=86400');   // object content never changes
       res.send(Buffer.from(await r.arrayBuffer()));

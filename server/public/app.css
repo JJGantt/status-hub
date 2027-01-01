@@ -177,6 +177,7 @@ body.ss-open #bodyinfo,body.touch.ss-open #bodyinfo,body.tv.phonewall.ss-open #b
    needs; what the user needs is the picture that was sent. */
 .sv-said-shots{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
 .sv-said-shots img{max-width:120px;max-height:120px;border-radius:8px;border:1px solid #222a33;display:block}
+.sent-img{display:block;cursor:zoom-in}
 .sv-tray{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px}
 .sv-tray:empty{display:none}
 .sv-tray .sv-shot{position:relative;width:54px;height:54px;border-radius:8px;overflow:hidden;

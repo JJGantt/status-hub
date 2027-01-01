@@ -78,7 +78,7 @@ struct HomeView: View {
                     }
                     ForEach(chat.recent) { m in
                         ThreadRow(text: m.text ?? "", user: m.role == "user", session: m.session_id != nil,
-                                  engine: m.role == "assistant" ? m.engine : nil)
+                                  engine: m.role == "assistant" ? m.engine : nil, pictures: m.attachments ?? [])
                             .id("msg\(m.id)")
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights["msg\(m.id)"] = $0 }
                             .edgesSeen("msg\(m.id)", any: $rowSeen, top: $topSeen)

@@ -11,6 +11,10 @@ struct HubImage: View {
     let path: String
     let caption: String
     var size: CGFloat = 13
+    /// The tallest it is drawn inline; nil takes the full width whatever the height.
+    var maxHeight: CGFloat? = nil
+    /// The hub may no longer hold it (a sent picture is kept 7 days): a 404 is then no failure.
+    var expires = false
     @State private var image: UIImage?
     @State private var failed = false
     @State private var open = false
@@ -21,6 +25,7 @@ struct HubImage: View {
             Group {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFit()
+                        .frame(maxHeight: maxHeight)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .onTapGesture { open = true }
                 } else if failed {
@@ -51,10 +56,21 @@ struct HubImage: View {
                     return
                 }
                 failed = true
+                if expires, case HubError.status(404) = error { return }   // logged by `Hub.requestFailed`
                 Hub.log("error", ["msg": "reply image \(path) did not load: \(String(describing: error).prefix(160))"])
             }
         }
         .fullScreenCover(isPresented: $open) { HubImageFull(path: path, preview: image) }
+    }
+}
+
+/// The pictures the user sent with a message, above their words; each opens full screen on a tap.
+struct SentPictures: View {
+    let names: [String]
+    var body: some View {
+        ForEach(Array(names.enumerated()), id: \.offset) { _, n in
+            HubImage(path: SaidPictures.path(n), caption: "", maxHeight: 90, expires: true)
+        }
     }
 }
 

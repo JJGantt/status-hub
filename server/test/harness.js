@@ -43,6 +43,7 @@ function fakeSupabase() {
       // Storage objects, for a test that sets `storage` to a Map (path -> body); otherwise there is no storage.
       const obj = api.storage && /^\/storage\/v1\/object\/(.+)$/.exec(u.pathname);
       if (obj && obj[1].startsWith('list/')) return res.end('[]');
+      if (obj && api.storage.down) { res.statusCode = 503; return res.end('{}'); }
       if (obj) {
         const has = api.storage.has(obj[1]);
         if (req.method === 'POST') api.storage.set(obj[1], body);

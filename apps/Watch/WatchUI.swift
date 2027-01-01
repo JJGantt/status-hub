@@ -629,6 +629,8 @@ struct ThreadRow: View {
     var session = false
     /// A reply a fallback engine wrote: amber on the API credits, blue on Codex, as on the web hub.
     var engine: String? = nil
+    /// Pictures the user sent with the words, by their names on the hub.
+    var pictures: [String] = []
 
     /// The tint a session's relayed reply wears on every surface (the web hub's .ai-msg-session text).
     private static let sessionTint = Color(red: 0.62, green: 0.89, blue: 0.83)
@@ -639,7 +641,13 @@ struct ThreadRow: View {
         let line = Markdown(text: text, size: user ? 12 : 13, weight: user ? .medium : .regular, fill: !user)
             .foregroundColor(user ? Ink.mine : session ? Self.sessionTint
                              : engine == "codex" ? Self.codexTint : engine == "credits" ? Self.creditsTint : .white)
-        if user { line.mine() } else { line }
+        if user {
+            VStack(alignment: .leading, spacing: 4) {
+                SentPictures(names: pictures)
+                if pictures.isEmpty || !text.isEmpty { line }
+            }
+            .mine()
+        } else { line }
     }
 }
 

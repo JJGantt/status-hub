@@ -99,6 +99,8 @@ struct Message: Decodable, Identifiable, Equatable {
     /// When the row was written: where a row arriving live goes in the thread (`Chat.take`). Postgres's
     /// own format, the same width on every row, so the strings compare in time order.
     var created_at: String? = nil
+    /// Pictures the user sent with a command, by their names on the hub.
+    var attachments: [String]? = nil
 }
 
 enum HubError: LocalizedError {
@@ -898,6 +900,11 @@ enum Hub {
         guard path != "/api/clientlog", !Task.isCancelled, !(error is CancellationError) else { return }
         if let e = error as? URLError, e.code == .cancelled { return }
         if case HubError.noToken = error { return }
+        // A picture the user sent is kept 7 days and its message longer: gone is its ordinary end.
+        if case HubError.status(404) = error, path.hasPrefix("/api/attachment?") {
+            log("sent-image-gone", ["path": path])
+            return
+        }
         let text = String(describing: error).prefix(120).description
         var fields: [String: Any] = ["method": method, "path": String(path.prefix(120)), "error": error]
         // No route while the app was out of front: watchOS denies a backgrounded app the network (`net`

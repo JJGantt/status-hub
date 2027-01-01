@@ -1,4 +1,4 @@
-// The full-screen image viewer: a tap on an inline image (`.md-img`, drawn by mdInline in shared.js)
+// The full-screen image viewer: a tap on an inline image (`data-img`, drawn by mdInline and sentImg in shared.js)
 // opens it fitted to the screen. Two fingers ANYWHERE on the screen zoom it about the point between
 // them, not only over the picture, because a wide strip leaves most of the screen black; one finger pans
 // it once zoomed. A tap off the picture closes it, and so does the X in the top corner, which is the only

@@ -6,7 +6,7 @@
 //      Listening / Transcribing / Thinking, then each tool call WITH its arguments as it runs.
 // Tool-call rows (role='tool') are surfaced ONLY in the activity bar, never in the conversation
 // thread. All skipped on the TV wall (no mic; it renders the conversation itself via tv.js).
-import { esc, md, localNowNaive, liveStream, KIOSK, holdReload, threadScroll, reportPageError } from './shared.js';
+import { esc, md, sentImg, attachmentUrl, localNowNaive, liveStream, KIOSK, holdReload, threadScroll, reportPageError } from './shared.js';
 import { placeAt, checkOrder } from './threadorder.js';
 import { rememberSpoken } from './speakback.js';
 import { voiceSendMs } from './voicesend.js';
@@ -1414,9 +1414,7 @@ function initCard() {
     // has no text — the thumbnails ARE the bubble, so no typing caret for it.
     const local = Array.isArray(row.localImages) ? row.localImages : [];
     const atts = Array.isArray(row.attachments) ? row.attachments : [];
-    const imgs = local.length
-      ? local.map((u) => '<img src="' + u + '" alt="" loading=lazy>').join('')
-      : atts.map((p) => '<img src="/api/attachment?path=' + encodeURIComponent(p) + '" alt="" loading=lazy>').join('');
+    const imgs = (local.length ? local : atts.map(attachmentUrl)).map(sentImg).join('');
     let inner = (local.length || atts.length) ? '<div class=ai-msg-imgs>' + imgs + '</div>' : '';
     // A reply is markdown (`md`); the user's own words are shown as typed.
     if (t) inner += '<div class=ai-msg-text>' + (side === 'assistant' ? md(t) : esc(t).replace(/\n/g, '<br>')) + '</div>';

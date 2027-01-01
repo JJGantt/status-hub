@@ -595,15 +595,18 @@ document.addEventListener('click', (e) => {
   window.__openHandoff(id);
 }, true);
 
-// A tap on an inline image opens it in the full-screen viewer (imgview.js). Caught in the capture phase
-// so the card the reply sits in never also takes the tap as its own.
+// A tap on an inline image, one in a reply or one the user sent (`sentImg`), opens it in the full-screen viewer
+// (imgview.js). Caught in the capture phase so the card it sits in never also takes the tap as its own.
 document.addEventListener('click', (e) => {
-  const fig = e.target.closest && e.target.closest('.md-img[data-img]');
+  const fig = e.target.closest && e.target.closest('[data-img]');
   if (!fig) return;
   e.preventDefault();
   e.stopPropagation();
   openImage(fig.dataset.img);
 }, true);
+// A picture the user sent, as a thumbnail that opens: `src` is the hub's `/api/attachment` or the page's own blob.
+export const sentImg = (src) => `<span class="sent-img" role="button" data-img="${esc(src)}"><img src="${esc(src)}" alt=""></span>`;
+export const attachmentUrl = (name) => '/api/attachment?path=' + encodeURIComponent(name);
 // A tap on an inline player plays it; the card the reply sits in never also takes the tap as its own.
 document.addEventListener('click', (e) => {
   if (e.target.closest && e.target.closest('.md-audio')) e.stopPropagation();

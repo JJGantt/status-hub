@@ -1833,6 +1833,13 @@ a plain link. The route refuses any name that is not flat `name.ext` with a rast
 answers with `nosniff` and a sandboxing CSP, because it is served on the authenticated origin. SVG is
 refused at upload: the watch cannot decode it and it can carry script.
 
+**Pictures he sent** open the same way on every surface. They are in the `voice-attachments` bucket, served by
+`/api/attachment?path=` and deleted after 7 days (404 from then on). A command to the hub carries their names in
+`attachments`; a session's transcript carries a line, `[Jared attached a picture: <path> — read it now.]`, whose file
+names are the same names, and `saidHtml` (cards/repos.js) and the watch's `SaidPictures.split` turn that line back into
+pictures. Pages draw each with `sentImg` (`shared.js`), and the tap handler takes anything with `data-img`, so an image
+drawn without it does not open. The watch draws them with `SentPictures` (`HubImage.swift`).
+
 A WebP goes to the watch as a still: its first frame, as JPEG (PNG when it has transparency), at most
 1400 px either way. The watch failed to decode an animated one (108 frames, 7.5 MB, build 274). The route
 picks by request: signed in by header rather than cookie, and an `Accept` that does not name `image/webp`.

@@ -165,10 +165,14 @@ describe('its row in the session on the phone', opts, () => {
   });
 
   test("an agent's own agent is a row in its box", async () => {
-    await js(`void (${box('live')}.scrollTop = 1e6)`);
+    // Steps land after he scrolled to the end and before the browser has said so: the view follows them all the same.
+    await sleep(100);
+    await js(`void (window.__hold = (e) => e.stopImmediatePropagation(), window.addEventListener('scroll', window.__hold, true), ${box('live')}.scrollTop = 1e6)`);
     await send('live', [{ n: 403, state: 'tool', text: 'Agent {}', call: 'toolu_kid' }], 403);
     await send('kid', steps(1, 2, 'inner'), 2, { parent: 'live' });
     await until(`!!${box('live')}.querySelector('[data-agent="kid"]')`, 'the nested row');
+    assert.ok(await js(atEnd(box('live'))), 'it is on screen');
+    await js(`window.removeEventListener('scroll', window.__hold, true)`);
     await tap(head('kid'));
     await until(`${box('kid')} && /inner 2/.test(${box('kid')}.textContent)`, 'the nested steps');
     await send('kid', [], 2, { parent: 'live', state: 'done', ended: at(0) });
@@ -191,13 +195,14 @@ describe('its row in the session on the phone', opts, () => {
     await js(`(()=>{ window.__fetch = window.fetch; window.fetch = () => new Promise(() => {});
       window.__took = new Promise((done) => { let t0 = 0; document.addEventListener('pointerdown', () => { t0 = performance.now(); }, { once: true, capture: true });
         new MutationObserver((_, o) => { if (t0 && ${box('done')}) { o.disconnect(); done(performance.now() - t0); } }).observe(${row('done')}, { subtree: true, childList: true }); }); })()`);
-    await tap(head('done'));
-    const ms = await js('window.__took');
-    assert.ok(ms < 100, `opened in ${ms} ms`);
-    assert.ok(await js(`!!${box('done')}.querySelector('.ai-caret')`), 'shows it is being read');
-    for (let i = 0; i < 4; i++) await tap(head('done'));
-    assert.equal(await js(`!!${box('done')}`), true, 'five taps leave it open');
-    await js('window.fetch = window.__fetch');
+    try {
+      await tap(head('done'));
+      const ms = await js('window.__took');
+      assert.ok(ms < 100, `opened in ${ms} ms`);
+      assert.ok(await js(`!!${box('done')}.querySelector('.ai-caret')`), 'shows it is being read');
+      for (let i = 0; i < 4; i++) await tap(head('done'));
+      assert.equal(await js(`!!${box('done')}`), true, 'five taps leave it open');
+    } finally { await js('window.fetch = window.__fetch'); }
   });
 
   test('a read that failed offers Retry, which reads it', async () => {

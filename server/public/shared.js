@@ -190,7 +190,7 @@ export const heatPick = (s, key) =>
 // sibling of the box, not a child, because `syncKeyed` removes every child without a key. None on the
 // kiosk, which nobody touches.
 export function threadScroll(el, { lands = () => true } = {}) {
-  let following = true, own = null, depth = 0, end = true;
+  let following = true, own = null, depth = 0, end = true, seen = el.scrollTop;
   // A row can hold a thread of its own (an open agent), whose rows are not this one's.
   el.dataset.thread = '';
   const rowsOf = () => [...el.querySelectorAll('[data-key]')].filter((n) => n.parentElement.closest('[data-thread]') === el);
@@ -206,16 +206,20 @@ export function threadScroll(el, { lands = () => true } = {}) {
     }
     if (jump.hidden === want) jump.hidden = !want;
   };
-  el.addEventListener('scroll', () => {
+  // Where the view was scrolled to. Read again before a change too: the scroll event comes a frame after the scroll,
+  // and a message landing in between must see the view where it is.
+  const moved = () => {
+    if (el.scrollTop === seen) return;
+    seen = el.scrollTop;
     end = atEnd();
-    showJump();
     if (own !== null && Math.abs(el.scrollTop - own) < 2) return;   // the page's own move, not the user's
     own = null;
     following = end;
-  }, { passive: true });
+  };
+  el.addEventListener('scroll', () => { moved(); end = atEnd(); showJump(); }, { passive: true });
   const set = (top) => {
     el.scrollTop = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, Math.round(top)));
-    own = el.scrollTop;
+    own = seen = el.scrollTop;
     end = atEnd();
     showJump();
   };
@@ -257,6 +261,7 @@ export function threadScroll(el, { lands = () => true } = {}) {
   // the end keeps to it, and one of them taking the newest message's place is not a new message.
   function change(fn, { land: force = false, stay = false } = {}) {
     if (depth) return fn();
+    moved();
     const rested = stay && following && atEnd(), had = stay && new Set(rowsOf().map((n) => n.dataset.key));
     const { top, bottom } = el.getBoundingClientRect();
     // The first row on screen, or the open thread among them: that is what is being read.

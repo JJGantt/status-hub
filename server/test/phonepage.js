@@ -28,9 +28,10 @@ const js = async (expression) => {
   if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails.exception || r.exceptionDetails));
   return r.result.value;
 };
+let tapped = null;   // the last tap and what was under it, for a wait that fails after one that missed
 async function until(expression, what) {
   for (let i = 0; i < 100; i++) { if (await js(expression)) return; await sleep(50); }
-  assert.fail('never happened: ' + what + '\n' + await js('document.getElementById("repospane").innerHTML.slice(0,1500)'));
+  assert.fail('never happened: ' + what + (tapped ? `; the last tap, on ${tapped.sel}, was over ${tapped.over}` : '') + '\n' + await js('document.getElementById("repospane").innerHTML.slice(0,1500)'));
 }
 /** Waits until `sel` is under its own middle and has stopped moving (a pane sliding into place takes the tap as part of the slide). */
 async function still(sel) {
@@ -46,7 +47,8 @@ async function still(sel) {
 }
 const touch = (type, x, y) => cdp('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
 const middle = (sel) => js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
-async function tap(sel) { const p = await middle(sel); await touch('touchStart', p.x, p.y); await touch('touchEnd'); }
+const over = (p) => js(`(()=>{const e=document.elementFromPoint(${p.x},${p.y});return e?e.outerHTML.slice(0,120):'nothing'})()`);
+async function tap(sel) { const p = await middle(sel); tapped = { sel, over: await over(p) }; await touch('touchStart', p.x, p.y); await touch('touchEnd'); }
 
 /** Runs `work` and says what held the page's thread over 50 ms in it, by Chrome's own trace: each task's length and the longest things inside it. */
 async function holding(work) {

@@ -238,6 +238,10 @@ struct RootView: View {
         // A rewind's words, over whatever page is showing: the grab came from a control, not a page.
         .sheet(item: $rewind.shown) { RewindSheet(shown: $0) }
         .sheet(isPresented: $door) { DoorSheet() }
+        #if targetEnvironment(simulator)
+        // `-handoff <id>` at launch: the handoff screen on that ask, for `tests/run-handoff-tap.sh`.
+        .fullScreenCover(item: .constant(UserDefaults.standard.string(forKey: "handoff").map { HandoffID(id: $0) })) { HandoffView(id: $0.id) }
+        #endif
         // Press and hold turns an amber recording red, and throws a red one away, on home and in a
         // session alike (`CommandBorder.hold`). Only on
         // home does a hold with nothing recording START one (locked): in a session a follow-up is only

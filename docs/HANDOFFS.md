@@ -57,7 +57,7 @@ any other (data-layer `docs/HANDOFFS.md`).
 | phone, Mac targets | `mac-screen` and `mac-chrome` open the session's **Mac** view, the same live whole screen as the session bar's monitor button (`public/screen.js`, docs/SCREEN.md). Opening it from the ask puts the ask's app or tab in front on the Mac; the handoff adds nothing else to it: no framing, no Done or Cancel, no limit on where he taps. His input there counts against the open ask (data-layer `shareInput`), which nudges the session to look, and the session closes the ask itself |
 | phone, tap screen | `public/handoff.js`, drawn inside the tab: the whole screen, framed at first on the part that matters; one finger pans, never past the screenshot's edges, two pinch to zoom, a tap that did not move clicks there; the box and Type to type; Enter, Tab, Refresh, Cancel, Done |
 | browser | `/handoff/:id`, the same tap screen as a page; with no sessions pane (the kiosk) a notification draws it over everything |
-| watch | the session page's card (`handoffCard` in `SessionsView.swift`; the notification opens the session); full screen in `HandoffView.swift`: tap to click, the crown zooms, a drag pans, a double tap fits, buttons for keyboard, Enter, Refresh, Cancel, Done |
+| watch | the session page's card (`handoffCard` in `SessionsView.swift`; the notification opens the session); full screen in `HandoffView.swift`: touching the picture aims, the Click button clicks (below) |
 
 **He starts on the part that matters.** The agent captures the whole screen (`mac-screen` and
 `mac-chrome`: the display the app is on, with the app brought to the front; `pi-browser`: the
@@ -70,6 +70,19 @@ has no room for that, so `image` is the focus cropped out (`cropPng`), and its e
 A tap is sent as fractions (0-1) of the picture it was made on, so it lands in the same place whatever
 size the picture is drawn at: the phone's carry `full` (fractions of `full_image`), the watch's do not
 (fractions of `image`).
+
+**On the watch a touch aims and a button clicks.** A fingertip covers far more of that display than a tick box does. The picture is
+a still one (a new one comes only after an action), over the whole display with no bars. A tap puts a target on
+it; a drag moves the target by as much as the finger moved, wherever the finger is, so the finger never covers it; the crown
+zooms in on it (1-6x), and zoomed in the picture scrolls along with it, so there is no separate pan. **Click**, there only with a target
+placed, clicks that spot. The `…` button opens the rest: Type, Enter, Whole screen / Crop, Refresh, Done, Cancel, and Close, which
+leaves the ask waiting. Both go while the target is dragged. The geometry is `HandoffAim` (`apps/tests/run-handoff-aim.sh`);
+`apps/tests/run-handoff-tap.sh` works the controls in the simulator against a stand-in hub.
+
+The click lands on what he was looking at, or nowhere. It carries the `seq` of the picture the target was aimed on; one that replaced
+it counts only after 0.7 s on screen. The agent refuses it when that picture no longer matches the screen, overall or right around
+the spot (data-layer `docs/HANDOFFS.md`), and sends the screen as it is now. The hub ships the row's `taps`, which only a click that was made moves: made,
+the target goes and the watch plays its success tap; refused, it plays the failure one and the target stays on the new picture.
 
 **Where his typing will go.** With every Mac screenshot the agent reads the focused field (`typing_into`,
 data-layer `docs/HANDOFFS.md`); the tap screen outlines it on the picture (blue for a password field, green

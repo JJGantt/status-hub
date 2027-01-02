@@ -1421,7 +1421,7 @@ the server has to name it. A plain `Hub.log` is only for a retry or fallback alr
   again when the app returns to an unread session left open) and `read-failed` (`Chat.sendRead`, whose mark
   is owed until it goes through and sent again when the app returns: `OwedReads`, cases in
   `apps/tests/run-owed-reads.sh`). The handoff screen's lines do the same (`HandoffMiss`, cases in
-  `apps/tests/run-handoff-miss.sh`): a tap that did not go loses its ring and is never sent again by itself,
+  `apps/tests/run-handoff-miss.sh`): a click that did not go leaves its target placed, with a failure haptic, and is never sent again by itself,
   because it would click the real screen with nobody looking. Its card's thumbnail is `thumbnail-deferred`
   (`warn`) and loads again when the app turns `active`.
 - **A 5xx is not reported from the watch**: the hub reported it when it answered (HUB-INTERNALS § 6f).

@@ -181,7 +181,8 @@ since its viewer was cut off.
   phone judges each scroll by the Mac's picture around the finger, before it and 0.9 s after (`differs` in
   `screen.js`: a scroll changes the picture all the way down, the pointer and a lit-up row only a strip or
   two), and two fingers by whether the picture moved. One is ordinary, the end of a list, so all are counted
-  (`phone_stats.gestures`) and three in a row are reported, once per share. A scroll that only lights up
+  (`phone_stats.gestures`) and three in a row are reported, once per share, with how
+  far each scrolled and where it started (a page that fits the screen, such as a sign-in form, has nothing to scroll). A scroll that only lights up
   rows without moving them can still pass as working.
 - A screen exists on one machine, so there is no fallback machine.
 

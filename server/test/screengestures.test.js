@@ -307,7 +307,9 @@ test('scrolls that move nothing are reported, once, on the third in a row, and c
   for (let i = 0; i < 2; i++) { await swipe(p, 0, -40); await sleep(1100); }
   const said = await js(told);
   assert.equal(said.length, 1, JSON.stringify(said));
-  assert.match(said[0], /3 gestures in a row changed nothing, the last a scroll: .*zoom 1\.00/);
+  const [head, how] = said[0].split('\n');
+  assert.match(head, /3 gestures in a row changed nothing, the last a scroll: .*zoom 1\.00/);
+  assert.match(how, /^(scroll 0,-?[1-9]\d* at 0\.\d\d,0\.\d\d(; )?){3} \(/);
   await js(close);
   await until('!!window.__mac.stats', 'the end report');
   const g = (await mac('stats')).gestures;

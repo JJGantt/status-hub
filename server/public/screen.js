@@ -231,7 +231,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   // list does not also slide it sideways.
   function startScroll(x, y, dx, dy) {
     const from = at(x, y);
-    scroll = { from, up: Math.abs(dy) >= Math.abs(dx), dx: 0, dy: 0, due: false, before: from && look(from) };
+    scroll = { from, up: Math.abs(dy) >= Math.abs(dx), dx: 0, dy: 0, sent: { x: 0, y: 0 }, due: false, before: from && look(from) };
     if (from) showMark(from);
   }
   function addScroll(dx, dy) {
@@ -246,6 +246,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       // point a frame, and dropping that would scroll nothing at all.
       const x = Math.round(g.dx), y = Math.round(g.dy);
       g.dx -= x; g.dy -= y;
+      g.sent.x += x; g.sent.y += y;
       if (x || y) send({ t: 'scroll', ...(g.from || {}), dx: x, dy: y });
     });
   }
@@ -256,7 +257,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     const id = shareId;
     setTimeout(() => {
       const after = alive && id === shareId && !linkDown && look(g.from);
-      if (after) worked('scroll', differs(g.before, after));
+      if (after) worked('scroll', differs(g.before, after), `scroll ${g.sent.x},${g.sent.y} at ${g.from.x.toFixed(2)},${g.from.y.toFixed(2)}`);
     }, LOOK_MS);
   }
 
@@ -266,16 +267,19 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   // in the end report and only STILL_MAX in a row, him trying again and again, is raised.
   const LOOK_MS = 900, LOOK_W = 160, LOOK_H = 120, STILL_MAX = 3;
   const lens = document.createElement('canvas'); lens.width = LOOK_W; lens.height = LOOK_H;
-  let did, stillRun, stillTold;
-  function resetDid() { did = { scroll: 0, scroll_still: 0, pan: 0, pan_still: 0 }; stillRun = 0; stillTold = false; }
+  let did, stillRun, stillTold, stills;
+  function resetDid() { did = { scroll: 0, scroll_still: 0, pan: 0, pan_still: 0 }; stillRun = 0; stillTold = false; stills = []; }
   resetDid();
-  function worked(kind, yes) {
+  // `how` is what a still gesture was: three the same way near an edge are the end of a page, three in the
+  // middle of one that scrolls are a fault. It goes on the report's second line, since the first groups incidents.
+  function worked(kind, yes, how = kind) {
     did[kind]++;
-    if (yes) { stillRun = 0; return; }
+    if (yes) { stillRun = 0; stills = []; return; }
+    stills.push(how);
     did[`${kind}_still`]++;
     if (++stillRun < STILL_MAX || stillTold) return;
     stillTold = true;
-    console.error(`[screen] ${stillRun} gestures in a row changed nothing, the last a ${kind}: ${JSON.stringify(did)}, zoom ${(s / fitScale()).toFixed(2)}, share ${shareId}`);
+    console.error(`[screen] ${stillRun} gestures in a row changed nothing, the last a ${kind}: ${JSON.stringify(did)}, zoom ${(s / fitScale()).toFixed(2)}, share ${shareId}\n${stills.join('; ')} (points scrolled, at the fraction of the screen)`);
   }
   // The Mac's picture in the 320x240 pixels around a point, at half size.
   function look(p) {

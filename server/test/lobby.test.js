@@ -3,7 +3,7 @@
 // the code is fresh; the winner is the first arrival.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { judgeArrival, summarize, message, approachLeads, OPEN_S, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay, earlierRace, missedApproach, VALID_MS, LEFT_HOME_MS } = require('../lib/lobby');
+const { judgeArrival, summarize, message, approachLeads, OPEN_S, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay, earlierRace, phoneDuring, missedApproach, VALID_MS, LEFT_HOME_MS } = require('../lib/lobby');
 
 const t0 = Date.parse('2026-11-28T03:00:00Z');
 const race = { id: 'r1', created_at: new Date(t0).toISOString(), reason: 'test' };
@@ -132,4 +132,16 @@ test('a race with no report says whether one for the same door just before it wa
   assert.equal(earlierRace(second, races, [{ race_id: 'n', at: at(22) }]).opened_s_before, null);
   assert.equal(earlierRace({ ...second, created_at: at(90) }, races), null);
   assert.equal(earlierRace(second, [second]), null);
+});
+
+test('an unreported race says whether the phone was online, how near the door he came, and whether he was already in', () => {
+  const pin = { lat: 30.3260, lng: -81.5758 };
+  const iso = (s) => new Date(t0 + s * 1e3).toISOString();
+  const fix = (t, north) => [t, pin.lat + north / 110540, pin.lng, 4];
+  const chunks = [{ started_at: iso(-10), received_at: iso(21), fixes: [fix(0, 1), fix(15, 30), fix(29, 9)] },
+    { started_at: iso(20), received_at: iso(51), fixes: [fix(1, 3), fix(20, 40)] }];
+  assert.deepEqual(phoneDuring(race, { chunks, pin, rides: [{ started_at: iso(40), outcome: 'down' }, { started_at: iso(60), outcome: 'unlocked' }],
+    reports: [{ at: iso(-30) }] }),
+  { uploads: 2, last_upload_s: 51, nearest: { m: 3, at_s: 21, accuracy_m: 4 }, ride_up_s: 60, last_report_s_before: 30 });
+  assert.deepEqual(phoneDuring(race, {}), { uploads: 0, last_upload_s: null, nearest: null, ride_up_s: null, last_report_s_before: null });
 });

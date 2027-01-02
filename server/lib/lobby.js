@@ -124,6 +124,32 @@ function earlierRace(race, races = [], arrivals = []) {
     opened_s_before: opened.length ? seconds(Math.min(...opened)) : null };
 }
 
+// How far apart two positions are, in metres (a flat approximation, good at this size).
+const metres = (a, b) => Math.hypot((a.lat - b.lat) * 110540, (a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180));
+/**
+ * What the phone was doing while `race` went unreported, for the error's context. `chunks` are home_trace rows
+ * from the race on (`fixes` are [t, lat, lng, accuracy, ...], t in seconds from started_at), `rides` the elevator
+ * rides since, `pin` the door's { lat, lng }, `reports` the lobby_events `arrive` rows before it, newest first.
+ * Seconds count from the race's start. `uploads` above 0 means the phone had a network; `nearest` is how close he
+ * came to the door and when; `ride_up_s` set means he was already in, where the phone may have no signal;
+ * `last_report_s_before` says when the automation last worked.
+ */
+function phoneDuring(race, { chunks = [], rides = [], pin = null, reports = [] }) {
+  const t0 = Date.parse(race.created_at);
+  const after = (iso) => Math.round((Date.parse(iso) - t0) / 1000);
+  let nearest = null;
+  for (const c of chunks) for (const [t, lat, lng, accuracy] of c.fixes || []) {
+    const s = Math.round((Date.parse(c.started_at) + t * 1000 - t0) / 1000);
+    if (!pin || s < 0) continue;
+    const m = Math.round(metres({ lat, lng }, pin));
+    if (!nearest || m < nearest.m) nearest = { m, at_s: s, accuracy_m: accuracy };
+  }
+  const uploads = chunks.map((c) => after(c.received_at)).filter((s) => s >= 0);
+  const up = rides.filter((r) => !['down', 'not_ride'].includes(r.outcome) && after(rideAt(r)) >= 0).map((r) => after(rideAt(r)));
+  return { uploads: uploads.length, last_upload_s: uploads.length ? Math.max(...uploads) : null, nearest,
+    ride_up_s: up.length ? Math.min(...up) : null, last_report_s_before: reports.length ? -after(reports[0].at) : null };
+}
+
 // A trip out at least this long is one he came back into the building from; a shorter one may have been to
 // the mailboxes, passing no lobby door from outside.
 const TRIP_MS = 10 * 60e3;
@@ -142,4 +168,4 @@ function missedApproach(ride, rides = [], approaches = []) {
   return !approaches.some((a) => Date.parse(a.at) <= up && up - Date.parse(a.at) < TRIP_MS);
 }
 
-module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, OPEN_S, SHARED_LEAD_S, LEFT_HOME_MS, RACE_BUSY_MS, message, judgeArrival, summarize, approachLeads, leavingHome, wentDown, raceUnderWay, NEAR_MS, earlierRace, missedApproach };
+module.exports = { PATHS, DOORS, CODEWORD, VALID_MS, OPEN_S, SHARED_LEAD_S, LEFT_HOME_MS, RACE_BUSY_MS, message, judgeArrival, summarize, approachLeads, leavingHome, wentDown, raceUnderWay, NEAR_MS, earlierRace, phoneDuring, missedApproach };

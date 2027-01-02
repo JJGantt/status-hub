@@ -100,11 +100,13 @@ test('a race the phone never reports is an error that names its door and the rac
   const h = await hub({ rides: [{ started_at: ago(3600), outcome: 'down' }] });
   await h.approach({});
   mock.timers.tick(90e3);
-  await new Promise((r) => setImmediate(() => setImmediate(r)));
+  for (let i = 0; i < 200 && !report.mock.calls.length; i++) await new Promise((r) => setImmediate(r));
   const [msg, opts] = report.mock.calls.at(-1).arguments;
   assert.match(msg, /no phone report came back/);
   assert.equal(opts.service, 'status-hub:lobby');
   assert.equal(opts.context.door, 'main');
   assert.equal(opts.context.earlier, null);
+  assert.equal(opts.context.phone.uploads, 0);   // the phone's own state goes with it: nothing came from it here
+  assert.equal(opts.context.phone.error, undefined);
   await h.close();
 });

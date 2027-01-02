@@ -195,6 +195,10 @@ door and then reports it.
   mean the door stayed shut.
 - A race with a path sent and no report within 90 s is reported as a failure, with the race for the same door in the
   minute before it and when that one was reported opened (`earlierRace`).
+  Its context's `phone` (`phoneDuring`) is what the phone was doing meanwhile: near-home trace chunks that arrived
+  (`uploads`, above 0 means it had a network), how near the door he came and when (`nearest`), a ride up since
+  (`ride_up_s`: he was already in, and the phone may have had no signal) and how long since the automation last
+  reported any race (`last_report_s_before`).
 - `GET /api/lobby/races`: the last 10 races (winner, each path's send result and arrival), shown in the
   elevator page's Lobby section.
 
@@ -308,6 +312,12 @@ add new arrivals, above all one that went wrong.
   Back from a few minutes outside, the GPS race started at 3:46:55 and the phone reported it opened at 3:47:14. He stood
   at the foot of the steps from about 3:47:02 to 3:47:20, so the climb raced again at 3:47:22, and that race's email
   was never reported. Whether the door opened the second time is not known. This walk is not in `recorded-walks.txt` yet.
+- **Three races in one day with no report** (Jan 2, 12:34 and 12:59 PM; `home_trace`, `lobby_approaches`). North was
+  raced at 12:33:26 and reported opened 24.4 s later; the main race at 12:34:21 (trigger `car`) started as he was
+  already riding up, and a phone in the elevator may have no signal. At 12:58:59 (south) and 12:59:36 (main) he was walking back
+  from the lot and passed within 3 m of each pin, 21 s and 8 s after its race started, without going in. The phone was uploading its
+  trace throughout, so it had a network; both emails went, and neither was reported. Whether the automation started
+  is not known: that needs its `started` step. Three of the seven races from Dec 31 to Jan 2 were reported.
 - **Firing on the steps alone** would mean standing at the door for the whole unlock delay (likely 15-25 s),
   since the steps end at the door. So it is the second race, behind the other two, not a replacement.
 

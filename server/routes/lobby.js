@@ -9,7 +9,7 @@
 // race shows which path won and how long each took.
 const express = require('express');
 const ops = require('../lib/report');
-const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, approachLeads, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay, NEAR_MS, earlierRace } = require('../lib/lobby');
+const { DOORS, LEFT_HOME_MS, message, judgeArrival, summarize, approachLeads, SHARED_LEAD_S, RACE_BUSY_MS, leavingHome, wentDown, raceUnderWay, NEAR_MS, earlierRace, phoneDuring } = require('../lib/lobby');
 const gmail = require('../lib/gmail');
 
 // A race nobody's phone reported within this long, with at least one path sent, is a failure: the
@@ -61,6 +61,22 @@ module.exports = function (ctx) {
     }
   }
 
+  // What the phone was doing during a race it never reported (lib/lobby.js phoneDuring). A failed read goes in
+  // its place, so the no-report error is raised either way.
+  async function phoneState(race) {
+    try {
+      const at = encodeURIComponent(race.created_at);
+      const since = new Date(Date.parse(race.created_at) - 30e3).toISOString();   // a chunk spans 30 s
+      const [chunks, rides, pins, reports] = await Promise.all([
+        sb(`home_trace?select=started_at,received_at,fixes&started_at=gte.${since}&order=started_at`),
+        sb(`elevator_rides?select=at,started_at,outcome&started_at=gte.${at}`),
+        setting('lobby_entrances'),
+        sb(`lobby_events?select=at&kind=eq.arrive&at=lt.${at}&order=at.desc&limit=1`),
+      ]);
+      return phoneDuring(race, { chunks, rides, pin: (pins ? JSON.parse(pins) : {})[race.door || 'main'] || null, reports });
+    } catch (e) { return { error: String(e.message || e).slice(0, 300) }; }
+  }
+
   // A race started (realtime INSERT on lobby_races, or the POST below): send the hub's paths, then check
   // that the phone reported one. Started is remembered so the POST and its own realtime echo send once.
   const started = new Set();
@@ -85,7 +101,7 @@ module.exports = function (ctx) {
           const near = await sb(`lobby_races?select=id,created_at,reason,door&created_at=gte.${since}&created_at=lte.${encodeURIComponent(race.created_at)}`);
           const arrivals = near.length ? await sb(`lobby_events?select=at,race_id&kind=eq.arrive&race_id=in.(${near.map((r) => r.id).join(',')})`) : [];
           report(`Lobby door race ${race.id} (${race.reason || 'no reason'}): messages went out and no phone report came back in ${NO_ARRIVAL_MS / 1000}s`,
-            { door: race.door || 'main', started: race.created_at, earlier: earlierRace(race, near, arrivals) });
+            { door: race.door || 'main', started: race.created_at, earlier: earlierRace(race, near, arrivals), phone: await phoneState(race) });
         }
       } catch (e) { console.error('[lobby] checking a race for an arrival failed:', e); report(`Checking lobby race ${race.id} failed: ${e.message || e}`); }
     }, NO_ARRIVAL_MS);

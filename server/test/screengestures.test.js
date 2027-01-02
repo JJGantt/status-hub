@@ -21,13 +21,14 @@ const MAC = `(() => {
   setInterval(draw, 30); draw();
   mac.got = (m) => {
     mac.sent.push({ ...m, seen: performance.now() });
+    if (m.first) mac.ch.onmessage({ data: JSON.stringify({ t: 'over', app: 'Google Chrome', menu: mac.stuck }) });
     const l = mac.list, x = m.x * 1280, y = m.y * 800;
     if (m.t === 'scroll' && !mac.stuck && x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h) mac.at = Math.min(Math.max(mac.at - m.dy, 0), 1300);
   };
   window.RTCPeerConnection = class extends EventTarget {
     constructor() { super(); this.iceGatheringState = 'complete'; this.connectionState = 'new'; }
     addTransceiver() { return {}; }
-    createDataChannel() { return this.ch = { readyState: 'open', send: (s) => { const m = JSON.parse(s); if (m.t === 'bye') this.ch.onclose && this.ch.onclose(); else mac.got(m); } }; }
+    createDataChannel() { return mac.ch = this.ch = { readyState: 'open', send: (s) => { const m = JSON.parse(s); if (m.t === 'bye') this.ch.onclose && this.ch.onclose(); else mac.got(m); } }; }
     async createOffer() { return { type: 'offer', sdp: 'v=0' }; }
     async setLocalDescription(d) { this.localDescription = d; }
     async setRemoteDescription() {
@@ -35,7 +36,7 @@ const MAC = `(() => {
       this.ch.onmessage({ data: JSON.stringify({ t: 'display', w: 1280, h: 800 }) });
       this.ontrack({ track: c.captureStream(30).getVideoTracks()[0] });
     }
-    async getStats() { return new Map(); }
+    async getStats() { return new Map([['v', { type: 'inbound-rtp', kind: 'video', framesDecoded: 2, bytesReceived: 900, packetsLost: 0 }]]); }
     close() {}
   };
   // The phone's keyboard covers the page: the layout stays, the visual viewport shrinks (and can pan).
@@ -309,9 +310,11 @@ test('scrolls that move nothing are reported, once, on the third in a row, and c
   assert.equal(said.length, 1, JSON.stringify(said));
   const [head, how] = said[0].split('\n');
   assert.match(head, /3 gestures in a row changed nothing, the last a scroll: .*zoom 1\.00/);
-  assert.match(how, /^(scroll 0,-?[1-9]\d* at 0\.\d\d,0\.\d\d(; )?){3} \(/);
+  assert.match(how, /^(scroll 0,-?[1-9]\d* at 0\.\d\d,0\.\d\d over a menu of Google Chrome(; )?){3} \(/);
   await js(close);
   await until('!!window.__mac.stats', 'the end report');
-  const g = (await mac('stats')).gestures;
+  const end = await mac('stats'), g = end.gestures;
+  for (const k of ['asked', 'answered', 'connected']) assert.ok(end.steps[k] >= 0, `${k}: ${JSON.stringify(end.steps)}`);
+  assert.deepEqual(end.at_first, { frames: 2, bytes: 900, lost: 0 });
   assert.deepEqual(g, { scroll: 5, scroll_still: 4, pan: 0, pan_still: 0 });
 });

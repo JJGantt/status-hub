@@ -130,11 +130,14 @@ module.exports = function ({ gated, sb, sbInsert, sbWrite, rowSigner }) {
         const median = xs[Math.floor(xs.length / 2)];
         if (s.first_picture_ms > 3 * median) {
           const msg = `[screen] share ${id} took ${s.first_picture_ms} ms to its first picture, against a median of ${median} ms over the last ${xs.length}`;
+          // On a second line, since the first groups incidents. Counters from the phone, passed on by shape only.
+          const nums = (o) => Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^[a-z]{1,12}$/.test(k) && Number.isFinite(v)).map(([k, v]) => `${k} ${v}`).join(', ') || 'not sent';
+          const how = `\nms from the ask: ${nums(s.steps)}; by the first picture: ${nums(s.at_first)}`;
           // A share asked for while this process was still starting (sockets reconnecting, ffmpeg warming)
           // timed the restart, not the share: counted as an occurrence, raised only if it keeps happening.
           const askedAfterStart = process.uptime() * 1000 - s.first_picture_ms;
-          if (askedAfterStart < STARTUP_MS) console.warn(`${msg}, asked ${Math.round(askedAfterStart / 1000)}s after the hub started`);
-          else console.error(msg);
+          if (askedAfterStart < STARTUP_MS) console.warn(`${msg}, asked ${Math.round(askedAfterStart / 1000)}s after the hub started${how}`);
+          else console.error(msg + how);
         }
       }
     } catch (e) { console.error(`[screen] could not compare share ${id} with its history: ${e.message || e}`); }

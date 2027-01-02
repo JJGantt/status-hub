@@ -185,7 +185,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
 
   // ---- touches -----------------------------------------------------------------------------------
   const pts = new Map();
-  let tapAt = null, press = null, two = null, held = null, dragging = null, scroll = null;
+  let tapAt = null, press = null, two = null, held = null, dragging = null, scroll = null, lastScroll = null;
   // A touch on the picture or a button must not take the focus from the box, which would close the keyboard
   // each time he taps another field on the Mac.
   const keepFocus = (e) => { if (!(e.target.closest && e.target.closest('button'))) e.preventDefault(); };
@@ -231,7 +231,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
   // list does not also slide it sideways.
   function startScroll(x, y, dx, dy) {
     const from = at(x, y);
-    scroll = { from, up: Math.abs(dy) >= Math.abs(dx), dx: 0, dy: 0, sent: { x: 0, y: 0 }, due: false, before: from && look(from) };
+    scroll = lastScroll = { from, over: '', first: true, up: Math.abs(dy) >= Math.abs(dx), dx: 0, dy: 0, sent: { x: 0, y: 0 }, due: false, before: from && look(from) };
     if (from) showMark(from);
   }
   function addScroll(dx, dy) {
@@ -247,7 +247,8 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       const x = Math.round(g.dx), y = Math.round(g.dy);
       g.dx -= x; g.dy -= y;
       g.sent.x += x; g.sent.y += y;
-      if (x || y) send({ t: 'scroll', ...(g.from || {}), dx: x, dy: y });
+      // The first step asks the Mac what it is over, which comes back as `over`.
+      if (x || y) { send({ t: 'scroll', ...(g.from || {}), dx: x, dy: y, ...(g.first ? { first: true } : {}) }); g.first = false; }
     });
   }
   function endScroll() {
@@ -257,7 +258,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     const id = shareId;
     setTimeout(() => {
       const after = alive && id === shareId && !linkDown && look(g.from);
-      if (after) worked('scroll', differs(g.before, after), `scroll ${g.sent.x},${g.sent.y} at ${g.from.x.toFixed(2)},${g.from.y.toFixed(2)}`);
+      if (after) worked('scroll', differs(g.before, after), `scroll ${g.sent.x},${g.sent.y} at ${g.from.x.toFixed(2)},${g.from.y.toFixed(2)}${g.over && ` over ${g.over}`}`);
     }, LOOK_MS);
   }
 
@@ -452,7 +453,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     setState('');
     let mine = null;               // this start's own connection, whatever `pc` has become since
     const sid = crypto.randomUUID();   // chosen here, so a start whose reply never comes can still be reported on
-    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0; inputsSent = 0; inputsDropped = 0; linkDrops = 0; resetDid();
+    askedAt = Date.now(); firstAt = 0; ended = false; shownAt = sized ? askedAt : 0; inputsSent = 0; inputsDropped = 0; linkDrops = 0; resetDid(); steps = {}; atFirst = null;
     try {
       const ice = await (await fetch('/api/screen/ice', { signal: AbortSignal.timeout(8000) })).json();
       mine = pc = new RTCPeerConnection({ iceServers: ice.iceServers || [] });
@@ -469,6 +470,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       dc.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (_) { return; }
         if (m.t === 'display') disp = { w: m.w, h: m.h };
+        else if (m.t === 'over') { if (lastScroll) lastScroll.over = m.menu ? `a menu of ${m.app}` : m.app; }
         else if (m.t === 'end' && mine === pc) {
           if (m.why === 'replaced') { frozen = 0; replaced = true; lost('replaced'); }
           else if (m.why === 'stopped') checkReplaced(m.why);
@@ -481,7 +483,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
         if (mine !== pc) return;
         const st = pc.connectionState;
         if (st === 'failed') checkReplaced('failed');
-        else if (st === 'connected') linkUp();
+        else if (st === 'connected') { step('connected'); linkUp(); }
         else if (st === 'disconnected' && firstAt && !linkDown) {
           linkDown = Date.now(); linkDrops++;
           waiting(true);
@@ -500,6 +502,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
       });
       if (mine !== pc) return;
       shareId = sid;
+      step('asked');
       const r = await fetch('/api/screen', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: sid, offer: pc.localDescription.sdp, session }) });
       if (!r.ok) throw new Error(`start ${r.status}`);
@@ -523,7 +526,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
         // A page frozen while this request was out thaws with its connect timer and this reply both due:
         // the timer runs first and tears the share down, and the answer is for a connection that is gone.
         if (id !== shareId || mine !== pc) return;
-        if (v.answer) { await pc.setRemoteDescription({ type: 'answer', sdp: v.answer }); break; }
+        if (v.answer) { step('answered'); await pc.setRemoteDescription({ type: 'answer', sdp: v.answer }); break; }
         // `stopped`: the screen agent ended it on purpose, for a newer share from this same device.
         if (v.status === 'ended' && v.ended_reason === 'stopped') { frozen = 0; replaced = true; lost('replaced'); return; }
         if (v.status === 'failed' || v.status === 'ended') { lost(v.error || v.status); return; }
@@ -563,12 +566,26 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     lost(why);
   }
 
+  // WHERE THE TIME TO THE FIRST PICTURE WENT, for the report of a slow one: when each step was reached, in ms
+  // from the ask, and what had arrived by the first picture. Many frames decoded by then means they came and
+  // were not drawn (the phone); one or two, that the first one was slow to arrive (the network).
+  let steps = {}, atFirst = null;
+  const step = (k) => { steps[k] ??= Date.now() - askedAt; };
+  async function countFirst(conn) {
+    try {
+      const st = await conn.getStats();
+      if (conn !== pc) return;
+      st.forEach((x) => { if (x.type === 'inbound-rtp' && x.kind === 'video') atFirst = { frames: x.framesDecoded, bytes: x.bytesReceived, lost: x.packetsLost }; });
+    } catch (_) {}   // a connection closed under it: the steps still go
+  }
+
   // The first frame on glass.
   const onFrame = () => {
     if (!alive) return;
     if (!firstAt) {
       firstAt = Date.now(); clearTimeout(timer); waiting(false);
       drops = 0; shown = true;
+      countFirst(pc);
     }
     video.requestVideoFrameCallback(onFrame);
   };
@@ -583,7 +600,7 @@ export function openScreen({ mount, session = null, onEnd = null }) {
     if (!conn || !id) return;
     const from = Math.max(askedAt, shownAt || 0);
     const out = { why, first_picture_ms: firstAt ? Math.max(0, firstAt - from) : null, unshown_ms: shownAt > askedAt ? shownAt - askedAt : (shownAt ? 0 : null), secs: Math.round((Date.now() - askedAt) / 1000),
-      frozen_ms: froze > 0 ? froze : null, inputs_sent: inputsSent, inputs_dropped: inputsDropped, gestures: { ...did }, link_drops: linkDrops, link_down_ms: linkDown ? Date.now() - linkDown : null, input_channel: dc ? dc.readyState : null };
+      frozen_ms: froze > 0 ? froze : null, inputs_sent: inputsSent, inputs_dropped: inputsDropped, gestures: { ...did }, steps: { ...steps }, at_first: atFirst, link_drops: linkDrops, link_down_ms: linkDown ? Date.now() - linkDown : null, input_channel: dc ? dc.readyState : null };
     try {
       const st = await conn.getStats();
       st.forEach((x) => {

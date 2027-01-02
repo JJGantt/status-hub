@@ -172,7 +172,9 @@ since its viewer was cut off.
   replaced after it was showing is the occurrence `… a live share was replaced by a newer share from this
   device`. The screen agent posts no answer for a share it has already replaced.
 - The hub reports a share whose time to first picture is over three times the median of the last
-  twenty. The phone times it from the ask or from its pane first showing, whichever is later: a share
+  twenty. Its second line says where the time went (`phone_stats.steps`, ms from the ask to each of asked, answered and
+  connected) and what had arrived by the first picture (`phone_stats.at_first`): one or two frames decoded means the
+  first was slow to arrive (the network), many that they came and were not drawn (the phone). The phone times it from the ask or from its pane first showing, whichever is later: a share
   that reconnects on a return from the background while its pane sits behind the conversation draws
   nothing until that tab is opened, and that wait is `phone_stats.unshown_ms`, not the share's speed.
   A share asked for within 30s of the hub process starting is an occurrence, not an error: its time
@@ -182,7 +184,9 @@ since its viewer was cut off.
   `screen.js`: a scroll changes the picture all the way down, the pointer and a lit-up row only a strip or
   two), and two fingers by whether the picture moved. One is ordinary, the end of a list, so all are counted
   (`phone_stats.gestures`) and three in a row are reported, once per share, with how
-  far each scrolled and where it started (a page that fits the screen, such as a sign-in form, has nothing to scroll). A scroll that only lights up
+  far each scrolled, where it started and what was under it there (a page that fits the screen, such as a sign-in form, has
+  nothing to scroll, nor has an open dropdown whose list fits). The Mac answers a scroll's first step with the app
+  whose window is there and whether it is an open menu, never the window's title. A scroll that only lights up
   rows without moving them can still pass as working.
 - A screen exists on one machine, so there is no fallback machine.
 

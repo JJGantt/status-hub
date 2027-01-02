@@ -2,8 +2,7 @@ import Foundation
 import WatchKit
 
 /// A row of `/api/sessions`. The hub sends running sessions and parked ones as two lists, each most
-/// recently active first; running then parked is the order every surface draws, and `n` is the number
-/// "session three" means.
+/// recently active first; `n` puts them in the one order every surface draws.
 struct SessionRow: Decodable, Identifiable, Equatable {
     let id: String
     let label: String?
@@ -33,8 +32,8 @@ struct SessionRow: Decodable, Identifiable, Equatable {
     let machine_color: String?
     /// Pinned by the user: pins are a set, held at the top of the list, most recently pinned first.
     let pinned: Bool?
-    /// The number the user says out loud, which is also the row's position: pinned sessions first (most
-    /// recently pinned on top), then most recently active, running and parked together.
+    /// The row's place in the order, never drawn (hiding a session leaves a gap in it): pinned sessions
+    /// first (most recently pinned on top), then most recently active, running and parked together.
     let n: Int?
     /// When it last did something — its last prompt or reply, the instant the list is ordered by.
     let at: String?

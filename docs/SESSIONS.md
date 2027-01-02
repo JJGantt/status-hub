@@ -643,7 +643,7 @@ A session any other agent dispatches has no `relay` flag and stays out of the th
 
 | surface | what it shows | interaction |
 |---|---|---|
-| phone pane (`cards/repos.js`) | everything: running, parked, numbers, machine, last reply | full — start, name, transfer, resume, close |
+| phone pane (`cards/repos.js`) | everything: running, parked, machine, last reply | full — start, name, transfer, resume, close |
 | the wall's footer (`cards/deskfoot.js`) | only the shown session | none |
 | **TV session focus** (`/tv-session-focus`) | the running sessions as tabs, and the shown one's reply | none — voice only |
 | the home wall (`/tv`, `tv-home.js`) | three, the pinned one first and then most recently active, each with a live line of what it is doing; the shown one's full reply below | none — voice only |
@@ -670,8 +670,8 @@ name (`sum`) and the agent's last words under it, so he never needs the Incident
   agent says he already knows about the cause.
 
 The phone card is the complex one and stays that way — it is the surface with a keyboard and a
-pointer. Everything else is glanceable and driven by voice, which is why sessions need numbers and
-names that can be said out loud.
+pointer. Everything else is glanceable and driven by voice, which is why sessions need
+names that can be said out loud. No surface draws the position number (`n`): it only orders the rows.
 
 ## 12. Checking it is alive
 

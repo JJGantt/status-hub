@@ -78,11 +78,6 @@ struct SessionsView: View {
             Rectangle()
                 .fill(unread ? Self.amber : Color.clear)
                 .frame(width: 2)
-            if let n = s.n {
-                Text("\(n)")
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.gray)
-            }
             VStack(alignment: .leading, spacing: 2) {
                 if s.incident == true && s.mine != true {
                     // An incident row is the summary of what broke (the hub's `say` for it, as on the

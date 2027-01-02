@@ -48,6 +48,18 @@ test('the route asks the Mac for a session\'s ask, open or queued, and for nothi
   supa.tables.handoff_actions = [];
 });
 
+test('a click aimed on the watch keeps its own screenshot\'s number, and the ask says how many clicks were made', async () => {
+  const url = `${hub.base}/api/handoffs/${P}`, headers = { 'X-Hub-Token': h.DEVICE_TOKEN, 'Content-Type': 'application/json' };
+  const row = supa.tables.handoffs.find((r) => r.id === P);
+  assert.equal((await (await fetch(url, { headers })).json()).taps, 0);
+  row.seq = 4; row.taps = 2;
+  assert.equal((await fetch(`${url}/act`, { method: 'POST', headers, body: JSON.stringify({ kind: 'tap', x: 0.25, y: 0.5, seq: 3 }) })).status, 200);
+  const [a] = supa.tables.handoff_actions;
+  assert.deepEqual([a.kind, a.x, a.y, a.seq, a.full], ['tap', 0.25, 0.5, 3, false]);
+  assert.equal((await (await fetch(url, { headers })).json()).taps, 2);
+  supa.tables.handoff_actions = [];
+});
+
 test('the ask\'s link opens the session on the Mac view and has the ask put in front', opts, async () => {
   await js(`(()=>{const a=document.createElement('a');a.href='/handoff/${A}';a.id='lnk';a.textContent='x';document.body.append(a);a.click();a.remove()})()`);
   await until(`!!document.querySelector('.sv-tab.on[data-tab="screen"]')`, 'the Mac view opening');

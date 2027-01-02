@@ -26,6 +26,8 @@ const COLS = 'id,session,target,note,status,image,seq,width,height,taps,typed,er
 const view = (r) => r && {
   id: r.id, session: r.session, target: r.target, note: r.note, status: r.status, seq: r.seq,
   img: r.image ? `/img/${r.image}` : null, width: r.width, height: r.height, error: r.error,
+  // Clicks and keys done on the screen so far: one sent and refused (the screen had changed) does not move it.
+  taps: r.taps || 0,
   // `img` is cropped to the part that matters (a region or an element), for the watch; `whole` is his
   // toggle there to see it all. The phone shows `full`, the whole screen, framed on `focus` (fractions
   // of it), and pinches out to the rest.

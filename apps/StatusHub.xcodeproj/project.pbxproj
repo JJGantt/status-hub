@@ -104,6 +104,7 @@
 		9D93338C7128191D773C1991 /* NativeRec.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AD8CFD4B9B1D6C7A06379E /* NativeRec.swift */; };
 		9E515CC9B4B7DE81D5FDE1E4 /* ElevatorUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFEE3FF677694CD6E81410DE /* ElevatorUnlock.swift */; };
 		9F6DFFB0796E9EE6B110235A /* RecordIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F62C833499BAA9A4A1C9F660 /* RecordIntent.swift */; };
+		A112CCA3CEDCC773D5A7C853 /* WatchLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8531C7C93138C8A90A77EDF /* WatchLaunch.swift */; };
 		A30AD3DC0321A172ECEB9CC5 /* Auth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88D699B5FDC0F7476374CF07 /* Auth.swift */; };
 		A4CEA8E4EB5E6859648F47DD /* RetakeRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0020DC851922645D8E0DBC6A /* RetakeRule.swift */; };
 		A4E6D950656AE1A3B80EECAA /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = 835C09DFE3C581C0FCD41116 /* Push.swift */; };
@@ -157,6 +158,7 @@
 		F964E0C4FF8B76C7A8E3762E /* TracePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5147C0E6969FDCCAAD78C12 /* TracePolicy.swift */; };
 		F9B3AEDE8FF26869DC2B821B /* Nutrition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38BD5AA187D80545B616356B /* Nutrition.swift */; };
 		F9FA0256430309644DD37E55 /* AlarmPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = C92632E5655D2021094B6C42 /* AlarmPlan.swift */; };
+		FA0ADED686768C163DB94BC6 /* WatchLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8531C7C93138C8A90A77EDF /* WatchLaunch.swift */; };
 		FA761FF62890172FD6F627CE /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFB816327EEE71F799C893C8 /* ShareViewController.swift */; };
 		FABFD38BD950D631D88BF3B6 /* AlarmClaim.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A09B49475DD510749FEC451 /* AlarmClaim.swift */; };
 		FB6B5DF33E6070D5348F0E27 /* RecordIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F198CD20CEADF9EC7C93F50C /* RecordIntent.swift */; };
@@ -337,6 +339,7 @@
 		F198CD20CEADF9EC7C93F50C /* RecordIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordIntent.swift; sourceTree = "<group>"; };
 		F4BAD78C211DC1432CDEB572 /* Workout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workout.swift; sourceTree = "<group>"; };
 		F62C833499BAA9A4A1C9F660 /* RecordIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordIntent.swift; sourceTree = "<group>"; };
+		F8531C7C93138C8A90A77EDF /* WatchLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLaunch.swift; sourceTree = "<group>"; };
 		F937AE451C5FB9BC9B69E7B3 /* StopRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopRule.swift; sourceTree = "<group>"; };
 		FAC9C25A7B946678D80BA77A /* RecordControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordControl.swift; sourceTree = "<group>"; };
 		FBE9E070BFB91A0A9915FDE0 /* HubAlarm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubAlarm.swift; sourceTree = "<group>"; };
@@ -391,6 +394,7 @@
 				630A58399AEBE9A0EB63449B /* HubVoiceIntent.swift */,
 				45C78D4725DD9720852DFFD9 /* LocationTrail.swift */,
 				980C6D4E9785922A04236D2D /* OpenTodoItem.swift */,
+				F8531C7C93138C8A90A77EDF /* WatchLaunch.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -880,6 +884,7 @@
 				6E741EA6022469DE675FB215 /* SleepSync.swift in Sources */,
 				ED30317D3B77A590C83D95BC /* StatusHubApp.swift in Sources */,
 				F964E0C4FF8B76C7A8E3762E /* TracePolicy.swift in Sources */,
+				A112CCA3CEDCC773D5A7C853 /* WatchLaunch.swift in Sources */,
 				C692F0368E5A3BD1BA7E0679 /* WatchLink.swift in Sources */,
 				37EFC5FF8F1048867E30AF61 /* WatchLinkWatch.swift in Sources */,
 				E61B504A70548076F6AB0631 /* WatchWorkout.swift in Sources */,
@@ -940,6 +945,7 @@
 				0E69DD82E7A03FBF6DC8305C /* RingsWidget.swift in Sources */,
 				0F141CDE69394C33EB49DFAE /* TodoView.swift in Sources */,
 				14F93E7C978F91E1C8547E29 /* TodoWidget.swift in Sources */,
+				FA0ADED686768C163DB94BC6 /* WatchLaunch.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

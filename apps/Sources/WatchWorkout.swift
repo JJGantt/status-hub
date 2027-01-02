@@ -9,7 +9,9 @@ import UIKit
 /// once.
 ///
 /// HealthKit allows the launch only while this app is active, so a set logged with the phone locked
-/// starts the watch's hold when the watch app next comes to the front instead.
+/// starts the watch's hold when the watch app next comes to the front instead. So does one logged with
+/// the watch locked (on its charger, off the wrist), which refuses the launch: that is counted, and any
+/// other failure is raised.
 enum WatchWorkout {
     private static let store = HKHealthStore()
     private static var launchedFor: String?
@@ -23,7 +25,8 @@ enum WatchWorkout {
         config.locationType = .indoor
         store.startWatchApp(with: config) { ok, error in
             if ok { ClientLog.note("watch-workout-launch", ["set": lastSetAt]) }
-            else { ClientLog.fail("watch-workout-launch-failed", ["error": error.map(ClientLog.describe) ?? "no error given"]) }
+            else if let error, WatchLaunch.locked(error) { ClientLog.warn("watch-workout-launch-locked", ["error": error]) }
+            else { ClientLog.fail("watch-workout-launch-failed", error.map { ["error": $0] } ?? ["why": "no error given"]) }
         }
     }
 }

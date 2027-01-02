@@ -616,7 +616,10 @@ workout is saved to Apple Health. The end is one sleep to a deadline held in mem
 - Lines: `workout-hold` with `on` and `why` (`set`, `phone`, `watchset`, `idle`, `watchset-off`,
   `ended-elsewhere`, `failed`);
   failures are `ev: error` (`page: workout-hold`), which the hub reports. The phone logs
-  `watch-workout-launch`, or the error `watch-workout-launch-failed`.
+  `watch-workout-launch`, or the error `watch-workout-launch-failed`. A locked watch (on its charger, off
+  the wrist) refuses the launch: `watch-workout-launch-locked`, a counted occurrence once per set, and the
+  hold starts when the watch app next comes to the front (`Shared/WatchLaunch.swift`, cases in
+  `apps/tests/run-watch-launch.sh`).
 
 ### The Watchset page
 

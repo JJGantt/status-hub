@@ -28,6 +28,7 @@ cd server
 npm install
 npm run build                  # bundles the client into public/dist (generated, not committed)
 npm test                       # the suite (below); run it before pushing
+npm run check                  # fails on a name nothing defines; the image build runs it too
 npm start                      # local run on :8080
 ./deploy.sh                    # deploy to Fly, then verify /healthz reports this commit
 ```

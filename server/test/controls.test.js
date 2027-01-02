@@ -260,3 +260,25 @@ test('a chat picture whose upload fails keeps the words and the picture, and sen
   assert.equal(await js(TRAY), 1);
   assert.deepEqual(await js(texts), []);
 });
+
+test('a typed message with a picture goes out with both, and a refused one is resent as the same message', opts, async () => {
+  await js(`document.querySelectorAll('.ai-tray-x').forEach((x) => x.click()), ${box}.value = ''`);
+  const ids = `window.__posts.filter((p) => /voice-text/.test(p[0])).map((p) => JSON.parse(p[1]).client_msg_id)`;
+  // The upload answers; the message itself is refused, then taken.
+  await js(`(()=>{ const f = window.fetch; window.__f = f; window.__take = false;
+    window.fetch = (u, o) => {
+      if (String(u).endsWith('/api/attach')) return Promise.resolve(new Response('{"path":"a.png"}', { status: 200 }));
+      if (String(u).endsWith('/api/voice-text')) { window.__posts.push([String(u), o.body]); return Promise.resolve(new Response('{}', { status: window.__take ? 200 : 500 })); }
+      return f(u, o); }; })()`);
+  await pick();
+  await js(`${box}.value = 'send this', document.querySelector('.ai-send').click()`);
+  assert.equal(await js(`${box}.value`), '', 'the box clears at the press');
+  await until(`${box}.value === 'send this'`, 'the refused words back');
+  await js(`window.__take = true, document.querySelector('.ai-send').click()`);
+  await until(`${TRAY} === 0`, 'the picture leaving the tray');
+  assert.deepEqual(await js(texts), [['send this', ['a.png']], ['send this', ['a.png']]]);
+  const [a, b] = await js(ids);
+  assert.ok(a);
+  assert.equal(a, b);
+  await js('window.fetch = window.__f');
+});

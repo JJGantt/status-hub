@@ -15,7 +15,8 @@ RUN npm install
 COPY . .
 # Build the client here rather than committing public/dist, so the bundle a machine serves can never
 # be stale against the source it was built from — no one has to remember to rebuild before deploying.
-RUN npm run build && npm prune --omit=dev
+# `check` fails the build on a name nothing defines, which the bundler passes and a page throws on when used.
+RUN npm run check && npm run build && npm prune --omit=dev
 ENV PORT=8080
 EXPOSE 8080
 CMD ["node", "server.js"]

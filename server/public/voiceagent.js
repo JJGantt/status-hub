@@ -1652,7 +1652,7 @@ function initCard() {
     const items = attItems.filter((i) => !i.going);
     if (!text && !items.length) return;
     for (const i of items) i.going = true;
-    const msg = unsentMsg && unsentMsg.text === text ? unsentMsg : { text, id: newMsgId() };
+    const msg = unsentMsg && unsentMsg.text === text ? unsentMsg : { text, id: uid() };
     unsentMsg = null;
     textEl.value = '';
     const cid = scroll.change(() => optimistic({ text, localImages: items.map((i) => i.rawUrl).filter(Boolean) }));   // show it the instant it's sent

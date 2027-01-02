@@ -8,6 +8,7 @@ const { createDoorCommands, listenerReady } = require('../lib/doorcmd');
 function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = true, deaf = false, together = false, up = true } = {}) {
   const rows = new Map();
   const reports = [];
+  const handledFlags = [];
   let cloudCalls = 0;
   let dc;
   const api = {
@@ -35,12 +36,12 @@ function harness({ claimer = null, result = { ok: true, ms: 900 }, cloudWins = t
     read: async (id) => ({ ...rows.get(id) }),
     cloud: async (want) => { cloudCalls++; return { body: { lockState: want } }; },
     finish: async (id, patch) => Object.assign(rows.get(id), patch),
-    report: (m) => reports.push(m),
+    report: (m, { handled }) => { reports.push(m); handledFlags.push(handled); },
     listenersUp: async () => up,
     claimMs: 50, doneMs: 80,
   };
   dc = createDoorCommands(api);
-  return { dc, reports, cloud: () => cloudCalls };
+  return { dc, reports, handledFlags, cloud: () => cloudCalls };
 }
 
 test('a listener that claims and succeeds does it over Bluetooth, with no cloud call and no report', async () => {
@@ -58,13 +59,15 @@ test('no claim in time: the cloud does it, and it is reported', async () => {
   assert.equal(r.via, 'cloud');
   assert.equal(h.cloud(), 1);
   assert.match(h.reports[0], /no door listener claimed it/);
+  assert.deepEqual(h.handledFlags, [false]);
 });
 
-test('a Bluetooth failure falls back to the cloud, reported with the reason', async () => {
-  const h = harness({ claimer: 'pi', result: { ok: false, ms: 3000, error: 'timeout' } });
+test('a Bluetooth failure falls back to the cloud, counted, with the reason on its first line and the steps under it', async () => {
+  const h = harness({ claimer: 'pi', result: { ok: false, ms: 3000, error: 'timeout\n+0.0s Connecting\n+0.5s Device unexpectedly disconnected' } });
   const r = await h.dc.run('unlocked', 'test');
   assert.equal(r.via, 'cloud');
-  assert.match(h.reports[0], /pi failed over Bluetooth \(timeout\)/);
+  assert.equal(h.reports[0], 'Front door unlock went through the SwitchBot cloud: pi failed over Bluetooth (timeout)\n+0.0s Connecting\n+0.5s Device unexpectedly disconnected');
+  assert.deepEqual(h.handledFlags, [true]);
 });
 
 test('a claimer that never reports falls back to the cloud', async () => {
@@ -72,6 +75,7 @@ test('a claimer that never reports falls back to the cloud', async () => {
   const r = await h.dc.run('locked', 'test');
   assert.equal(r.via, 'cloud');
   assert.match(h.reports[0], /reported nothing/);
+  assert.deepEqual(h.handledFlags, [false]);
 });
 
 test('with realtime deaf, the claim and result are read back instead of sending it twice', async () => {

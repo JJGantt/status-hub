@@ -131,7 +131,7 @@ module.exports = function (ctx) {
       if (!r.ok) throw new Error(`door_commands finish ${r.status}`);
     },
     cloud: (want) => bot.command(want, (b) => stateOf(b).lock),
-    report,
+    report: (msg, { handled }) => (handled ? ops.occurrence : ops.report)(msg, { service: 'status-hub:switchbot' }),
   });
   // app_settings.door_ble_commands = 'on' once a listener holds the lock's Bluetooth key; until then the
   // cloud directly, so a command no listener can take is not reported as a fallback every time.

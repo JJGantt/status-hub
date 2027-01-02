@@ -3,13 +3,14 @@
 // row (data-layer 00226). A door listener near the lock (the Mac or the Pi) claims it and sends it over
 // Bluetooth; if none claims within CLAIM_MS, the hub claims it as 'cloud' itself and sends it through the
 // SwitchBot cloud. A claimed command that fails over Bluetooth, or reports nothing within DONE_MS, goes
-// through the cloud as well. Either fallback is reported: the work got done, but a path that should
-// have done it did not.
+// through the cloud as well. Every fallback is reported, since a path that should have done the work did
+// not: as an error when no listener took the command or one went silent with it, and as a counted
+// occurrence when the lock's radio link failed a listener that said so (`handled`).
 //
 // Everything outside is passed in, so the timing rules are tested without a database or a lock:
 //   insert(want, reason) -> row            claimAsCloud(id) -> true if the hub won the claim
 //   read(id) -> row                         cloud(want) -> { body } (lib/switchbot.js command)
-//   finish(id, patch)                       report(message)
+//   finish(id, patch)                       report(message, { handled })
 //   listenersUp() -> true when some machine is live with its door listener beating (the responder's /live)
 // and the realtime UPDATE handler calls changed(row).
 const CLAIM_MS = 1500;
@@ -41,12 +42,12 @@ function createDoorCommands({ insert, claimAsCloud, read, cloud, finish, report,
     setup((v) => { clearTimeout(t); resolve(v); });
   });
 
-  async function viaCloud(id, want, why) {
+  async function viaCloud(id, want, why, { handled = false, steps = '' } = {}) {
     const t0 = Date.now();
     try {
       const { body } = await cloud(want);
       if (id != null) await finish(id, { ok: true, ms: Date.now() - t0 }).catch(() => {});
-      if (why) report(`Front door ${want === 'locked' ? 'lock' : 'unlock'} went through the SwitchBot cloud: ${why}`);
+      if (why) report(`Front door ${want === 'locked' ? 'lock' : 'unlock'} went through the SwitchBot cloud: ${why}${steps && `\n${steps}`}`, { handled });
       return { body, via: 'cloud' };
     } catch (e) {
       if (id != null) await finish(id, { ok: false, ms: Date.now() - t0, error: String(e.message || e).slice(0, 300) }).catch(() => {});
@@ -75,9 +76,10 @@ function createDoorCommands({ insert, claimAsCloud, read, cloud, finish, report,
       let done = claimed.done_at ? claimed : seen || await until(doneMs, (d) => { w.onDone = d; });
       if (!done) done = await read(row.id);
       if (done && done.done_at && done.ok) return { via: 'bluetooth', by: done.claimed_by, ms: done.ms };
-      const why = done && done.done_at ? `${claimed.claimed_by} failed over Bluetooth (${done.error || 'no reason'})`
-        : `${claimed.claimed_by} claimed it and reported nothing within ${doneMs / 1000} s`;
-      return await viaCloud(null, want, why);
+      if (!done || !done.done_at) return await viaCloud(null, want, `${claimed.claimed_by} claimed it and reported nothing within ${doneMs / 1000} s`);
+      // The error's first line says what failed; the rest is what the listener's Bluetooth did, step by step.
+      const [what, ...steps] = (done.error || 'no reason').split('\n');
+      return await viaCloud(null, want, `${claimed.claimed_by} failed over Bluetooth (${what})`, { handled: true, steps: steps.join('\n') });
     } finally {
       waiting.delete(row.id);
     }

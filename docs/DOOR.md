@@ -119,13 +119,16 @@ lets that key open the door.
 Every hub lock and unlock (the watch, the app, a PIN, the elevator, the automatic lock) goes through
 `doorCommand` in routes/switchbot.js. While `app_settings.door_ble_commands` is `on`, it is Bluetooth
 first (`lib/doorcmd.js`): the hub writes a `door_commands` row (data-layer 00226); a door listener near
-the lock (data-layer `door/commander.py`, inside `door/listener.py`; installed on the Mac only, the Pi has the code but no key or service yet) hears the
+the lock (data-layer `door/commander.py`, inside `door/listener.py`; running on the Mac and the Pi, each with its own copy of the key) hears the
 INSERT over realtime, checks the row's `token` was signed by the hub (HUB-INTERNALS § Signed command rows;
 an unsigned row is reported and never sent), claims the row, sends the command with pySwitchbot and
 writes ok / ms / error. If
 no listener claims it within 1.5 s, the hub claims it as `cloud` and uses the SwitchBot cloud; a
 Bluetooth failure, or a claimer silent for 15 s, also falls back to the cloud. Every fallback is
-reported. The Mac and the Pi are equals here, both next to the lock: whichever claims first acts.
+reported: a command nobody claimed or a silent claimer as an error, a Bluetooth failure the listener
+reported as an occurrence (default watch, 3 in 24 h), since the lock dropping a radio link now and then
+is what the cloud is there for. That occurrence, like `door_commands.error`, holds what failed on its first line
+and under it each step the Bluetooth libraries took (connects, drops, refusals, with their times). The Mac and the Pi are equals here, both next to the lock: whichever claims first acts.
 
 Behind realtime, each listener's backstop (every 60 s) reports any row older than 3 s (`GRACE_S`) that
 realtime never delivered to it, whoever claimed it, and acts on unclaimed rows under 10 s old. The grace
